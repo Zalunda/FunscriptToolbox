@@ -22,6 +22,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
         private static readonly TimeSpan MaxSnapDrift = TimeSpan.FromSeconds(1.2);
         internal static readonly TimeSpan MaxFinalClampOverlap = TimeSpan.FromMilliseconds(150);
 
+        /// <summary>CutOverlapsAtNextLine: the boundary is this much before the first word of the next line (the word starts of the model are ~0.1 s late).</summary>
+        private static readonly TimeSpan NextLineStartLead = TimeSpan.FromMilliseconds(100);
+
+        /// <summary>CutOverlapsAtNextLine: two lines that already overlapped by more than this in the transcription were said at the same time: not cut.</summary>
+        private static readonly TimeSpan MaxOriginalOverlapToCut = TimeSpan.FromMilliseconds(300);
+
         // ---------------------------------------------------------------------
         // Settings & state
         // ---------------------------------------------------------------------
@@ -255,7 +261,48 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
             Candidates = Candidates.OrderBy(c => c.OriginalStartTime).ToList();
         }
 
-        /// <summary>Last safety net: clamps slight overlaps at the midpoint, flags the others for review.</summary>
+        /// <summary>
+        /// The overlaps made by the snapping (see TimingRefinerSettings.CutOverlapsAtNextLine): the terrain sees a voice that goes on while the next
+        /// person starts talking as one continuous sound, so the end of a line is snapped into the next one, and the start of the next one into the
+        /// previous one. When the two lines didn't overlap in the transcription (at most MaxOriginalOverlapToCut), the boundary is where the next
+        /// line starts there (its first word, NextLineStartLead earlier, not before the end of the previous line in the transcription): the first
+        /// line ends there, the next one starts there (or, when the next one was snapped later than that, the first one ends at its start).
+        /// Returns the number of boundaries changed.
+        /// </summary>
+        public int CutOverlapsAtNextLine()
+        {
+            var nbCut = 0;
+            for (int i = 0; i < Candidates.Count - 1; i++)
+            {
+                var cur = Candidates[i];
+                var next = Candidates[i + 1];
+                if (cur.End.Current <= next.Start.Current)
+                    continue;
+                if (cur.OriginalEndTime - next.OriginalStartTime > MaxOriginalOverlapToCut)
+                    continue;
+
+                var boundary = TimeSpanExtensions.Max(
+                    next.OriginalStartTime - NextLineStartLead,
+                    TimeSpanExtensions.Min(cur.OriginalEndTime, next.OriginalStartTime));
+                // (the next one was snapped later than that: only the first one is cut, at the start of the next one)
+                if (next.Start.Current > boundary)
+                    boundary = next.Start.Current;
+                if (boundary - cur.Start.Current < MinClipDuration || next.End.Current - boundary < MinClipDuration)
+                    continue;
+
+                var curPrevEnd = cur.End.Current;
+                var nextPrevStart = next.Start.Current;
+                cur.End.Current = TimeSpanExtensions.Min(cur.End.Current, boundary);
+                next.Start.Current = boundary;
+                cur.Trace("Cut", cur.Start.Current, curPrevEnd, "Overlap with the next line made by the snapping: cut where it starts in the transcription");
+                if (nextPrevStart != boundary)
+                    next.Trace("Cut", nextPrevStart, next.End.Current, "Overlap with the previous line made by the snapping: starts where it starts in the transcription");
+                nbCut++;
+            }
+            return nbCut;
+        }
+
+        /// <summary>Last safety net: clamps slight overlaps at the midpoint, cuts the others where the next one starts, flags the ones that can't be cut for review.</summary>
         public void FinalizeOverlaps()
         {
             for (int i = 0; i < Candidates.Count - 1; i++)
@@ -278,6 +325,25 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
                         next.Start.Current = mid;
                         cur.Trace("Clmp", cur.Start.Current, curPrevEnd, "Clamped minor overlap with next");
                         next.Trace("Clmp", nextPrevStart, next.End.Current, "Clamped minor overlap with prev");
+                        continue;
+                    }
+                }
+
+                // (the others: cut where the next one starts in the transcription (between its snapped start and the end of this one); also
+                // the next one inside this one when this one ends before it in the transcription (only the snapping went past it); not possible
+                // (a line really inside another one, a part too short): flagged for review)
+                if (next.End.Current > cur.End.Current || cur.OriginalEndTime <= next.End.Current)
+                {
+                    var boundary = TimeSpanExtensions.Min(TimeSpanExtensions.Max(next.OriginalStartTime, next.Start.Current), cur.End.Current);
+                    if (boundary - cur.Start.Current >= MinClipDuration && next.End.Current - boundary >= MinClipDuration)
+                    {
+                        var curPrevEnd = cur.End.Current;
+                        var nextPrevStart = next.Start.Current;
+                        cur.End.Current = boundary;
+                        next.Start.Current = boundary;
+                        cur.Trace("Cut", cur.Start.Current, curPrevEnd, "Overlap with the next line: cut where the next one starts");
+                        if (nextPrevStart != boundary)
+                            next.Trace("Cut", nextPrevStart, next.End.Current, "Overlap with the previous line: starts at its end");
                         continue;
                     }
                 }

@@ -17,6 +17,22 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// <summary>The subtitles of a review (null: the review hasn't started yet). The 'stamp' says which version was read.</summary>
         object LoadSubtitles(string reviewId);
 
+        /// <summary>
+        /// What the Viewer can show (read only): the reviews, the tracks of the .wipsubtitles, the layers of the steps (see IProvidesDebugLayers),
+        /// the .srt files of the scene. Their ids are made here ('review:&lt;id&gt;', 'track:&lt;id&gt;', 'layer:&lt;id&gt;|&lt;name&gt;',
+        /// 'srt:&lt;suffix&gt;'): the page never gives a path.
+        /// </summary>
+        object GetSources();
+
+        /// <summary>The subtitles of a source of <see cref="GetSources"/> (read only; times in the time of the whole scene).</summary>
+        object LoadSource(string sourceId);
+
+        /// <summary>
+        /// What an analyst of the Viewer shows (see IProvidesViewerAnalysts; the analysts are listed by <see cref="GetSources"/>): the subtitles
+        /// of the list, the rows, colored, a summary.
+        /// </summary>
+        object RunAnalyst(string analystId);
+
         /// <summary>Where the sound is, in an audio (speech, breath, click). Computed once (it can take a moment), then kept.</summary>
         object GetTerrain(string audioId);
 

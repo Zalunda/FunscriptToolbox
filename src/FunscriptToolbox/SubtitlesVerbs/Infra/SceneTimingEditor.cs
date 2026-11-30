@@ -27,8 +27,6 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         private const int MaxNbBins = 8000;
 
         private readonly SubtitleGeneratorContext r_context;
-        private readonly object r_terrainLock = new object();
-        private readonly Dictionary<string, Task<AudioTerrainMapping>> r_terrains = new Dictionary<string, Task<AudioTerrainMapping>>();
 
         public SceneTimingEditor(SubtitleGeneratorContext context)
         {
@@ -253,6 +251,362 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             return result;
         }
 
+        // ---- The Viewer: the subtitles of the scene, read only (see GetSources) ----
+
+        private const string ReviewSourcePrefix = "review:";
+        private const string TrackSourcePrefix = "track:";
+        private const string SrtSourcePrefix = "srt:";
+        /// <summary>A layer of a step (see IProvidesDebugLayers): 'layer:&lt;id of the step&gt;|&lt;name of the layer&gt;'.</summary>
+        private const string LayerSourcePrefix = "layer:";
+        private const char LayerSeparator = '|';
+
+        private IEnumerable<SubtitleWorker> GetLayerWorkers()
+            => (Config.Workers ?? Array.Empty<SubtitleWorker>())
+                .Where(w => w.Enabled && w is IProvidesDebugLayers);
+
+        /// <summary>
+        /// The layers built by GetSources, by id of step: the rows read right after (ex. when the Viewer opens) don't build them again.
+        /// GetSources (⟳ in the Viewer) always builds them again (a step running changes them).
+        /// </summary>
+        private static readonly TimeSpan LayersCacheDuration = TimeSpan.FromSeconds(15);
+        private readonly object r_layersLock = new object();
+        private readonly Dictionary<string, (DateTime BuiltAt, List<DebugLayer> Layers)> r_layersCache = new Dictionary<string, (DateTime, List<DebugLayer>)>();
+
+        /// <summary>The layers of a step (built outside the lock of the .wipsubtitles: the step takes what it needs, see IProvidesDebugLayers).</summary>
+        private List<DebugLayer> GetLayers(SubtitleWorker worker, bool useCache)
+        {
+            lock (r_layersLock)
+            {
+                if (useCache && r_layersCache.TryGetValue(worker.Id, out var cached) && DateTime.UtcNow - cached.BuiltAt < LayersCacheDuration)
+                    return cached.Layers;
+            }
+            List<DebugLayer> layers = null;
+            // (the step can be changing what it reads right now: tried again)
+            for (var attempt = 0; layers == null; attempt++)
+            {
+                try
+                {
+                    layers = ((IProvidesDebugLayers)worker).GetDebugLayers(r_context)?.ToList() ?? new List<DebugLayer>();
+                }
+                catch (InvalidOperationException) when (attempt < 3) { }
+            }
+            lock (r_layersLock)
+            {
+                r_layersCache[worker.Id] = (DateTime.UtcNow, layers);
+            }
+            return layers;
+        }
+
+        /// <summary>The lines of an item of a layer: its text, then what the step knows about it, one '{Key:Value}' by line (shown as chips).</summary>
+        private static string[] LinesOf(DebugLayerItem item)
+        {
+            var lines = new List<string>();
+            if (!string.IsNullOrEmpty(item.Text))
+                lines.AddRange(TransformReview.SplitLines(new[] { item.Text }));
+            foreach (var info in item.Info)
+                lines.Add($"{{{info.Key}:{(info.Value ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Replace("}", ")")}}}");
+            return lines.ToArray();
+        }
+
+        /// <summary>Reads something of the .wipsubtitles (the scene can be changing it right now: tried again).</summary>
+        private static T ReadWip<T>(WorkInProgressSubtitles wip, Func<T> read)
+        {
+            for (var attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    T result = default;
+                    wip.ExecuteLocked(() => result = read());
+                    return result;
+                }
+                catch (InvalidOperationException) when (attempt < 3) { }
+            }
+        }
+
+        private static Track[] GetTracks(WorkInProgressSubtitles wip)
+            => ReadWip(wip, () => wip.Tracks?.ToArray() ?? Array.Empty<Track>());
+
+        /// <summary>
+        /// The suffixes of the .srt files of the scene (ex. ".en.srt", ".manual-input.srt"): the files next to its first part,
+        /// named like it (the other parts have the same suffixes, see VirtualSubtitleFile.Load).
+        /// </summary>
+        private static string[] GetSrtSuffixes(WorkInProgressSubtitles wip, TimelineSegment[] parts)
+        {
+            var firstPart = Path.Combine(wip.ParentPath, parts[0].Filename);
+            var folder = Path.GetDirectoryName(firstPart);
+            var baseName = Path.GetFileNameWithoutExtension(firstPart);
+            if (folder == null || !Directory.Exists(folder))
+                return Array.Empty<string>();
+            return Directory.EnumerateFiles(folder, baseName + "*.srt")
+                .Select(Path.GetFileName)
+                .Where(name => name.Length > baseName.Length && name[baseName.Length] == '.' && name.StartsWith(baseName, StringComparison.OrdinalIgnoreCase))
+                .Select(name => name.Substring(baseName.Length))
+                .OrderBy(suffix => suffix, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+
+        public object GetSources()
+        {
+            var wip = Wip;
+            var parts = GetParts(wip);
+            var sources = new List<object>();
+            foreach (var worker in GetReviewWorkers())
+            {
+                var jobState = ReadWip(wip, () => new[] { worker.GetJobState(wip) })[0];
+                sources.Add(new
+                {
+                    id = ReviewSourcePrefix + worker.Id,
+                    kind = "review",
+                    label = $"{worker.Id} (review{(jobState == null ? ", not started" : jobState.IsDone ? ", done" : string.Empty)})",
+                    count = jobState?.Items.Count
+                });
+            }
+            foreach (var track in GetTracks(wip))
+            {
+                var count = ReadWip(wip, () => new[] { track.Items.Count })[0];
+                sources.Add(new
+                {
+                    id = TrackSourcePrefix + track.Id,
+                    kind = "track",
+                    label = track.Id + (track.IsFinished ? string.Empty : " (not finished)"),
+                    count = (int?)count,
+                    description = (string)null
+                });
+            }
+            foreach (var worker in GetLayerWorkers())
+            {
+                List<DebugLayer> layers;
+                try
+                {
+                    layers = GetLayers(worker, useCache: false);
+                }
+                catch (Exception ex) when (!(ex is TimingEditorException))
+                {
+                    // (shown in the list: loading it says why)
+                    sources.Add(new
+                    {
+                        id = LayerSourcePrefix + worker.Id + LayerSeparator,
+                        kind = "layer",
+                        label = $"{worker.Id} · layers (error)",
+                        count = (int?)null,
+                        description = $"The layers of '{worker.Id}' can't be built: {ex.Message}"
+                    });
+                    continue;
+                }
+                foreach (var layer in layers)
+                {
+                    sources.Add(new
+                    {
+                        id = LayerSourcePrefix + worker.Id + LayerSeparator + layer.Name,
+                        kind = "layer",
+                        label = $"{worker.Id} · {layer.Name}",
+                        count = (int?)layer.Items.Count,
+                        description = layer.Description
+                    });
+                }
+            }
+            foreach (var suffix in GetSrtSuffixes(wip, parts))
+            {
+                sources.Add(new
+                {
+                    id = SrtSourcePrefix + suffix,
+                    kind = "srt",
+                    label = "file " + suffix,
+                    count = (int?)null
+                });
+            }
+            // (the analysts: each one chooses what is shown, see RunAnalyst)
+            var analysts = GetAnalysts()
+                .Select(a => new { id = a.Id, name = a.Name, description = a.Description })
+                .ToArray();
+            return new { sources, analysts };
+        }
+
+        // ---- The analysts of the Viewer (see IProvidesViewerAnalysts) ----
+
+        private IEnumerable<ViewerAnalyst> GetAnalysts()
+            => (Config.Workers ?? Array.Empty<SubtitleWorker>())
+                .Where(w => w.Enabled)
+                .OfType<IProvidesViewerAnalysts>()
+                .SelectMany(w => w.GetViewerAnalysts(Config));
+
+        /// <summary>
+        /// An item of an analysis. A subtitle of Main (isMain): its text, its Summary ('{Δ:...}', the only chip of the list); its note and what the
+        /// step knows about it: in 'details' (shown when it's selected). An item of a row: its text, its note ('{Check:...}'), its Info
+        /// ('{Key:Value}'), shown when it's clicked.
+        /// </summary>
+        private static object ToJson(ViewerAnalysisItem item, bool isMain)
+        {
+            static string Clean(string value) => (value ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Replace("}", ")");
+            var lines = new List<string>();
+            if (isMain && !string.IsNullOrEmpty(item.Summary))
+                lines.Add($"{{Δ:{Clean(item.Summary)}}}");
+            if (!string.IsNullOrEmpty(item.Text))
+                lines.AddRange(TransformReview.SplitLines(new[] { item.Text }));
+            var details = (string.IsNullOrEmpty(item.Note) ? new string[0] : new[] { item.Note })
+                .Concat(item.Info.Select(info => $"{info.Key}: {Clean(info.Value)}"))
+                .ToArray();
+            if (!isMain)
+            {
+                if (!string.IsNullOrEmpty(item.Note))
+                    lines.Add($"{{Check:{Clean(item.Note)}}}");
+                foreach (var info in item.Info)
+                    lines.Add($"{{{info.Key}:{Clean(info.Value)}}}");
+            }
+            return new
+            {
+                s = (long)item.StartTime.TotalMilliseconds,
+                e = (long)item.EndTime.TotalMilliseconds,
+                lines = lines.ToArray(),
+                c = item.Color,
+                note = item.Note,
+                details = isMain ? string.Join(" · ", details) : null,
+                t = item.Tags,
+                v = item.Values
+            };
+        }
+
+        private static object ToJson(ViewerAnalysisRow row) => ToJson(row, isMain: false);
+
+        private static object ToJson(ViewerAnalysisRow row, bool isMain)
+            => row == null ? null : new
+            {
+                label = row.Name,
+                description = row.Description,
+                items = row.Items.OrderBy(i => i.StartTime).Select(i => ToJson(i, isMain)).ToArray(),
+                // (compact: [start ms, end ms, color] / [time ms, color])
+                zones = row.Zones.Select(z => new object[] { (long)z.Start.TotalMilliseconds, (long)z.End.TotalMilliseconds, z.Color }).ToArray(),
+                points = row.Points.Select(p => new object[] { (long)p.Time.TotalMilliseconds, p.Color }).ToArray()
+            };
+
+        public object RunAnalyst(string analystId)
+        {
+            GetParts(Wip);
+            var analyst = GetAnalysts().FirstOrDefault(a => a.Id == analystId)
+                ?? throw new TimingEditorException($"Unknown analyst '{analystId}' (its step is not enabled anymore?).");
+            ViewerAnalysis analysis = null;
+            // (the step can be changing what it reads right now: tried again)
+            for (var attempt = 0; analysis == null; attempt++)
+            {
+                try
+                {
+                    analysis = analyst.Analyze(r_context);
+                }
+                catch (InvalidOperationException) when (attempt < 3) { }
+                catch (Exception ex) when (!(ex is TimingEditorException))
+                {
+                    throw new TimingEditorException($"The analyst '{analyst.Name}' failed: {ex.Message}");
+                }
+            }
+            return new
+            {
+                id = analyst.Id,
+                name = analyst.Name,
+                summary = analysis.Summary,
+                legend = analysis.Legend.Select(l => new { c = l.Color, text = l.Text }).ToArray(),
+                filters = analysis.Filters.Select(f => new
+                {
+                    id = f.Id,
+                    label = f.Label,
+                    c = f.Color,
+                    description = f.Description,
+                    limits = f.Limits.Select(l => new { key = l.ValueKey, label = l.Label, def = l.Default }).ToArray()
+                }).ToArray(),
+                metrics = analysis.Metrics.Select(m => new { label = m.Label, value = m.Value, description = m.Description }).ToArray(),
+                main = ToJson(analysis.Main, isMain: true),
+                rows = analysis.Rows.Select(r => ToJson(r)).ToArray(),
+                overview = analysis.Overview.Select(r => ToJson(r)).ToArray()
+            };
+        }
+
+        public object LoadSource(string sourceId)
+        {
+            var wip = Wip;
+            var parts = GetParts(wip);
+            sourceId ??= string.Empty;
+
+            if (sourceId.StartsWith(ReviewSourcePrefix, StringComparison.Ordinal))
+            {
+                var worker = GetReviewWorker(sourceId.Substring(ReviewSourcePrefix.Length));
+                var subtitles = ReadWip(wip, () =>
+                {
+                    var jobState = worker.GetJobState(wip);
+                    return (jobState?.Items ?? new List<TransformReview.ReviewItem>())
+                        .OrderBy(i => i.StartTime)
+                        .Select(i => (object)new { s = (long)i.StartTime.TotalMilliseconds, e = (long)i.EndTime.TotalMilliseconds, lines = i.Lines ?? Array.Empty<string>() })
+                        .ToArray();
+                });
+                return new { id = sourceId, subtitles };
+            }
+
+            if (sourceId.StartsWith(TrackSourcePrefix, StringComparison.Ordinal))
+            {
+                var trackId = sourceId.Substring(TrackSourcePrefix.Length);
+                var track = GetTracks(wip).FirstOrDefault(t => t.Id == trackId)
+                    ?? throw new TimingEditorException($"The track '{trackId}' is not in the .wipsubtitles (anymore).");
+                // (like the subtitles of a review, see TransformReview.CreateJobState: the text, then the metadata, one by line)
+                var subtitles = ReadWip(wip, () => track.Items
+                    .OrderBy(i => i.StartTime)
+                    .Select(i =>
+                    {
+                        var lines = new List<string>();
+                        var text = track.MetadataAlwaysProduced == null ? null : i.Metadata?.Get(track.MetadataAlwaysProduced);
+                        if (text != null)
+                            lines.AddRange(TransformReview.SplitLines(new[] { text }));
+                        foreach (var metadata in i.Metadata ?? new MetadataCollection())
+                        {
+                            if (metadata.Key != track.MetadataAlwaysProduced)
+                                lines.AddRange(TransformReview.SplitLines(new[] { $"{{{metadata.Key}:{metadata.Value}}}" }));
+                        }
+                        return (object)new { s = (long)i.StartTime.TotalMilliseconds, e = (long)i.EndTime.TotalMilliseconds, lines = lines.ToArray() };
+                    })
+                    .ToArray());
+                return new { id = sourceId, subtitles };
+            }
+
+            if (sourceId.StartsWith(SrtSourcePrefix, StringComparison.Ordinal))
+            {
+                // (only a suffix found next to the scene: never a path given by the page)
+                var suffix = sourceId.Substring(SrtSourcePrefix.Length);
+                if (!GetSrtSuffixes(wip, parts).Contains(suffix, StringComparer.OrdinalIgnoreCase))
+                    throw new TimingEditorException($"No file '{suffix}' next to the scene.");
+                var file = wip.LoadVirtualSubtitleFile(suffix)
+                    ?? throw new TimingEditorException($"No file '{suffix}' next to the scene.");
+                var subtitles = file.Subtitles
+                    .Select(s => (object)new { s = (long)s.StartTime.TotalMilliseconds, e = (long)s.EndTime.TotalMilliseconds, lines = TransformReview.SplitLines(s.Lines) })
+                    .ToArray();
+                return new { id = sourceId, subtitles };
+            }
+
+            if (sourceId.StartsWith(LayerSourcePrefix, StringComparison.Ordinal))
+            {
+                var rest = sourceId.Substring(LayerSourcePrefix.Length);
+                var separator = rest.IndexOf(LayerSeparator);
+                var workerId = separator < 0 ? rest : rest.Substring(0, separator);
+                var layerName = separator < 0 ? string.Empty : rest.Substring(separator + 1);
+                var worker = GetLayerWorkers().FirstOrDefault(w => w.Id == workerId)
+                    ?? throw new TimingEditorException($"'{workerId}' is not a step with layers of this scene.");
+                List<DebugLayer> layers;
+                try
+                {
+                    layers = GetLayers(worker, useCache: true);
+                }
+                catch (Exception ex) when (!(ex is TimingEditorException))
+                {
+                    throw new TimingEditorException($"The layers of '{workerId}' can't be built: {ex.Message}");
+                }
+                var layer = layers.FirstOrDefault(l => l.Name == layerName)
+                    ?? throw new TimingEditorException($"'{workerId}' has no layer '{layerName}' (anymore).");
+                var subtitles = layer.Items
+                    .OrderBy(i => i.StartTime)
+                    .Select(i => (object)new { s = (long)i.StartTime.TotalMilliseconds, e = (long)i.EndTime.TotalMilliseconds, lines = LinesOf(i) })
+                    .ToArray();
+                return new { id = sourceId, subtitles };
+            }
+
+            throw new TimingEditorException($"Unknown source '{sourceId}'.");
+        }
+
         public void AddActiveTime(string reviewId, long ms)
         {
             if (ms <= 0 || ms > 10 * 60 * 1000)
@@ -412,25 +766,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         {
             var pcm = GetPcmAudio(audioId);
             var (valleyReach, from) = GetTerrainSettings(audioId);
-            var key = $"{audioId}|{valleyReach}";
-
-            Task<AudioTerrainMapping> task;
-            lock (r_terrainLock)
-            {
-                // (a new audio, ex. the scene was loaded again: computed again)
-                if (!r_terrains.TryGetValue(key, out task) || (task.IsFaulted))
-                {
-                    task = Task.Run(() =>
-                    {
-                        var terrain = new AudioTerrainMapping(pcm);
-                        if (valleyReach != null)
-                            terrain.ValleyReach = valleyReach.Value;
-                        terrain.Compute();
-                        return terrain;
-                    });
-                    r_terrains[key] = task;
-                }
-            }
+            // (shared with the analysts of the Viewer: computed once)
+            var task = AudioTerrainMapping.GetOrCompute(pcm, valleyReach);
 
             // (it can take a while: the page asks again until it's done)
             try

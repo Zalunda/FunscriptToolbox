@@ -25,7 +25,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
     /// </summary>
     [ConfigDoc("Prepares the subtitles of a transcription for the manual-input file: snaps their timings on the audio terrain (RefineTiming), adds the title cards (TitleCardDetection), " +
         "and flags what needs a look (Validation: '[REVIEW:Code:Detail] reason' lines, checked one by one in the Review editor). All three disabled: a clone of the source.")]
-    public class TransformManualInputPreparer : Transform
+    public class TransformManualInputPreparer : Transform, IProvidesDebugLayers
     {
         public class JobState
         {
@@ -99,6 +99,62 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
 
         protected override string GetMetadataProduced() => this.Options.MetadataAlwaysProduced;
         protected override string GetDefaultVerb() => "Preparing";
+
+        /// <summary>
+        /// The layer of the Viewer (see IProvidesDebugLayers): the subtitles received, before the snapping (RefineTiming), each one with where it
+        /// was snapped (its subtitle in the track: the one with its text, see TimingMeta.VoiceTextValidated, the closest).
+        /// </summary>
+        public IEnumerable<DebugLayer> GetDebugLayers(SubtitleGeneratorContext context)
+        {
+            var wip = context.WIP;
+            if (wip == null || this.RefineTiming?.Enabled != true)
+                return Array.Empty<DebugLayer>();
+            // (copied with the lock of the .wipsubtitles (the scene can be running), compared without it)
+            List<TimedItemWithMetadata> outputs = null;
+            TimedItemWithMetadata[] inputs = null;
+            wip.ExecuteLocked(() =>
+            {
+                outputs = wip.Tracks?.FirstOrDefault(t => t.Id == this.Id)?.Items.ToList();
+                if (outputs != null && outputs.Count > 0)
+                    inputs = this.Metadatas?.Aggregate(context).ReferenceTimingsWithMetadata?.ToArray();
+            });
+            if (outputs == null || outputs.Count == 0 || inputs == null)
+                return Array.Empty<DebugLayer>();
+
+            var outputsByText = outputs
+                .GroupBy(i => i.Metadata.Get(TimingMeta.VoiceTextValidated) ?? string.Empty)
+                .ToDictionary(g => g.Key, g => g.ToList());
+            static string Ms(TimeSpan delta) => $"{(long)delta.TotalMilliseconds:+0;-0;0} ms";
+            var items = inputs
+                .OrderBy(i => i.StartTime)
+                .Select(input =>
+                {
+                    var text = input.Metadata.Get(this.Options.MetadataNeeded) ?? string.Empty;
+                    var snapped = outputsByText.TryGetValue(text, out var candidates)
+                        ? candidates.OrderBy(o => (o.StartTime - input.StartTime).Duration()).FirstOrDefault()
+                        : null;
+                    var info = new Dictionary<string, string>();
+                    if (snapped == null)
+                    {
+                        info["Snapped"] = "not in the track (ex. left out by IncludedInTestExtension)";
+                    }
+                    else
+                    {
+                        info["Snapped"] = $"{snapped.StartTime:hh\\:mm\\:ss\\.fff}-{snapped.EndTime:hh\\:mm\\:ss\\.fff}";
+                        info["StartMoved"] = Ms(snapped.StartTime - input.StartTime);
+                        info["EndMoved"] = Ms(snapped.EndTime - input.EndTime);
+                    }
+                    return new DebugLayerItem(input.StartTime, input.EndTime, text, info);
+                })
+                .ToList();
+            return new[]
+            {
+                new DebugLayer(
+                    "before snapping",
+                    $"The subtitles received ('{this.Metadatas.TimingsSource}'), before they were snapped on the terrain of the audio: each one with where it was snapped (the subtitles of the track).",
+                    items)
+            };
+        }
 
         protected override void DescribeDataFlow(WorkerDataFlow flow)
         {
@@ -520,6 +576,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             if (this.RefineTiming.Enabled)
             {
                 LoadCandidates(context, refiner, inputs);
+                if (this.RefineTiming.CutOverlapsAtNextLine)
+                {
+                    context.RunStep("Cut the overlaps made by the snapping", _ =>
+                    {
+                        var nbCut = refiner.CutOverlapsAtNextLine();
+                        context.WriteInfo($"  {nbCut} overlap(s) made by the snapping cut where the next line starts in the transcription.");
+                    });
+                }
                 context.RunStep("Finalize the overlaps", _ => refiner.FinalizeOverlaps());
             }
             else

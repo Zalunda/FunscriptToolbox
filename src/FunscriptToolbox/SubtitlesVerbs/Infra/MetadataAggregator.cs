@@ -207,7 +207,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 foreach (var rawReferenceSource in rawReferenceSources)
                 {
                     var nbMerges = 0;
-                    foreach (var item in rawReferenceSource.GetItems().Where(item => item.StartTime < timing.EndTime && item.EndTime > timing.StartTime))
+                    var overlapping = rawReferenceSource.GetItems().Where(item => item.StartTime < timing.EndTime && item.EndTime > timing.StartTime).ToList();
+                    // An item with exactly the same timing (ex. the timings come from this source): it alone. The items that overlap it are
+                    // its neighbours (ex. two lines said at the same time), not a part of it: otherwise the last one would replace its text.
+                    var sameTiming = overlapping.Where(item => item.StartTime == timing.StartTime && item.EndTime == timing.EndTime).ToList();
+                    if (sameTiming.Count > 0)
+                        overlapping = sameTiming;
+                    foreach (var item in overlapping)
                     {
                         allItems.Remove(item);
                         metadata.Merge(item.Metadata, mergeRules, valueTransformationRules, rawReferenceSource.Id, rawReferenceSource.PrivateMetadataNames);

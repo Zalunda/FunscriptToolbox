@@ -632,6 +632,23 @@
   #te canvas { display: block; width: 100%; border-radius: 6px; background: var(--panel); border: 1px solid var(--border); }
   #te #teCanvas { height: 210px; cursor: crosshair; }
   #te #teOverview { height: 24px; cursor: pointer; }
+  #te #teRows { cursor: pointer; }
+  #te .te-rowchips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  #te .te-rowchips .mini .cnt { color: var(--muted); margin-left: 4px; }
+  /* (a filter of an analyst and its limits, together) */
+  #te .te-filt { display: inline-flex; align-items: center; gap: 3px; margin-right: 6px; }
+  #te .te-passtabs .te-filt .hint { margin-left: 2px; }
+  #te .te-filt input { width: 50px; padding: 1px 3px; }
+  /* (the button of a filter: in the color of its subtitles; on: filled) */
+  #te .te-fbtn { font: inherit; font-size: 12px; padding: 1px 8px; border-radius: 10px; cursor: pointer; border: 1px solid var(--fc); color: var(--fc); background: transparent; }
+  #te .te-fbtn b { font-weight: 700; margin-left: 2px; }
+  /* (#te .te-pass: stronger than '#te .te-pass button.on', the buttons of the line above the list) */
+  #te .te-pass .te-fbtn.on { background: var(--fc); border-color: var(--fc); color: #000; font-weight: 600; }
+  #te .te-fbtn:disabled { opacity: .35; cursor: default; }
+  /* (a number of an analyst, small) */
+  #te .te-metric { font-size: 11px; color: var(--muted); padding: 0 6px; border-left: 1px solid var(--border); cursor: help; white-space: nowrap; }
+  #te .te-metric b { color: var(--text); font-weight: 600; }
+  #te .te-metric.warn { color: var(--warn); max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
   #te #teOverviewSpk { height: 8px; cursor: pointer; border-radius: 3px; }
   #te .te-help { position: absolute; right: 16px; top: 46px; width: 430px; max-height: calc(100% - 60px); overflow: auto; z-index: 2; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
   #te .te-help table { width: 100%; border-collapse: collapse; }
@@ -692,6 +709,8 @@
   <div class="te-top">
     <b id="teTitle"></b>
     <label id="teFileL" title="The review (TransformReview): its subtitles are kept in the .wipsubtitles; its file is written when the review is done (shown only when the configuration has several)">Review <select id="teFile"></select></label>
+    <label id="teAnaL" style="display:none" title="Viewer: an analyst chooses what is shown (the list, the rows) and colors what it finds suspicious; none: you choose the subtitles and the rows">Analyst <select id="teAna"></select></label>
+    <label id="teSrcL" style="display:none" title="Viewer: the subtitles in the list (and on the waveform): a track of the .wipsubtitles, a .srt file of the scene, or a review">Subtitles <select id="teSrc"></select></label>
     <label>Audio <select id="teAudio"></select></label>
     <label id="teVideoSelL" title="The video played: FAST (its light video, '.FAST.mp4': smooth) or the original (sharper, can be choppy); audio only: no video, only the audio (exactly where the cursor is), with a small popup (a gap session: by itself)">Video <select id="teVideoSel"><option value="fast">FAST</option><option value="original">original</option><option value="audio">audio only</option></select></label>
     <span id="teVideoWarn" class="te-vwarn" style="display:none">&#9888; choppy</span>
@@ -726,7 +745,9 @@
   <div class="te-hsplit" id="teWaveSplit" title="Drag: the height of the waveform" style="margin:0 16px"></div>
   <div class="te-tl">
     <canvas id="teCanvas"></canvas>
+    <canvas id="teRows" style="display:none" title="Viewer: other subtitles, one row each (click: its text, and the video there; double click: in the list)"></canvas>
     <canvas id="teOverview" title="The whole scene: click to go there"></canvas>
+    <canvas id="teOverviewAna" style="display:none" title="An analyst: lanes on the whole scene, ex. the requests of each pass: the audio sent (blue, the shade changes where a new request starts); the part where nothing came back: yellow (an early stop) / red (cut, ignored); the dot: where the request ends. Click: go there"></canvas>
     <canvas id="teOverviewSpk" style="display:none" title="The speakers, on the whole scene: green = the speaker is known (between two subtitles: when both are), blue = not known (click: go there)"></canvas>
   </div>
 </div>
@@ -2891,7 +2912,11 @@
     var cost = detail.sceneCost != null
       ? '<span class="pill costpill" title="Total cost of the AI calls of this scene, so far (estimate, the same as the \'Total\' of its cost report: see the bill of the vendor)"><b>$' + detail.sceneCost.toFixed(2) + '</b></span>'
       : "";
-    var head = '<div class="hl"><div class="path">' + esc(r && r !== n ? sceneName(r) + " > " + detail.path.split(" > ").slice(1).join(" > ") : detail.path) + '</div>' + cost + pause + retry + '</div><div class="sub">' + esc(n.state) +
+    // 'Viewer': the subtitles of the scene (its tracks, its .srt files, its reviews) with the video and the waveform, read only (a scene loaded)
+    var viewer = r && r.kind !== "General" && r.viewer
+      ? '<button class="mini" data-viewer="' + r.id + '" title="Opens the Viewer: the video, the waveform and the subtitles of this scene (its tracks, its .srt files, its reviews), several of them in rows under the waveform. Read only.">&#128065; Viewer</button>'
+      : "";
+    var head = '<div class="hl"><div class="path">' + esc(r && r !== n ? sceneName(r) + " > " + detail.path.split(" > ").slice(1).join(" > ") : detail.path) + '</div>' + cost + viewer + pause + retry + '</div><div class="sub">' + esc(n.state) +
       (n.startedMs ? ' &middot; started ' + fmtClock(n.startedMs) + ' &middot; ' + elapsedText(n) : '') + (n.reason ? ' &middot; ' + esc(n.reason) : '') + '</div>';
     if ($("detailHead")._html !== head) { $("detailHead").innerHTML = head; $("detailHead")._html = head; }
     // (a scene: also its 'Flow', the graph of its workers and of the data between them)
@@ -3145,6 +3170,8 @@
   $("detailHead").addEventListener("click", function (e) {
     var pauseValue = e.target.getAttribute && e.target.getAttribute("data-scenepause");
     if (pauseValue != null) { fetch("/api/scenepause/" + e.target.getAttribute("data-root") + "?paused=" + pauseValue, { method: "POST" }); return; }
+    var viewerId = e.target.getAttribute && e.target.getAttribute("data-viewer");
+    if (viewerId) { var vr = state.byId[viewerId]; if (vr) window.fstTiming.openViewer(vr.id, sceneName(vr), vr.name); return; }
     var id = e.target.getAttribute && e.target.getAttribute("data-retry");
     if (!id) return;
     var r = state.byId[id];
@@ -3885,13 +3912,22 @@
     else if (!text && audition && S.subs[audition.sel]) {
       text = "Playing the " + (audition.edge === "start" ? "START" : "END") + " of #" + (audition.sel + 1) + " again and again. Play: from " + (settings.replayAfterEdit || audition.edge === "start" ? "its start" : "its end") + ", and continues. Escape: stop.";
     }
+    // (the Viewer: the block clicked in a row, its text)
+    var rowSub = !text && S.viewer && S.rowSel ? rowSelected() : null;
+    if (rowSub) {
+      text = rowLabel(S.rows[rowIndex(S.rowSel.row)]) + " #" + (S.rowSel.i + 1) + " · " + fmt(rowSub.s) + " → " + fmt(rowSub.e) + " (" + ((rowSub.e - rowSub.s) / 1000).toFixed(2) + " s): " +
+        ((rowSub.lines || []).join(" ⏎ ") || "(no text)");
+    }
+    // (an analyst: what it says about the selected subtitle of the list)
+    if (!text && S.viewer && S.analysis && S.subs[S.sel] && S.subs[S.sel].d) text = "#" + (S.sel + 1) + " · " + S.subs[S.sel].d;
     if (!text && S.info) {
-      text = S.subs.length + " subtitles (" + validatedCount() + " with the timing validated) · " + (S.mode === "video" ? (S.videoWarning ? "video: original (no " + S.info.lightVideoSuffix + ", can be choppy)" : "video: " + S.info.lightVideoSuffix) : "audio only")
+      text = S.subs.length + " subtitles" + (S.viewer ? (S.analysis ? " (" + S.analysis.name + ", read only)" : S.source ? " (" + sourceLabel(S.source) + ", read only)" : "") : " (" + validatedCount() + " with the timing validated)") +
+        " · " + (S.mode === "video" ? (S.videoWarning ? "video: original (no " + S.info.lightVideoSuffix + ", can be choppy)" : "video: " + S.info.lightVideoSuffix) : "audio only")
         + (S.terrain ? " · terrain: " + (S.terrain.settingsFrom ? "settings of " + S.terrain.settingsFrom : "default settings") : "");
     }
-    // (the time of work on the review: always shown, beside the messages)
+    // (the time of work on the review: always shown, beside the messages; not in the Viewer)
     var work = $("teWork");
-    work.style.display = S.info ? "" : "none";
+    work.style.display = S.info && !S.viewer ? "" : "none";
     work.textContent = "⏱ " + fmtActive(S.activeMs || 0) + " of work";
     el.textContent = (S.unsaved ? "● Not saved · " : "") + (S.nbOverlaps ? "⚠ " + S.nbOverlaps + " overlap" + (S.nbOverlaps > 1 ? "s" : "") + " (red) · " : "") + (text || "");
     el.title = el.textContent;
@@ -3927,26 +3963,38 @@
   }
 
   /// reviewId: the review to open (otherwise: the one opened the last time, or the first one)
-  function open(sceneId, name, fullName, reviewId) {
+  /// viewer: the Viewer (see setupViewer): the subtitles of the scene (its tracks, its .srt files, its reviews), read only, no review
+  function open(sceneId, name, fullName, reviewId, viewer) {
     if (S && !close()) return;
     readColors();
     S = {
       sceneId: sceneId, sceneName: fullName, wantedReview: reviewId || null, following: false, info: null, audioId: null, subs: [], stamp: null, terrain: null, sel: -1,
       viewStart: 0, viewDur: 20000, durMs: 0, peaks: null, mode: "audio", part: -1, pendingSeek: null, stopAt: null,
       dirty: true, msg: null, msgErr: false, playingRow: -1, highlight: null,
-      undo: [], redo: [], savedJson: "[]", unsaved: false, saving: false, review: null, readOnly: false,
+      undo: [], redo: [], savedJson: "[]", unsaved: false, saving: false, review: null, readOnly: !!viewer,
       // The passes (see renderPass): the current one, the kind of review warnings chosen in the tree, the speakers config / list
       pass: loadPref("fstTimingPass") || "timing", issueFilter: null, spk: null, speakers: [],
       // (the filter of the list, see filterMatch; its own order (visual / audio) until a column is clicked)
-      // (remembered by scene: 'All' for a scene where no other filter was chosen)
-      listFilter: loadSceneListFilter(fullName),
-      filterSort: true
+      // (remembered by scene: 'All' for a scene where no other filter was chosen; the Viewer: always all)
+      listFilter: viewer ? "all" : loadSceneListFilter(fullName),
+      filterSort: true,
+      // The Viewer: the sources (see setupViewer), the one in the list, the ones in rows (see drawRows), the block clicked in a row
+      viewer: !!viewer, sources: [], source: null, rows: [], rowSel: null,
+      // (the analysts of the Viewer, the one chosen (null: none), what it shows; see runAnalyst)
+      analysts: [], analyst: null, analysis: null
     };
     var my = S;
     // (the tabs under the video: closed)
     showTab(null);
     $("te").style.display = "";
-    $("teTitle").textContent = "✎ Review · " + name;
+    $("teTitle").textContent = (viewer ? "👁 Viewer · " : "✎ Review · ") + name;
+    // (the Viewer: no review (nothing to save, no time of work), the subtitles chosen instead, their rows)
+    $("teSaveBtn").style.display = $("teDoneBtn").style.display = viewer ? "none" : "";
+    $("teSrcL").style.display = viewer ? "" : "none";
+    $("teAnaL").style.display = "none";
+    if (viewer) $("teFileL").style.display = "none";
+    $("teRows").style.display = "none";
+    $("teOverviewAna").style.display = "none";
     $("teList").innerHTML = ""; $("tePass").innerHTML = ""; $("teCur").innerHTML = ""; $("teNoVideo").style.display = "none";
     $("teLocks").style.display = "none";
     // (the locks VID / ENC held while it's open, see holdLocks: one id by opening)
@@ -3957,8 +4005,11 @@
       S.info = info; S.durMs = info.durationMs;
       holdLocks();
       applySplits();
+      applyViewerWave();
+      applyWaveBottom();
       fitCanvas();
       setupMedia();
+      if (S.viewer) { setupAudios(); setupViewer(); return; }
       if (!setupReviews()) return;
       setupAudios();
       loadSubs();
@@ -4010,6 +4061,8 @@
   function padStart() { return settings.padStartMs || 0; }
   function padEnd() { return settings.padEndMs || 0; }
   function applyPaddingTo(sub) {
+    // (the Viewer: the timings as they are, never with the padding)
+    if (S.viewer) { sub.s = sub.rs; sub.e = sub.re; return; }
     var p = S.info.parts[partAt(sub.rs)];
     sub.s = sub.f ? sub.rs : Math.max(p.offsetMs, sub.rs - padStart());
     sub.e = sub.f ? sub.re : Math.min(p.offsetMs + p.durationMs, Math.max(sub.s + MIN_DURATION_MS, sub.re + padEnd()));
@@ -4019,6 +4072,8 @@
   /// (the other stops at it). Two finalized subtitles that overlap are not changed: they are shown as an error (see refreshOverlaps).
   function padAll() {
     S.subs.forEach(applyPaddingTo);
+    // (the Viewer: the timings as they are, even when they overlap)
+    if (S.viewer) return;
     for (var i = 1; i < S.subs.length; i++) {
       var a = S.subs[i - 1], b = S.subs[i];
       if (a.e <= b.s || (a.f && b.f)) continue;
@@ -4041,7 +4096,8 @@
   function refreshOverlaps() {
     var n = 0;
     S.subs.forEach(function (x) { x.ov = false; });
-    for (var i = 1; i < S.subs.length; i++) {
+    // (the Viewer: subtitles that overlap are normal, ex. 2 speakers at the same time in a track)
+    for (var i = 1; i < S.subs.length && !S.viewer; i++) {
       if (S.subs[i - 1].e > S.subs[i].s) { S.subs[i - 1].ov = true; S.subs[i].ov = true; n++; }
     }
     S.nbOverlaps = n;
@@ -4647,6 +4703,7 @@
     // (shift the timings: the subtitles are moved by its popup until it's closed)
     if (S && shift) { status("Shift the timings: ✓ Apply or Cancel first.", true); return false; }
     if (!S || !S.readOnly) return true;
+    if (S.viewer) { status("The Viewer is read only (to change a review: its ✎ Review button).", true); return false; }
     status("The review is done: it can't be changed here anymore (the file can still be edited by hand: its metadata are always used, its timings only until they are frozen by the next steps).", true);
     return false;
   }
@@ -4769,6 +4826,538 @@
       else fail(ex);
     });
   }
+
+  // ---- The Viewer (see open: viewer): the subtitles of the scene, read only ----
+  // S.sources: what can be shown ([{ id, kind, label, count }], from the server: 'review:<id>', 'track:<id>', 'srt:<suffix>');
+  // S.source: the one in the list (and on the waveform); S.rows: others, one row each under the waveform ([{ id, subs (null: being read),
+  // error }], see drawRows); S.rowSel: the block clicked in a row ({ row: id, i }). Remembered by scene: the one in the list, the rows.
+  var ROW_H = 20;
+  // (a row whose blocks overlap (ex. two speakers at the same time): its blocks on several lines, at most ROW_MAX_LANES, see rowLanes)
+  var LANE_H = 15, ROW_MAX_LANES = 4;
+  /// The line of each block of a row (sub.lane), and the number of lines (row.lanes): a block goes on the first line free at its start
+  /// (computed once per list of blocks)
+  function rowLanes(row) {
+    var subs = row.subs || [];
+    if (row.lanesOf === subs) return row.lanes;
+    var ends = [];
+    subs.forEach(function (sub) {
+      var k = 0;
+      while (k < ends.length && ends[k] > sub.s) k++;
+      if (k >= ROW_MAX_LANES) { k = 0; for (var j = 1; j < ends.length; j++) if (ends[j] < ends[k]) k = j; }
+      ends[k] = Math.max(ends[k] || 0, sub.e);
+      sub.lane = k;
+    });
+    row.lanesOf = subs; row.lanes = Math.max(1, ends.length);
+    return row.lanes;
+  }
+  function rowHeight(row) { var n = rowLanes(row); return n > 1 ? 4 + n * LANE_H : ROW_H; }
+  /// The top of each row (and the total height, at the end)
+  function rowTops(rows) { var tops = [], y = 1; rows.forEach(function (r) { tops.push(y); y += rowHeight(r); }); tops.push(y); return tops; }
+  var viewerNoWave = loadPref("fstViewerNoWave") === "1";
+  function loadViewerPrefs() {
+    try { var map = JSON.parse(loadPref("fstViewerByScene") || "{}") || {}; return map[S.sceneName] || {}; } catch (e) { return {}; }
+  }
+  function saveViewerPrefs() {
+    var map = {};
+    try { map = JSON.parse(loadPref("fstViewerByScene") || "{}") || {}; } catch (e) { }
+    var previous = map[S.sceneName] || {};
+    // (with an analyst: the subtitles and the rows chosen without it are kept for later)
+    map[S.sceneName] = S.analyst
+      ? { analyst: S.analyst, source: previous.source, rows: previous.rows }
+      : { analyst: null, source: S.source, rows: S.rows.map(function (r) { return r.id; }) };
+    savePref("fstViewerByScene", JSON.stringify(map));
+  }
+  function sourceOf(id) { return S.sources.filter(function (x) { return x.id === id; })[0] || null; }
+  function sourceLabel(id) { var src = sourceOf(id); return src ? src.label : id; }
+  function rowIndex(id) { for (var k = 0; k < S.rows.length; k++) if (S.rows[k].id === id) return k; return -1; }
+  /// The block clicked in a row (null: none, or its row is not shown / read anymore)
+  function rowSelected() {
+    var row = S.rowSel ? S.rows[rowIndex(S.rowSel.row)] : null;
+    return row && row.subs ? row.subs[S.rowSel.i] || null : null;
+  }
+
+  function setupViewer() {
+    var my = S;
+    getJson("sources").then(function (d) {
+      if (S !== my) return;
+      S.sources = d.sources || [];
+      S.analysts = d.analysts || [];
+      fillAnalystSelect();
+      var prefs = loadViewerPrefs();
+      // (the analyst chosen the last time for this scene)
+      if (prefs.analyst && S.analysts.some(function (a) { return a.id === prefs.analyst; })) { runAnalyst(prefs.analyst); return; }
+      startManualViewer(prefs);
+    }).catch(function (ex) { if (S === my) fail(ex); });
+  }
+  /// Without analyst: the subtitles and the rows chosen by the user
+  function startManualViewer(prefs) {
+    S.analyst = null; S.analysis = null; S.anaFilter = null; $("teAna").value = "";
+    layoutOverviewAna();
+    $("teSrcL").style.display = "";
+    if (!S.sources.length) { status("Nothing to show: no track in the .wipsubtitles, no .srt file next to the scene.", true); return; }
+    // (the one shown the last time for this scene; otherwise the first .srt file (ex. the final result), otherwise the last track)
+    var first = S.sources.filter(function (x) { return x.kind === "srt"; })[0] || S.sources.filter(function (x) { return x.kind === "track"; }).slice(-1)[0] || S.sources[0];
+    var main = sourceOf(prefs.source) ? prefs.source : first.id;
+    S.rows = (prefs.rows || []).filter(function (id) { return sourceOf(id) && id !== main; }).map(function (id) { return { id: id, subs: null }; });
+    S.rowSel = null;
+    fillSourceSelect();
+    setViewerSource(main);
+    S.rows.forEach(loadRow);
+    layoutRows();
+  }
+  function fillAnalystSelect() {
+    $("teAna").innerHTML = '<option value="">(none: you choose)</option>' + S.analysts.map(function (a) {
+      return '<option value="' + esc(a.id) + '" title="' + esc(a.description || "") + '">' + esc(a.name) + '</option>';
+    }).join("");
+    $("teAna").value = S.analyst || "";
+    $("teAnaL").style.display = S.analysts.length ? "" : "none";
+  }
+  /// An analyst: it chooses the subtitles of the list and the rows, colored (S.analysis: its summary, its legend)
+  function runAnalyst(id) {
+    var my = S;
+    S.analyst = id; S.analysis = null; S.anaFilter = null; $("teAna").value = id;
+    layoutOverviewAna();
+    saveViewerPrefs();
+    $("teSrcL").style.display = "none";
+    S.rows = []; S.rowSel = null;
+    layoutRows();
+    clearViewerMain();
+    status("Analyzing...");
+    getJson("analysis", { id: id }).then(function (d) {
+      if (S !== my || S.analyst !== id) return;
+      S.analysis = d;
+      S.rows = (d.rows || []).map(function (r, k) { return { id: "analysis:" + k, label: r.label, description: r.description, subs: r.items || [], zones: r.zones || [], points: r.points || [] }; });
+      layoutRows();
+      layoutOverviewAna();
+      applyViewerMain((d.main && d.main.items) || []);
+      renderPass();
+    }).catch(function (ex) { if (S === my && S.analyst === id) fail(ex); });
+  }
+  $("teAna").onchange = function () {
+    if (!S || !S.viewer) return;
+    $("teAna").blur();
+    var id = $("teAna").value;
+    if (id) runAnalyst(id);
+    // (the rows of the analyst are not saved as the rows chosen by the user: setViewerSource saves the ones read back)
+    else { var prefs = loadViewerPrefs(); S.analyst = null; startManualViewer(prefs); }
+  };
+  // ---- The filters of an analyst: with tags (x.t), or with limits on values (x.v, ex. a start farther than 300 ms from the truth) ----
+  var anaLimits = {};
+  try { anaLimits = JSON.parse(loadPref("fstViewerLimits") || "{}") || {}; } catch (e) { }
+  function anaFilterOf(id) { return S.analysis ? (S.analysis.filters || []).filter(function (f) { return f.id === id; })[0] || null : null; }
+  /// The limit of a filter (the one changed in the page, otherwise its default)
+  function limitOf(f, l) { var v = anaLimits[f.id + "|" + l.key]; return typeof v === "number" && v >= 0 ? v : l.def; }
+  function inAnaFilter(x, f) {
+    if (f.limits && f.limits.length)
+      return !!x.v && f.limits.some(function (l) { var v = x.v[l.key]; return typeof v === "number" && Math.abs(v) > limitOf(f, l); });
+    return (x.t || []).indexOf(f.id) >= 0;
+  }
+  $("tePass").addEventListener("change", function (e) {
+    var key = e.target.getAttribute && e.target.getAttribute("data-analimit");
+    if (!key || !S || !S.viewer) return;
+    var v = parseFloat(e.target.value);
+    if (isNaN(v) || v < 0) delete anaLimits[key]; else anaLimits[key] = v;
+    savePref("fstViewerLimits", JSON.stringify(anaLimits));
+    renderList(); renderPass();
+  });
+  /// The previous / next subtitle of the list (with the filter of the analyst), in the order of the time, from the selected one
+  /// (fromCursor: from where the cursor is, that one included)
+  function viewerStep(dir, fromCursor) {
+    var ctx = listCtx(), at = fromCursor || !S.subs[S.sel] ? curMs() : S.subs[S.sel].s, found = -1;
+    for (var k = 0; k < S.subs.length && found < 0; k++) {
+      var i = dir > 0 ? k : S.subs.length - 1 - k, s = S.subs[i].s;
+      if (inList(i, ctx) && (dir > 0 ? (s > at || (fromCursor && s >= at)) : s < at)) found = i;
+    }
+    if (found >= 0) select(found);
+    else status("Nothing " + (dir > 0 ? "after" : "before") + " this one in the list.");
+  }
+  /// The name of a row: its own (an analyst), otherwise the one of its source
+  function rowLabel(row) { return row.label || sourceLabel(row.id); }
+  /// The sources read again (a step running: its track changes), with the subtitles shown
+  function refreshViewer() {
+    var my = S;
+    // (an analyst: it runs again)
+    if (S.analyst) { runAnalyst(S.analyst); return; }
+    getJson("sources").then(function (d) {
+      if (S !== my) return;
+      S.sources = d.sources || [];
+      S.rows = S.rows.filter(function (r) { return sourceOf(r.id); });
+      fillSourceSelect();
+      if (sourceOf(S.source)) setViewerSource(S.source);
+      S.rows.forEach(loadRow);
+      layoutRows();
+      renderPass();
+    }).catch(function (ex) { if (S === my) fail(ex); });
+  }
+  function fillSourceSelect() {
+    $("teSrc").innerHTML = S.sources.map(function (x) {
+      return '<option value="' + esc(x.id) + '">' + esc(x.label + (x.count != null ? " (" + x.count + ")" : "")) + '</option>';
+    }).join("");
+    if (S.source) $("teSrc").value = S.source;
+  }
+  /// The subtitles in the list (and on the waveform): a source (the timings as they are: no padding, see applyPaddingTo)
+  function setViewerSource(id) {
+    var my = S;
+    S.source = id; $("teSrc").value = id;
+    // (shown in the list now: not in a row anymore)
+    var k = rowIndex(id);
+    if (k >= 0) { S.rows.splice(k, 1); layoutRows(); }
+    saveViewerPrefs();
+    clearViewerMain();
+    status("Loading '" + sourceLabel(id) + "'...");
+    getJson("source", { id: id }).then(function (d) {
+      if (S !== my || S.source !== id || S.analyst) return;
+      applyViewerMain(d.subtitles || []);
+    }).catch(function (ex) { if (S === my && S.source === id) fail(ex); });
+  }
+  /// The list emptied (another source / analyst is read)
+  function clearViewerMain() {
+    S.subs = []; S.sel = -1; S.undo = []; S.redo = []; S.unsaved = false;
+    S.spk = null; S.speakers = []; S.issueFilter = null; S.gapRanges = null; S.session = null;
+    S.hiddenIssues = loadHiddenIssues(S.sceneName);
+    $("teOverviewSpk").style.display = "none";
+    S.savedJson = docJson();
+    renderList(); renderCur(); renderPass();
+  }
+  /// The subtitles of the list ([{ s, e, lines, c (the color of an analyst) }]), the timings as they are
+  function applyViewerMain(items) {
+    var keepAt = curMs();
+    S.subs = items.map(function (x) { return { s: x.s, e: x.e, rs: x.s, re: x.e, k: x.s + "-" + x.e, lines: x.lines || [], f: false, sc: false, c: x.c || null, t: x.t || [], v: x.v || null, d: x.details || null }; });
+    S.savedJson = docJson();
+    refreshOverlaps();
+    fitCanvas();
+    renderList(); renderCur(); renderPass();
+    status(null);
+    // (the subtitle where the cursor is, or the next one: the view doesn't move)
+    var next = -1;
+    S.subs.forEach(function (x, i) { if (next < 0 && x.e >= keepAt) next = i; });
+    if (next >= 0) select(next, true, keepAt > 0);
+    S.dirty = true;
+  }
+  function loadRow(row) {
+    var my = S;
+    row.subs = null; row.error = null;
+    getJson("source", { id: row.id }).then(function (d) {
+      if (S !== my) return;
+      // (its blocks can overlap: the row can be taller, see rowLanes)
+      row.subs = d.subtitles || []; layoutRows(); S.dirty = true;
+    }).catch(function (ex) { if (S === my) { row.error = ex.message; S.dirty = true; } });
+  }
+  function toggleRow(id) {
+    var k = rowIndex(id);
+    if (k >= 0) S.rows.splice(k, 1);
+    else { var row = { id: id, subs: null }; S.rows.push(row); loadRow(row); }
+    if (S.rowSel && rowIndex(S.rowSel.row) < 0) S.rowSel = null;
+    saveViewerPrefs();
+    layoutRows();
+    renderPass();
+  }
+  /// The Viewer without the waveform: its place is given back (only the ruler and the subtitles of the list, in a thin band);
+  /// otherwise (and the Review editor) the height chosen by the user
+  var NO_WAVE_H = 46;
+  function applyViewerWave() {
+    var hide = !!(S && S.viewer && viewerNoWave);
+    $("teWaveSplit").style.display = hide ? "none" : "";
+    if (hide) { $("teCanvas").style.height = NO_WAVE_H + "px"; fitCanvas(); }
+    else { var wh = parseInt(loadPref("fstTimingWaveH"), 10); setWaveHeight(wh > 0 ? wh : 210); }
+    if (S) S.dirty = true;
+  }
+  /// The Viewer: the rows are above the waveform (with the subtitles of the list on it, at the bottom): read from the top, the order of
+  /// the work (ex. an analyst: the requests, the words, the subtitles of each pass, ... the snapped ones, then the list)
+  function applyWaveBottom() {
+    var cv = $("teCanvas"), rows = $("teRows");
+    cv.parentNode.insertBefore(rows, S && S.viewer ? cv : cv.nextSibling);
+    if (S) layoutRows();
+  }
+  /// The rows drawn: the ones chosen (or the ones of the analyst)
+  function displayRows() { return S.rows; }
+  // ---- The lanes of an analyst on the whole scene (under the bar of the scene): what is on another scale than the rows (ex. the
+  // requests of each pass, a few minutes each): the blocks one after the other (lighter / darker, a line where each one starts) ----
+  var OV_LANE_H = 12;
+  function overviewLanes() { return S && S.viewer && S.analysis && S.analysis.overview ? S.analysis.overview : []; }
+  function layoutOverviewAna() {
+    var c = $("teOverviewAna"), n = overviewLanes().length;
+    c.style.display = n ? "" : "none";
+    c.style.height = (n * OV_LANE_H + 2) + "px";
+    fitCanvas();
+  }
+  function drawOverviewAna(t) {
+    var c = $("teOverviewAna"), lanes = overviewLanes();
+    if (!lanes.length || c.style.display === "none") return;
+    var ctx = c.getContext("2d"), dpr = window.devicePixelRatio || 1;
+    var W = c.clientWidth, H = c.clientHeight, D = Math.max(1, S.durMs);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    var X = function (ms) { return ms / D * W; };
+    ctx.font = "9px system-ui, sans-serif"; ctx.textBaseline = "middle";
+    lanes.forEach(function (lane, k) {
+      var y = 1 + k * OV_LANE_H, h = OV_LANE_H - 2;
+      // (the blocks, one shade then the other: each one covers the previous one where they overlap, so the shade changes where a new
+      //  one starts (no lighter overlap); then, over them, the parts colored (ex. nothing came back there), and the dots (ex. where a
+      //  request ends))
+      (lane.items || []).forEach(function (it, i) {
+        var bx = X(it.s), bw = Math.max(1, X(it.e) - X(it.s));
+        ctx.globalAlpha = 1; ctx.fillStyle = colors.panel;
+        ctx.fillRect(bx, y, bw, h);
+        ctx.fillStyle = colors[it.c] || colors.accent;
+        ctx.globalAlpha = it.c ? 0.75 : (i % 2 ? 0.3 : 0.6);
+        ctx.fillRect(bx, y, bw, h);
+        ctx.globalAlpha = 1;
+      });
+      (lane.zones || []).forEach(function (z) {
+        ctx.fillStyle = colors[z[2]] || colors.muted; ctx.globalAlpha = 0.9;
+        ctx.fillRect(X(z[0]), y + 2, Math.max(2, X(z[1]) - X(z[0])), h - 4);
+        ctx.globalAlpha = 1;
+      });
+      (lane.points || []).forEach(function (p) {
+        ctx.fillStyle = colors[p[1]] || colors.text;
+        ctx.beginPath(); ctx.arc(X(p[0]), y + h / 2, 3.5, 0, 2 * Math.PI); ctx.fill();
+        ctx.strokeStyle = colors.panel; ctx.lineWidth = 1; ctx.stroke();
+      });
+      var tw = ctx.measureText(lane.label).width + 6;
+      ctx.globalAlpha = 0.8; ctx.fillStyle = colors.panel; ctx.fillRect(0, y, tw, h);
+      ctx.globalAlpha = 1; ctx.fillStyle = colors.muted; ctx.fillText(lane.label, 3, y + h / 2);
+    });
+    ctx.textBaseline = "alphabetic";
+    // (the view, the cursor: like the bar of the scene)
+    ctx.strokeStyle = colors.text;
+    ctx.strokeRect(Math.round(X(S.viewStart)) + 0.5, 0.5, Math.max(2, X(S.viewDur)), H - 1);
+    ctx.fillStyle = colors.err; ctx.fillRect(Math.round(X(t)), 0, 1.5, H);
+  }
+  /// The lane and its block under the mouse (the last one that started: the blocks of a pass overlap a little)
+  function overviewAnaHit(e) {
+    var c = $("teOverviewAna"), r = c.getBoundingClientRect();
+    var lane = overviewLanes()[Math.floor((e.clientY - r.top - 1) / OV_LANE_H)] || null;
+    var ms = clamp((e.clientX - r.left) / r.width, 0, 1) * S.durMs, found = null;
+    if (lane) (lane.items || []).forEach(function (it) { if (it.s <= ms && it.e >= ms) found = it; });
+    return { lane: lane, ms: ms, item: found };
+  }
+  $("teOverviewAna").addEventListener("click", function (e) {
+    if (!S || !S.info) return;
+    var h = overviewAnaHit(e);
+    S.viewStart = h.ms - S.viewDur / 2;
+    clampView();
+    stopAudition(); S.stopAt = null;
+    seek(h.ms);
+    S.dirty = true;
+  });
+  $("teOverviewAna").addEventListener("mousemove", function (e) {
+    if (!S || !S.info) return;
+    var h = overviewAnaHit(e), c = $("teOverviewAna");
+    var tip = h.item ? h.lane.label + "\n" + (h.item.lines || []).join("\n") : "An analyst: lanes on the whole scene. Click: go there";
+    if (c.title !== tip) c.title = tip;
+  });
+  /// The canvas of the rows: one row by source chosen
+  function layoutRows() {
+    var c = $("teRows"), n = displayRows().length;
+    c.style.display = n ? "" : "none";
+    var tops = rowTops(displayRows());
+    c.style.height = (tops[tops.length - 1] + 1) + "px";
+    fitCanvas();
+    S.dirty = true;
+  }
+  /// The line above the list, in the Viewer: the sources to show in rows (the one in the list: chosen at the top), the waveform, refresh
+  function renderViewerBar() {
+    var tools = '<span style="margin-left:auto"></span>' +
+      '<button class="mini' + (viewerNoWave ? "" : " on") + '" data-viewact="wave" title="The waveform (under the subtitles of the list)">〰 Waveform</button>' +
+      '<button class="mini" data-viewact="refresh" title="' + (S.analyst ? "Runs the analyst again" : "Reads the subtitles again") + ' (a step running: its track changes)">⟳</button>';
+    // (an analyst: its summary and the meaning of its colors, instead of the choice of the rows)
+    if (S.analyst) {
+      var a = S.analysis;
+      // (its filters: the list shows only the subtitles of one; ⇡ ⇣: the previous / next one)
+      var filters = a ? (a.filters || []).map(function (f) {
+        var n = S.subs.filter(function (x) { return inAnaFilter(x, f); }).length;
+        // (its limits: changed here, remembered)
+        var limits = (f.limits || []).map(function (l) {
+          return '<span class="hint">' + esc(l.label) + '±</span><input type="number" min="0" step="50" data-analimit="' + esc(f.id + "|" + l.key) + '" value="' + limitOf(f, l) + '" title="ms (default: ' + l.def + ')">';
+        }).join("");
+        // (the button, in the color of its subtitles (filled: the filter of the list), and its limits together)
+        var fc = colors[f.c] || colors.accent, on = S.anaFilter === f.id;
+        return '<span class="te-filt"><button class="te-fbtn' + (on ? " on" : "") + '" data-anafilter="' + esc(f.id) + '" style="--fc:' + fc + '" title="' + esc(f.description + "\n\nClick: " + (on ? "all the subtitles in the list again" : "only these ones in the list")) + '"' +
+          (n || on ? '' : ' disabled') + '>' + esc(f.label) + ' <b>' + n + '</b></button>' + limits + '</span>';
+      }).join("") : "";
+      // (the meaning of the colors: in the tooltip of ⓘ)
+      var legend = a ? (a.legend || []).map(function (l) { return "■ " + ({ ok: "green", warn: "yellow", err: "red", accent: "blue", muted: "grey" }[l.c] || l.c) + ": " + l.text; }).join("\n") : "";
+      // (the numbers, in short (their meaning: in their tooltip); the warnings of the analyst, if any)
+      var metrics = a ? (a.metrics || []).map(function (m) {
+        return '<span class="te-metric" title="' + esc(m.description) + '">' + esc(m.label) + ' <b>' + esc(m.value) + '</b></span>';
+      }).join("") : "";
+      $("tePass").innerHTML = '<div class="te-passtabs te-rowchips">' +
+        (a ? filters : '<span class="hint" style="margin-left:0">analyzing...</span>') +
+        '<button class="mini" data-viewact="prev" title="The previous subtitle of the list">⇡</button>' +
+        '<button class="mini" data-viewact="next" title="The next subtitle of the list">⇣</button>' + tools + '</div>' +
+        (a ? '<div class="te-passtabs te-rowchips">' + metrics +
+          (legend ? '<span class="te-metric" title="' + esc(legend) + '">ⓘ colors</span>' : '') +
+          (a.summary || []).map(function (line) { return '<span class="te-metric warn" title="' + esc(line) + '">⚠ ' + esc(line) + '</span>'; }).join("") + '</div>' : '');
+      // (the selected subtitle changed: what the analyst says about it, in the status line)
+      refreshStatus();
+      return;
+    }
+    var on = {};
+    S.rows.forEach(function (r) { on[r.id] = true; });
+    var chips = S.sources.filter(function (x) { return x.id !== S.source; }).map(function (x) {
+      return '<button class="mini' + (on[x.id] ? " on" : "") + '" data-viewrow="' + esc(x.id) + '" title="' + esc((x.description ? x.description + "\n\n" : "") +
+        (on[x.id] ? "Click: hide its row" : "Click: show it in a row under the waveform")) + '">' +
+        esc(x.label) + (x.count != null ? '<span class="cnt">' + x.count + '</span>' : '') + '</button>';
+    }).join("");
+    $("tePass").innerHTML = '<div class="te-passtabs te-rowchips"><span class="hint" style="margin-left:0">Rows:</span>' + (chips || '<span class="hint">nothing else to show</span>') +
+      tools + '</div>';
+  }
+  $("tePass").addEventListener("click", function (e) {
+    if (!S || !S.viewer) return;
+    var b = e.target.closest ? e.target.closest("[data-viewrow],[data-viewact],[data-anafilter]") : null;
+    if (!b) return;
+    b.blur();
+    var row = b.getAttribute("data-viewrow"), act = b.getAttribute("data-viewact"), filter = b.getAttribute("data-anafilter");
+    if (row) toggleRow(row);
+    else if (filter) {
+      S.anaFilter = S.anaFilter === filter ? null : filter;
+      renderList(); renderPass();
+      // (the first one of the filter, from where the cursor is)
+      if (S.anaFilter) viewerStep(1, true);
+    }
+    else if (act === "prev" || act === "next") viewerStep(act === "next" ? 1 : -1, false);
+    else if (act === "wave") { viewerNoWave = !viewerNoWave; savePref("fstViewerNoWave", viewerNoWave ? "1" : null); applyViewerWave(); renderPass(); S.dirty = true; }    else if (act === "refresh") refreshViewer();
+  });
+  $("teSrc").onchange = function () {
+    if (!S || !S.viewer) return;
+    $("teSrc").blur();
+    setViewerSource($("teSrc").value);
+  };
+
+  /// The rows (the Viewer): the blocks of each source chosen, in the view of the waveform; the block clicked: brighter
+  function drawRows(t) {
+    var c = $("teRows"), rows = displayRows();
+    if (!S.viewer || !rows.length) return;
+    var ctx = c.getContext("2d"), dpr = window.devicePixelRatio || 1;
+    var W = c.clientWidth, H = c.clientHeight;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    var v0 = S.viewStart, vd = S.viewDur, v1 = v0 + vd;
+    var X = function (ms) { return (ms - v0) / vd * W; };
+    ctx.font = "11px system-ui, sans-serif"; ctx.textBaseline = "middle";
+    var tops = rowTops(rows);
+    rows.forEach(function (row, k) {
+      var y = tops[k], h = tops[k + 1] - tops[k] - 3, stacked = rowLanes(row) > 1;
+      if (k > 0) { ctx.fillStyle = colors.border; ctx.fillRect(0, y - 2, W, 1); }
+      // (an analyst: parts of the time behind the blocks, ex. the silences of the terrain)
+      (row.zones || []).forEach(function (z) {
+        if (z[1] < v0 || z[0] > v1) return;
+        // (grey (ex. a silence): a band in the middle; another color (ex. red: no answer there): the whole row, with a line at the top)
+        var zx = X(z[0]), zw = Math.max(1, X(z[1]) - X(z[0]));
+        ctx.fillStyle = colors[z[2]] || colors.muted;
+        if (z[2] === "muted" || !z[2]) { ctx.globalAlpha = 0.28; ctx.fillRect(zx, y + h * 0.25, zw, h * 0.5); }
+        else { ctx.globalAlpha = 0.18; ctx.fillRect(zx, y, zw, h); ctx.globalAlpha = 0.9; ctx.fillRect(zx, y, zw, 3); }
+        ctx.globalAlpha = 1;
+      });
+      (row.subs || []).forEach(function (sub, i) {
+        if (sub.e < v0 || sub.s > v1) return;
+        var x1 = X(sub.s), x2 = X(sub.e), sel = !!S.rowSel && S.rowSel.row === row.id && S.rowSel.i === i;
+        // (blocks that overlap: each one on its line of the row)
+        var by = stacked ? y + 1 + sub.lane * LANE_H : y, bh = stacked ? LANE_H - 2 : h;
+        // (the color of an analyst)
+        ctx.fillStyle = (sub.c && colors[sub.c]) || colors.accent;
+        ctx.globalAlpha = sel ? 0.5 : 0.2; ctx.fillRect(x1, by, Math.max(2, x2 - x1), bh);
+        ctx.globalAlpha = 1; ctx.fillRect(x1, by, 1, bh); ctx.fillRect(Math.max(x1, x2 - 1), by, 1, bh);
+        if (x2 - x1 > 24) {
+          ctx.save(); ctx.beginPath(); ctx.rect(x1 + 3, by, x2 - x1 - 6, bh); ctx.clip();
+          ctx.fillStyle = colors.text; ctx.globalAlpha = sel ? 1 : 0.75;
+          ctx.fillText((sub.lines || [])[0] || "", x1 + 4, by + bh / 2);
+          ctx.restore();
+        }
+      });
+      // (an analyst: moments, as dots on the bottom of the row, ex. where the speech starts / ends; not when too dense to see them)
+      var points = row.points || [];
+      if (points.length && vd / W < 50) {
+        points.forEach(function (p) {
+          if (p[0] < v0 || p[0] > v1) return;
+          ctx.fillStyle = colors[p[1]] || colors.text; ctx.globalAlpha = p[1] ? 1 : 0.6;
+          ctx.beginPath(); ctx.arc(X(p[0]), y + h - 3, 2.5, 0, 2 * Math.PI); ctx.fill();
+          ctx.globalAlpha = 1;
+        });
+      }
+      // (its name, on the left, over the blocks)
+      var name = rowLabel(row) + (row.error ? " · " + row.error : row.subs ? "" : " · loading...");
+      var tw = ctx.measureText(name).width + 10;
+      ctx.globalAlpha = 0.85; ctx.fillStyle = colors.panel; ctx.fillRect(0, y, tw, h);
+      ctx.globalAlpha = 1; ctx.fillStyle = row.error ? colors.err : colors.muted; ctx.fillText(name, 5, y + h / 2);
+    });
+    ctx.textBaseline = "alphabetic";
+    // (the start / end of the subtitles of the list (on the waveform, under the rows): guides through the rows, to see how far the
+    //  blocks of each row are from them; the selected one: brighter)
+    ctx.strokeStyle = colors.text; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+    S.subs.forEach(function (sub, i) {
+      if (sub.e < v0 || sub.s > v1) return;
+      ctx.globalAlpha = i === S.sel ? 0.75 : 0.3;
+      [sub.s, sub.e].forEach(function (ms) {
+        var gx = Math.round(X(ms)) + 0.5;
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+      });
+    });
+    ctx.setLineDash([]); ctx.globalAlpha = 1;
+    // (the playhead)
+    ctx.fillStyle = colors.err;
+    ctx.fillRect(Math.round(X(t)) - 0.5, 0, 1.5, H);
+  }
+  /// The row and the block under the mouse (the shortest one: a short one inside a long one can be clicked; i = -1: none)
+  function rowHit(e) {
+    var c = $("teRows"), r = c.getBoundingClientRect(), rows = displayRows(), tops = rowTops(rows), y = e.clientY - r.top;
+    var k = 0;
+    while (k < rows.length - 1 && y >= tops[k + 1]) k++;
+    var row = rows.length && y >= tops[0] && y < tops[rows.length] ? rows[k] : null, ms = msAt(c, e), best = -1;
+    // (a row with its blocks on several lines: the line under the mouse)
+    var lane = row && rowLanes(row) > 1 ? Math.max(0, Math.floor((y - tops[k] - 1) / LANE_H)) : null;
+    // (a few pixels around: a word of 0 s can be clicked)
+    var tol = 3 * S.viewDur / (c.clientWidth || 1);
+    if (row && row.subs) row.subs.forEach(function (sub, i) {
+      if (lane != null && sub.lane !== lane) return;
+      if (sub.s <= ms + tol && sub.e >= ms - tol && (best < 0 || sub.e - sub.s < row.subs[best].e - row.subs[best].s)) best = i;
+    });
+    return { row: row, ms: ms, i: best };
+  }
+  $("teRows").addEventListener("click", function (e) {
+    if (!S || !S.viewer || !S.info) return;
+    var h = rowHit(e);
+    stopAudition(); S.stopAt = null;
+    if (h.row && h.i >= 0) {
+      var sub = h.row.subs[h.i];
+      // (its text: in the status line, as long as it's the block clicked, see refreshStatus)
+      S.rowSel = { row: h.row.id, i: h.i };
+      seek(sub.s);
+      status(null);
+    } else {
+      S.rowSel = null;
+      seek(h.ms);
+      status(null);
+    }
+    S.dirty = true;
+  });
+  // (double click: that source in the list; the one in the list goes in its row)
+  $("teRows").addEventListener("dblclick", function (e) {
+    if (!S || !S.viewer || !S.info) return;
+    var h = rowHit(e);
+    // (an analyst: it chooses what is in the list)
+    if (!h.row || S.analyst) return;
+    var k = rowIndex(h.row.id), previous = S.source;
+    S.rowSel = null;
+    if (previous && k >= 0) { var row = { id: previous, subs: null }; S.rows.splice(k, 1, row); loadRow(row); }
+    setViewerSource(h.row.id);
+    renderPass();
+  });
+  $("teRows").addEventListener("mousemove", function (e) {
+    if (!S || !S.viewer) return;
+    var h = rowHit(e), c = $("teRows");
+    var tip = h.row && h.i >= 0 ? rowLabel(h.row) + " #" + (h.i + 1) + "\n" + ((h.row.subs[h.i].lines || []).join("\n") || "(no text)")
+      : h.row && h.row.description ? rowLabel(h.row) + ": " + h.row.description
+      : "Viewer: other subtitles, one row each (click: its text, and the video there; double click: in the list)";
+    if (c.title !== tip) c.title = tip;
+  });
+  $("teRows").addEventListener("wheel", function (e) {
+    if (!S || !S.info) return;
+    e.preventDefault();
+    if (e.ctrlKey) zoom(e.deltaY > 0 ? 1.25 : 0.8, msAt($("teRows"), e));
+    else { S.viewStart += (e.deltaX - e.deltaY) / 100 * S.viewDur * 0.15; clampView(); }
+  }, { passive: false });
 
   // ---- Playing: the light video of the part (the time is remapped), or the audio ----
   function lightName(p) { return p.filename.replace(/\.[^.\\\/]*$/, "") + S.info.lightVideoSuffix; }
@@ -5414,6 +6003,8 @@
   function renderPass() {
     var el = $("tePass");
     if (!S || !S.info) { el.innerHTML = ""; return; }
+    // (the Viewer: no passes, the rows to show instead)
+    if (S.viewer) { renderViewerBar(); return; }
     var pass = currentPass(), n = S.subs.length, nTiming = validatedCount();
     var tree = {}, nOpen = 0, nAll = 0;
     S.subs.forEach(function (sub) {
@@ -6492,6 +7083,8 @@
   /// and of them, the ones of the filter of the list (S.listFilter, see filterMatch). (the selected one stays in it until the list is drawn again,
   /// ex. the next one selected in a session). ctx: see listCtx (computed once for the whole list)
   function inList(i, ctx) {
+    // (the Viewer: the filter of an analyst, see renderViewerBar)
+    if (S.viewer && S.anaFilter) { var af = anaFilterOf(S.anaFilter); return !!af && inAnaFilter(S.subs[i], af); }
     if (S.issueFilter && !(S.issueFilter.all ? openIssues(S.subs[i]).length : issuesOf(S.subs[i]).some(inFilter))) return false;
     return filterMatch(i, S.listFilter, ctx);
   }
@@ -7260,7 +7853,7 @@
   }
   function fitCanvas() {
     var dpr = window.devicePixelRatio || 1;
-    [$("teCanvas"), $("teOverview"), $("teOverviewSpk")].forEach(function (c) {
+    [$("teCanvas"), $("teRows"), $("teOverview"), $("teOverviewAna"), $("teOverviewSpk")].forEach(function (c) {
       var w = Math.max(1, Math.round(c.clientWidth * dpr)), h = Math.max(1, Math.round(c.clientHeight * dpr));
       if (c.width !== w || c.height !== h) { c.width = w; c.height = h; if (S) S.dirty = true; }
     });
@@ -7369,7 +7962,8 @@
       }
       // (shift the timings, its popup open: a subtitle that will move is only in the top half, the bottom half shows where it will be)
       var shifted = !!(shift && shift.offset && shift.moved.get(sub)), zh = shifted ? WH / 2 : WH;
-      ctx.fillStyle = colors.accent;
+      // (the Viewer: the color of an analyst)
+      ctx.fillStyle = (S.viewer && sub.c && colors[sub.c]) || colors.accent;
       ctx.globalAlpha = sel ? 0.26 : 0.12; ctx.fillRect(x1, WAVE_Y, x2 - x1, zh);
       ctx.globalAlpha = 1;
       ctx.fillRect(x1, WAVE_Y, sel ? 2 : 1, zh); ctx.fillRect(x2 - (sel ? 2 : 1), WAVE_Y, sel ? 2 : 1, zh);
@@ -7413,9 +8007,9 @@
         ctx.fillRect(xns, MID, 2, WH / 2); ctx.fillRect(xne - 2, MID, 2, WH / 2);
       });
     }
-    // (2 subtitles that overlap: an error, in red)
+    // (2 subtitles that overlap: an error, in red; not in the Viewer, see refreshOverlaps)
     ctx.fillStyle = colors.err;
-    for (var oi = 1; oi < S.subs.length; oi++) {
+    for (var oi = 1; oi < S.subs.length && !S.viewer; oi++) {
       var oa = S.subs[oi - 1], ob = S.subs[oi];
       if (oa.e <= ob.s || ob.s > v1 || Math.min(oa.e, ob.e) < v0) continue;
       var ox1 = X(ob.s), ox2 = X(Math.min(oa.e, ob.e));
@@ -7425,8 +8019,11 @@
     ctx.globalAlpha = 1;
 
     // Waveform (the square root of the level: the quiet speech stays visible; Shift+wheel: taller / shorter)
+    // (the Viewer: it can be hidden, see renderViewerBar)
     var p = S.peaks;
-    if (p && p.audio === S.audioId) {
+    if (S.viewer && viewerNoWave) {
+      // (not drawn)
+    } else if (p && p.audio === S.audioId) {
       var d = p.data, pxMs = vd / W, gain = settings.waveGain / 32768;
       var amp = function (v) { return Math.min(1, Math.sqrt(v * gain)); };
       ctx.fillStyle = colors.text; ctx.globalAlpha = 0.6;
@@ -7543,6 +8140,7 @@
   }
   function drawOverview(t) {
     drawOverviewSpk(t);
+    drawOverviewAna(t);
     var c = $("teOverview"), ctx = c.getContext("2d"), dpr = window.devicePixelRatio || 1;
     var W = c.clientWidth, H = c.clientHeight, D = Math.max(1, S.durMs);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -7550,7 +8148,8 @@
     var X = function (ms) { return ms / D * W; };
     // (the progress: the subtitles, green = validated, blue = to do)
     ctx.fillStyle = colors.accent; ctx.globalAlpha = 0.8;
-    S.subs.forEach(function (sub) { ctx.fillStyle = isValidated(sub) ? colors.ok : colors.accent; ctx.fillRect(X(sub.s), 3, Math.max(1, X(sub.e) - X(sub.s)), H - 6); });
+    // (the Viewer: the colors of an analyst, to find what it flagged)
+    S.subs.forEach(function (sub) { ctx.fillStyle = S.viewer ? ((sub.c && colors[sub.c]) || colors.accent) : isValidated(sub) ? colors.ok : colors.accent; ctx.fillRect(X(sub.s), 3, Math.max(1, X(sub.e) - X(sub.s)), H - 6); });
     // (the overlaps: red marks, to find them)
     ctx.fillStyle = colors.err;
     S.subs.forEach(function (sub) { if (sub.ov) ctx.fillRect(X(sub.s) - 1, 0, 3, H); });
@@ -7610,6 +8209,7 @@
     if (S.dirty) {
       S.dirty = false;
       draw(t, at);
+      drawRows(t);
       if (!playing || performance.now() - lastOverview > 250) { drawOverview(t); lastOverview = performance.now(); }
       ensurePeaks();
     }
@@ -9471,6 +10071,7 @@
 
   window.fstTiming = {
     open: open, close: close,
+    openViewer: function (sceneId, name, fullName) { open(sceneId, name, fullName, null, true); },
     // (read only, for the tests of the page: the view of the timeline [start ms, duration ms])
     view: function () { return S ? [S.viewStart, S.viewDur] : null; }
   };

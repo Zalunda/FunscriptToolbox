@@ -1,6 +1,7 @@
 ﻿using FunscriptToolbox.Properties;
 using FunscriptToolbox.SubtitlesVerbs.Progress;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -75,7 +76,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 }
 
                 return this.UseBatchMode
-                    ? ProcessBatchResponses(context, client, requests)
+                    ? ProcessBatchResponses(context, client, requests, TaskScope.Current)
                     : RunStoppable(context, client, () => new[] { ProcessStreamingResponse(context, client, requests[0], requests[0].GetVerbosePrefix()) });
             }
             catch (AggregateException ex)
@@ -149,35 +150,44 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             }
         }
 
-        private AIResponse[] ProcessBatchResponses(
+        private sealed class BatchExecutionResult
+        {
+            public GoogleInlinedResponseLayer2[] InlinedResponses { get; set; }
+            public TimeSpan TotalElapsed { get; set; }
+            public TimeSpan PendingElapsed { get; set; }
+            public TimeSpan RunningElapsed { get; set; }
+        }
+
+        private BatchExecutionResult ExecuteBatch(
             SubtitleGeneratorContext context,
             HttpClient client,
-            AIRequest[] requests,
-            string jsonSuffix = "",
-            bool isFirstCall = true)
+            string batchJsonPrefix,
+            AIRequest firstRequest,
+            (string Key, object RequestBody)[] batchItems,
+            ITaskNode requestNode,
+            bool isFollowUpBatch,
+            string displayName = "my-batch")
         {
             Timer waitingTimer = null;
 
             try
             {
                 var watch = Stopwatch.StartNew();
-                var firstRequest = requests[0];
-                var batchJsonPrefix = (requests.Length == 1 ? firstRequest.GetVerbosePrefix() : firstRequest.TaskId) + jsonSuffix;
 
                 dynamic batchRequest = new ExpandoObject();
                 batchRequest.batch = new
                 {
-                    display_name = "my-batch",
+                    display_name = displayName,
                     input_config = new
                     {
                         requests = new
                         {
-                            requests = requests.Select((req, idx) => (dynamic)new
+                            requests = batchItems.Select(item => (dynamic)new
                             {
-                                request = CreateRequestBody(req),
+                                request = item.RequestBody,
                                 metadata = new
                                 {
-                                    key = $"request-{DateTime.Now:yyyyMMdd-HHmmss}-{idx + 1}"
+                                    key = item.Key
                                 }
                             }).ToArray()
                         }
@@ -209,9 +219,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 DateTime? firstTimeLastCodeReceived = null;
                 var pendingWatch = Stopwatch.StartNew();
                 bool cancelRequestedWhileQueuing = false;
-                // (the task of this request: its 'Stop now' asks for a confirmation only once the batch is running, when it costs something)
-                var requestNode = TaskScope.Current;
-                requestNode.SetStopNowWarning(null);
+                // (the task of this request: its 'Stop now' asks for a confirmation only once the batch is running, when it costs something.
+                // A follow-up batch (images tested, filtered request): the first batch already cost something, the warning stays)
+                if (!isFollowUpBatch)
+                {
+                    requestNode.SetStopNowWarning(null);
+                }
 
                 waitingTimer = new Timer(_ =>
                 {
@@ -221,7 +234,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
                     if (operation?.GetState() == "BATCH_STATE_RUNNING")
                     {
-                        requestNode.SetStopNowWarning(StopNowCostWarning);
+                        if (!isFollowUpBatch)
+                        {
+                            requestNode.SetStopNowWarning(StopNowCostWarning);
+                        }
                         pendingWatch.Stop();
                         var durationPending = pendingWatch.Elapsed;
                         context.AIRequestProgressUpdateHandler(ToolName, $"Running (after {(int)durationPending.TotalMinutes}:{durationPending:ss} in the queue){stateText}...");
@@ -397,153 +413,370 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     throw new AIResponseException(firstRequest, $"Batch API returned {operation.GetState()} but it didn't include any AI responses.");
                 }
 
-                var runningTime = watch.Elapsed - pendingWatch.Elapsed;
-                var results = new List<AIResponse>(requests.Length);
-
-                for (int idx = 0; idx < requests.Length; idx++)
+                return new BatchExecutionResult
                 {
-                    var req = requests[idx];
-                    var expectedKey = $"request-{idx + 1}";
-                    var inlinedItem = inlinedResponses.FirstOrDefault(r => r.Metadata?.Key == expectedKey)
-                        ?? (idx < inlinedResponses.Length ? inlinedResponses[idx] : null);
-
-                    var finalResult = inlinedItem?.Response;
-                    if (finalResult == null)
-                    {
-                        var errMsg = inlinedItem?.Error != null
-                            ? $"Sub-request {expectedKey} failed with error {inlinedItem.Error.Code}: {inlinedItem.Error.Message}"
-                            : $"Batch API did not return a response for {expectedKey}.";
-                        results.Add(new AIResponse(req, errMsg, Cost.Create(
-                            req.TaskId,
-                            this.EngineIdentifier,
-                            req.SystemParts.Concat(req.UserParts).ToArray(),
-                            TimeSpan.FromTicks(watch.Elapsed.Ticks / requests.Length),
-                            req.ItemsIncluded?.Length ?? 1,
-                            0,
-                            this.EstimatedCostPerInputMillionTokens,
-                            this.EstimatedCostPerOutputMillionTokens,
-                            0, 0, 0, 0, 0)));
-                        continue;
-                    }
-
-                    var candidates = new StringBuilder();
-                    var thoughtContent = new StringBuilder();
-                    var extraContent = new StringBuilder();
-                    GoogleUsageMetadata googleUsageMetadata = finalResult.UsageMetadata;
-
-                    if (finalResult.PromptFeedback != null)
-                    {
-                        extraContent.AppendLine();
-                        extraContent.AppendLine($"PromptFeedback.BlockReason: {finalResult.PromptFeedback.BlockReason}");
-                    }
-                    foreach (var candidate in finalResult.Candidates ?? Array.Empty<GoogleCandidate>())
-                    {
-                        foreach (var part in candidate.Content?.Parts ?? Array.Empty<GooglePart>())
-                        {
-                            if (part.Thought == true)
-                            {
-                                thoughtContent.Append(part.Text);
-                            }
-                            else
-                            {
-                                candidates.Append(part.Text);
-                            }
-                        }
-
-                        if (candidate.FinishReason != null)
-                        {
-                            extraContent.AppendLine();
-                            extraContent.AppendLine($"FinishReason: {candidate.FinishReason}");
-                        }
-                    }
-
-                    context.WriteStreamLine();
-                    context.WriteStreamLine(thoughtContent.ToString());
-                    context.WriteStreamLine(AddRealTime(context, req.StartOffset, candidates.ToString()));
-
-                    extraContent.AppendLine($"PendingTime: {pendingWatch.Elapsed}");
-                    extraContent.AppendLine($"RunningTime: {runningTime}");
-                    dynamic customInfos = new ExpandoObject();
-                    customInfos.PendingTime = $"{pendingWatch.Elapsed:hh\\:mm\\:ss\\.fff}";
-                    customInfos.RunningTime = $"{runningTime:hh\\:mm\\:ss\\.fff}";
-
-                    if (googleUsageMetadata != null)
-                    {
-                        extraContent.AppendLine($"InputTokensByModality:     {googleUsageMetadata.PromptTokenCount,7}, {GetInputCost(googleUsageMetadata.PromptTokenCount):C}");
-                        foreach (var item in googleUsageMetadata.PromptTokensDetails ?? Array.Empty<GooglePromptTokensDetails>())
-                        {
-                            extraContent.AppendLine($"   {item.Modality,10}: {item.TokenCount,7}");
-                        }
-                        var totalOutputTokens = googleUsageMetadata.ThoughtsTokenCount + googleUsageMetadata.CandidatesTokenCount;
-                        extraContent.AppendLine($"OutputTextTokensBySection: {totalOutputTokens,7}, {GetOutputCost(totalOutputTokens):C}");
-                        extraContent.AppendLine($"     Thoughts: {googleUsageMetadata.ThoughtsTokenCount,7}");
-                        extraContent.AppendLine($"   Candidates: {googleUsageMetadata.CandidatesTokenCount,7}");
-                    }
-
-                    context.WriteStreamLine(extraContent.ToString());
-
-                    string assistantMessageExtended = candidates.ToString() + extraContent.ToString();
-                    var reqVerbosePrefix = req.GetVerbosePrefix() + jsonSuffix;
-                    context.CreateVerboseTextFile($"{reqVerbosePrefix}-Resp.txt", thoughtContent.ToString() + "\n" + new string('*', 80) + "\n" + assistantMessageExtended, req.ProcessStartTime);
-
-                    var unfilteredResponseCost = Cost.Create(
-                        req.TaskId,
-                        this.EngineIdentifier,
-                        req.SystemParts.Concat(req.UserParts).ToArray(),
-                        TimeSpan.FromTicks(watch.Elapsed.Ticks / requests.Length),
-                        req.ItemsIncluded?.Length ?? 1,
-                        0,
-                        this.EstimatedCostPerInputMillionTokens * CostSaving,
-                        this.EstimatedCostPerOutputMillionTokens * CostSaving,
-                        inputTokens: googleUsageMetadata?.PromptTokenCount,
-                        outputThoughtsChars: thoughtContent.Length,
-                        outputThoughtsTokens: googleUsageMetadata?.ThoughtsTokenCount,
-                        outputCandidatesChars: candidates.Length,
-                        outputCandidatesTokens: googleUsageMetadata?.CandidatesTokenCount,
-                        rawUsageInput: (googleUsageMetadata?.PromptTokensDetails ?? Array.Empty<GooglePromptTokensDetails>())
-                            .ToDictionary(item => item.Modality, item => item.TokenCount),
-                        customInfos: customInfos);
-                    var additionalCostsForImageValidation = new List<Cost>();
-
-                    if (isFirstCall
-                        && this.ValidateImagesOnProbititedResponse
-                        && finalResult.PromptFeedback?.BlockReason == PROHIBITED_CONTENT
-                        && batchRequestAsJson.IndexOf("image/jpeg", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        context.WriteInfo($"Received 'PromptFeedback.BlockReason: {finalResult.PromptFeedback.BlockReason}' on request #{req.Number}, validating image one by one...");
-                        var nbImagesRemoved = 0;
-                        var filteredRequest = new AIRequest(
-                            req.ProcessStartTime,
-                            req.Number,
-                            req.TaskId,
-                            req.ItemsIncluded,
-                            req.SystemParts.Select(part => ReplaceProhibitedImage(context, client, req, reqVerbosePrefix, part, additionalCostsForImageValidation, ref nbImagesRemoved)),
-                            req.UserParts.Select(part => ReplaceProhibitedImage(context, client, req, reqVerbosePrefix, part, additionalCostsForImageValidation, ref nbImagesRemoved)),
-                            req.MetadataAlwaysProduced,
-                            req.UpdateMessage,
-                            req.StartOffset);
-                        if (nbImagesRemoved > 0)
-                        {
-                            context.WriteInfo($"Processing filtered request #{req.Number}...");
-                            var filteredResponse = ProcessBatchResponses(context, client, new[] { filteredRequest }, "-filtered", isFirstCall: false)[0];
-                            filteredResponse.AdditionalCosts.Add(unfilteredResponseCost);
-                            filteredResponse.AdditionalCosts.AddRange(additionalCostsForImageValidation);
-                            results.Add(filteredResponse);
-                            continue;
-                        }
-                    }
-
-                    results.Add(new AIResponse(req, assistantMessageExtended, unfilteredResponseCost, additionalCostsForImageValidation));
-                }
-
-                PauseIfEnabled(context, this.PauseBeforeSavingResponse);
-
-                return results.ToArray();
+                    InlinedResponses = inlinedResponses,
+                    TotalElapsed = watch.Elapsed,
+                    PendingElapsed = pendingWatch.Elapsed,
+                    RunningElapsed = watch.Elapsed - pendingWatch.Elapsed
+                };
             }
             finally
             {
                 waitingTimer?.Dispose();
             }
+        }
+
+        private AIResponse[] ProcessBatchResponses(
+            SubtitleGeneratorContext context,
+            HttpClient client,
+            AIRequest[] requests,
+            ITaskNode requestNode,
+            string jsonSuffix = "",
+            bool isFirstCall = true)
+        {
+            var firstRequest = requests[0];
+            var batchJsonPrefix = (requests.Length == 1 ? firstRequest.GetVerbosePrefix() : firstRequest.TaskId) + jsonSuffix;
+            var timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            var batchItems = requests
+                .Select((req, idx) => (Key: $"request-{timestamp}-{idx + 1}", RequestBody: (object)CreateRequestBody(req)))
+                .ToArray();
+
+            var batchResult = ExecuteBatch(context, client, batchJsonPrefix, firstRequest, batchItems, requestNode, isFollowUpBatch: !isFirstCall);
+            var inlinedResponses = batchResult.InlinedResponses;
+            var results = new AIResponse[requests.Length];
+            var prohibitedRequestsToValidate = new List<(int Index, AIRequest Request, Cost UnfilteredCost, string VerbosePrefix)>();
+
+            for (int idx = 0; idx < requests.Length; idx++)
+            {
+                var req = requests[idx];
+                var expectedKey = batchItems[idx].Key;
+                var inlinedItem = inlinedResponses.FirstOrDefault(r => r.Metadata?.Key == expectedKey)
+                    ?? (idx < inlinedResponses.Length ? inlinedResponses[idx] : null);
+
+                var finalResult = inlinedItem?.Response;
+                if (finalResult == null)
+                {
+                    var errMsg = inlinedItem?.Error != null
+                        ? $"Sub-request {expectedKey} failed with error {inlinedItem.Error.Code}: {inlinedItem.Error.Message}"
+                        : $"Batch API did not return a response for {expectedKey}.";
+                    results[idx] = new AIResponse(req, errMsg, Cost.Create(
+                        req.TaskId,
+                        this.EngineIdentifier,
+                        req.SystemParts.Concat(req.UserParts).ToArray(),
+                        TimeSpan.FromTicks(batchResult.TotalElapsed.Ticks / requests.Length),
+                        req.ItemsIncluded?.Length ?? 1,
+                        0,
+                        this.EstimatedCostPerInputMillionTokens,
+                        this.EstimatedCostPerOutputMillionTokens,
+                        0, 0, 0, 0, 0));
+                    continue;
+                }
+
+                var candidates = new StringBuilder();
+                var thoughtContent = new StringBuilder();
+                var extraContent = new StringBuilder();
+                GoogleUsageMetadata googleUsageMetadata = finalResult.UsageMetadata;
+
+                if (finalResult.PromptFeedback != null)
+                {
+                    extraContent.AppendLine();
+                    extraContent.AppendLine($"PromptFeedback.BlockReason: {finalResult.PromptFeedback.BlockReason}");
+                }
+                foreach (var candidate in finalResult.Candidates ?? Array.Empty<GoogleCandidate>())
+                {
+                    foreach (var part in candidate.Content?.Parts ?? Array.Empty<GooglePart>())
+                    {
+                        if (part.Thought == true)
+                        {
+                            thoughtContent.Append(part.Text);
+                        }
+                        else
+                        {
+                            candidates.Append(part.Text);
+                        }
+                    }
+
+                    if (candidate.FinishReason != null)
+                    {
+                        extraContent.AppendLine();
+                        extraContent.AppendLine($"FinishReason: {candidate.FinishReason}");
+                    }
+                }
+
+                context.WriteStreamLine();
+                context.WriteStreamLine(thoughtContent.ToString());
+                context.WriteStreamLine(AddRealTime(context, req.StartOffset, candidates.ToString()));
+
+                extraContent.AppendLine($"PendingTime: {batchResult.PendingElapsed}");
+                extraContent.AppendLine($"RunningTime: {batchResult.RunningElapsed}");
+                dynamic customInfos = new ExpandoObject();
+                customInfos.PendingTime = $"{batchResult.PendingElapsed:hh\\:mm\\:ss\\.fff}";
+                customInfos.RunningTime = $"{batchResult.RunningElapsed:hh\\:mm\\:ss\\.fff}";
+
+                if (googleUsageMetadata != null)
+                {
+                    extraContent.AppendLine($"InputTokensByModality:     {googleUsageMetadata.PromptTokenCount,7}, {GetInputCost(googleUsageMetadata.PromptTokenCount):C}");
+                    foreach (var item in googleUsageMetadata.PromptTokensDetails ?? Array.Empty<GooglePromptTokensDetails>())
+                    {
+                        extraContent.AppendLine($"   {item.Modality,10}: {item.TokenCount,7}");
+                    }
+                    var totalOutputTokens = googleUsageMetadata.ThoughtsTokenCount + googleUsageMetadata.CandidatesTokenCount;
+                    extraContent.AppendLine($"OutputTextTokensBySection: {totalOutputTokens,7}, {GetOutputCost(totalOutputTokens):C}");
+                    extraContent.AppendLine($"     Thoughts: {googleUsageMetadata.ThoughtsTokenCount,7}");
+                    extraContent.AppendLine($"   Candidates: {googleUsageMetadata.CandidatesTokenCount,7}");
+                }
+
+                context.WriteStreamLine(extraContent.ToString());
+
+                string assistantMessageExtended = candidates.ToString() + extraContent.ToString();
+                var reqVerbosePrefix = req.GetVerbosePrefix() + jsonSuffix;
+                context.CreateVerboseTextFile($"{reqVerbosePrefix}-Resp.txt", thoughtContent.ToString() + "\n" + new string('*', 80) + "\n" + assistantMessageExtended, req.ProcessStartTime);
+
+                var unfilteredResponseCost = Cost.Create(
+                    req.TaskId,
+                    this.EngineIdentifier,
+                    req.SystemParts.Concat(req.UserParts).ToArray(),
+                    TimeSpan.FromTicks(batchResult.TotalElapsed.Ticks / requests.Length),
+                    req.ItemsIncluded?.Length ?? 1,
+                    0,
+                    this.EstimatedCostPerInputMillionTokens * CostSaving,
+                    this.EstimatedCostPerOutputMillionTokens * CostSaving,
+                    inputTokens: googleUsageMetadata?.PromptTokenCount,
+                    outputThoughtsChars: thoughtContent.Length,
+                    outputThoughtsTokens: googleUsageMetadata?.ThoughtsTokenCount,
+                    outputCandidatesChars: candidates.Length,
+                    outputCandidatesTokens: googleUsageMetadata?.CandidatesTokenCount,
+                    rawUsageInput: (googleUsageMetadata?.PromptTokensDetails ?? Array.Empty<GooglePromptTokensDetails>())
+                        .ToDictionary(item => item.Modality, item => item.TokenCount),
+                    customInfos: customInfos);
+
+                results[idx] = new AIResponse(req, assistantMessageExtended, unfilteredResponseCost);
+
+                if (isFirstCall
+                    && this.ValidateImagesOnProbititedResponse
+                    && finalResult.PromptFeedback?.BlockReason == PROHIBITED_CONTENT
+                    && req.SystemParts.Concat(req.UserParts).OfType<AIRequestPartImage>().Any())
+                {
+                    prohibitedRequestsToValidate.Add((idx, req, unfilteredResponseCost, reqVerbosePrefix));
+                }
+            }
+
+            if (prohibitedRequestsToValidate.Count > 0)
+            {
+                ValidateAndRetryProhibitedRequestsBatch(context, client, prohibitedRequestsToValidate, results, requestNode);
+            }
+
+            if (isFirstCall)
+            {
+                PauseIfEnabled(context, this.PauseBeforeSavingResponse);
+            }
+
+            return results;
+        }
+
+        private void ValidateAndRetryProhibitedRequestsBatch(
+            SubtitleGeneratorContext context,
+            HttpClient client,
+            List<(int Index, AIRequest Request, Cost UnfilteredCost, string VerbosePrefix)> prohibitedRequests,
+            AIResponse[] results,
+            ITaskNode requestNode)
+        {
+            var timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            var imagesToValidate = new List<(int RequestListIndex, AIRequest Request, AIRequestPartImage Part, string Key)>();
+            for (int i = 0; i < prohibitedRequests.Count; i++)
+            {
+                var item = prohibitedRequests[i];
+                foreach (var part in item.Request.SystemParts.Concat(item.Request.UserParts).OfType<AIRequestPartImage>())
+                {
+                    imagesToValidate.Add((i, item.Request, part, $"validate-{timestamp}-{imagesToValidate.Count + 1}"));
+                }
+            }
+
+            var reqNumbers = string.Join(", ", prohibitedRequests.Select(p => $"#{p.Request.Number}"));
+            context.WriteInfo($"Received 'PromptFeedback.BlockReason: {PROHIBITED_CONTENT}' on request(s) {reqNumbers}, testing its {imagesToValidate.Count} image(s) one by one (in a batch)...");
+
+            var additionalCostsByRequest = prohibitedRequests.Select(_ => new List<Cost>()).ToArray();
+            var prohibitedParts = new HashSet<AIRequestPartImage>();
+
+            // (a step of the request: the request waits for it, its status shows the queue of the batch)
+            context.RunStep($"Test the {imagesToValidate.Count} images ({PROHIBITED_CONTENT})", stepNode =>
+            {
+                stepNode.SetProgress(0, imagesToValidate.Count, "images");
+                TestImagesInBatch(context, client, prohibitedRequests, imagesToValidate, requestNode, additionalCostsByRequest, prohibitedParts);
+                stepNode.SetProgress(
+                    imagesToValidate.Count,
+                    imagesToValidate.Count,
+                    prohibitedParts.Count == 0 ? "images, none refused" : $"images, {prohibitedParts.Count} refused");
+                if (prohibitedParts.Count == 0)
+                {
+                    context.WriteInfo($"None of the images was refused alone: the response stays '{PROHIBITED_CONTENT}'.");
+                }
+            });
+
+            FilterAndRetryProhibitedRequests(context, client, prohibitedRequests, results, requestNode, additionalCostsByRequest, prohibitedParts);
+        }
+
+        private void TestImagesInBatch(
+            SubtitleGeneratorContext context,
+            HttpClient client,
+            List<(int Index, AIRequest Request, Cost UnfilteredCost, string VerbosePrefix)> prohibitedRequests,
+            List<(int RequestListIndex, AIRequest Request, AIRequestPartImage Part, string Key)> imagesToValidate,
+            ITaskNode requestNode,
+            List<Cost>[] additionalCostsByRequest,
+            HashSet<AIRequestPartImage> prohibitedParts)
+        {
+            var batchItems = imagesToValidate
+                .Select(img => (
+                    img.Key,
+                    RequestBody: (object)JObject.Parse(Resources.ValidateImageRequest.Replace("[IMAGE_BASE64_DATA]", Convert.ToBase64String(img.Part.Content)))))
+                .ToArray();
+
+            var firstReq = prohibitedRequests[0].Request;
+            var validatePrefix = (prohibitedRequests.Count == 1 ? prohibitedRequests[0].VerbosePrefix : firstReq.TaskId) + "-validate-images";
+            var batchResult = ExecuteBatch(context, client, validatePrefix, firstReq, batchItems, requestNode, isFollowUpBatch: true, displayName: "validate-images");
+
+            var perImageTime = TimeSpan.FromTicks(batchResult.TotalElapsed.Ticks / imagesToValidate.Count);
+            dynamic customInfos = new ExpandoObject();
+            customInfos.PendingTime = $"{batchResult.PendingElapsed:hh\\:mm\\:ss\\.fff}";
+            customInfos.RunningTime = $"{batchResult.RunningElapsed:hh\\:mm\\:ss\\.fff}";
+
+            for (int idx = 0; idx < imagesToValidate.Count; idx++)
+            {
+                var img = imagesToValidate[idx];
+                var inlinedItem = batchResult.InlinedResponses.FirstOrDefault(r => r.Metadata?.Key == img.Key)
+                    ?? (idx < batchResult.InlinedResponses.Length ? batchResult.InlinedResponses[idx] : null);
+                var usage = inlinedItem?.Response?.UsageMetadata;
+
+                additionalCostsByRequest[img.RequestListIndex].Add(
+                    Cost.Create(
+                        img.Request.TaskId,
+                        this.EngineIdentifier + "+ValidateImage",
+                        new AIRequestPart[] {
+                            new AIRequestPartText(img.Part.Section, "X"),
+                            img.Part
+                        },
+                        perImageTime,
+                        1,
+                        1,
+                        this.EstimatedCostPerInputMillionTokens * CostSaving,
+                        this.EstimatedCostPerOutputMillionTokens * CostSaving,
+                        inputTokens: usage?.PromptTokenCount,
+                        outputThoughtsChars: 1,
+                        outputThoughtsTokens: usage?.ThoughtsTokenCount,
+                        outputCandidatesChars: 1,
+                        outputCandidatesTokens: usage?.CandidatesTokenCount,
+                        rawUsageInput: (usage?.PromptTokensDetails ?? Array.Empty<GooglePromptTokensDetails>())
+                            .ToDictionary(item => item.Modality, item => item.TokenCount),
+                        customInfos: customInfos));
+
+                // (only the images refused, or that couldn't be tested, are written: not the ones accepted)
+                if (IsProhibitedResponse(inlinedItem))
+                {
+                    prohibitedParts.Add(img.Part);
+                    context.WriteInfo($"Tested image '{img.Part.FileName}' [{context.WIP.TimelineMap.ConvertToPartSpecificFileIndexAndTime(img.Part.ExtractTime)}] => {PROHIBITED_CONTENT} (removed from request)");
+                }
+                else if (inlinedItem?.Error != null)
+                {
+                    context.WriteInfo($"Tested image '{img.Part.FileName}' [{context.WIP.TimelineMap.ConvertToPartSpecificFileIndexAndTime(img.Part.ExtractTime)}] => Error {inlinedItem.Error.Code}: {inlinedItem.Error.Message} (kept in request)");
+                }
+            }
+        }
+
+        private void FilterAndRetryProhibitedRequests(
+            SubtitleGeneratorContext context,
+            HttpClient client,
+            List<(int Index, AIRequest Request, Cost UnfilteredCost, string VerbosePrefix)> prohibitedRequests,
+            AIResponse[] results,
+            ITaskNode requestNode,
+            List<Cost>[] additionalCostsByRequest,
+            HashSet<AIRequestPartImage> prohibitedParts)
+        {
+            var filteredToRetry = new List<(int ResultIndex, AIRequest FilteredRequest, Cost UnfilteredCost, List<Cost> ValidationCosts)>();
+            for (int i = 0; i < prohibitedRequests.Count; i++)
+            {
+                var item = prohibitedRequests[i];
+                var validationCosts = additionalCostsByRequest[i];
+                var nbImagesRemoved = 0;
+
+                AIRequestPart FilterPart(AIRequestPart part)
+                {
+                    if (part is AIRequestPartImage partImage && prohibitedParts.Contains(partImage))
+                    {
+                        nbImagesRemoved++;
+                        return new AIRequestPartText(part.Section, "IMAGE_UNAVAILABLE", part.AssociatedDataType);
+                    }
+                    return part;
+                }
+
+                var filteredRequest = new AIRequest(
+                    item.Request.ProcessStartTime,
+                    item.Request.Number,
+                    item.Request.TaskId,
+                    item.Request.ItemsIncluded,
+                    item.Request.SystemParts.Select(FilterPart),
+                    item.Request.UserParts.Select(FilterPart),
+                    item.Request.MetadataAlwaysProduced,
+                    item.Request.UpdateMessage,
+                    item.Request.StartOffset);
+
+                if (nbImagesRemoved > 0)
+                {
+                    filteredToRetry.Add((item.Index, filteredRequest, item.UnfilteredCost, validationCosts));
+                }
+                else
+                {
+                    results[item.Index].AdditionalCosts.AddRange(validationCosts);
+                }
+            }
+
+            if (filteredToRetry.Count > 0)
+            {
+                var filteredNumbers = string.Join(", ", filteredToRetry.Select(f => $"#{f.FilteredRequest.Number}"));
+                var stepName = filteredToRetry.Count == 1
+                    ? $"Send the request again without the {prohibitedParts.Count} refused image(s)"
+                    : $"Send the requests {filteredNumbers} again without the {prohibitedParts.Count} refused image(s)";
+                context.RunStep(stepName, _ =>
+                {
+                    var filteredResponses = ProcessBatchResponses(
+                        context,
+                        client,
+                        filteredToRetry.Select(f => f.FilteredRequest).ToArray(),
+                        requestNode,
+                        "-filtered",
+                        isFirstCall: false);
+
+                    for (int i = 0; i < filteredToRetry.Count; i++)
+                    {
+                        var retryItem = filteredToRetry[i];
+                        var filteredResponse = filteredResponses[i];
+                        filteredResponse.AdditionalCosts.Add(retryItem.UnfilteredCost);
+                        filteredResponse.AdditionalCosts.AddRange(retryItem.ValidationCosts);
+                        results[retryItem.ResultIndex] = filteredResponse;
+                    }
+                });
+            }
+        }
+
+        private static bool IsProhibitedResponse(GoogleInlinedResponseLayer2 inlinedItem)
+        {
+            if (inlinedItem == null)
+            {
+                return false;
+            }
+            if (string.Equals(inlinedItem.Response?.PromptFeedback?.BlockReason, PROHIBITED_CONTENT, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            if (inlinedItem.Response?.Candidates?.Any(c => string.Equals(c.FinishReason, PROHIBITED_CONTENT, StringComparison.OrdinalIgnoreCase)) == true)
+            {
+                return true;
+            }
+            if (inlinedItem.Error?.Message?.IndexOf(PROHIBITED_CONTENT, StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return true;
+            }
+            return false;
         }
 
         private AIResponse ProcessStreamingResponse(
@@ -719,22 +952,35 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     && promptFeedbackBlockReason == PROHIBITED_CONTENT
                     && requestBodyAsJson.IndexOf("image/jpeg", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    context.WriteInfo($"Received 'PromptFeedback.BlockReason: {promptFeedbackBlockReason}', validating image one by one...");
+                    var nbImages = request.SystemParts.Concat(request.UserParts).OfType<AIRequestPartImage>().Count();
+                    context.WriteInfo($"Received 'PromptFeedback.BlockReason: {promptFeedbackBlockReason}', testing its {nbImages} image(s) one by one...");
                     var nbImagesRemoved = 0;
-                    var filteredRequest = new AIRequest(
-                        request.ProcessStartTime,
-                        request.Number,
-                        request.TaskId,
-                        request.ItemsIncluded,
-                        request.SystemParts.Select(part => ReplaceProhibitedImage(context, client, request, verbosePrefix, part, additionalCostsForImageValidation, ref nbImagesRemoved)),
-                        request.UserParts.Select(part => ReplaceProhibitedImage(context, client, request, verbosePrefix, part, additionalCostsForImageValidation, ref nbImagesRemoved)),
-                        request.MetadataAlwaysProduced,
-                        request.UpdateMessage,
-                        request.StartOffset);
+                    // (a step of the request: the request waits for it)
+                    var filteredRequest = context.RunStep($"Test the {nbImages} images ({PROHIBITED_CONTENT})", stepNode =>
+                    {
+                        stepNode.SetProgress(0, nbImages, "images");
+                        var filtered = new AIRequest(
+                            request.ProcessStartTime,
+                            request.Number,
+                            request.TaskId,
+                            request.ItemsIncluded,
+                            request.SystemParts.Select(part => ReplaceProhibitedImage(context, client, request, verbosePrefix, part, additionalCostsForImageValidation, ref nbImagesRemoved)),
+                            request.UserParts.Select(part => ReplaceProhibitedImage(context, client, request, verbosePrefix, part, additionalCostsForImageValidation, ref nbImagesRemoved)),
+                            request.MetadataAlwaysProduced,
+                            request.UpdateMessage,
+                            request.StartOffset);
+                        stepNode.SetProgress(nbImages, nbImages, nbImagesRemoved == 0 ? "images, none refused" : $"images, {nbImagesRemoved} refused");
+                        if (nbImagesRemoved == 0)
+                        {
+                            context.WriteInfo($"None of the images was refused alone: the response stays '{PROHIBITED_CONTENT}'.");
+                        }
+                        return filtered;
+                    });
                     if (nbImagesRemoved > 0)
                     {
-                        context.WriteInfo($"Processing filtered request...");
-                        var filteredResponse = ProcessStreamingResponse(context, client, filteredRequest, verbosePrefix + "-filtered", isFirstCall: false);
+                        var filteredResponse = context.RunStep(
+                            $"Send the request again without the {nbImagesRemoved} refused image(s)",
+                            _ => ProcessStreamingResponse(context, client, filteredRequest, verbosePrefix + "-filtered", isFirstCall: false));
                         filteredResponse.AdditionalCosts.Add(unfilteredResponseCost);
                         filteredResponse.AdditionalCosts.AddRange(additionalCostsForImageValidation);
                         return filteredResponse;
@@ -797,9 +1043,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                         (googleEvent.UsageMetadata?.PromptTokensDetails ?? Array.Empty<GooglePromptTokensDetails>())
                     .ToDictionary(item => item.Modality, item => item.TokenCount)));
 
+                TaskScope.Current.IncrementProgress();
                 if (responseAsJson.IndexOf(PROHIBITED_CONTENT, StringComparison.OrdinalIgnoreCase) < 0)
                 {
-                    context.WriteInfo($"Tested image '{partImage.FileName}' [{context.WIP.TimelineMap.ConvertToPartSpecificFileIndexAndTime(partImage.ExtractTime)}] => OK");
+                    // (only the images refused are written: not the ones accepted)
                     return part;
                 }
                 else

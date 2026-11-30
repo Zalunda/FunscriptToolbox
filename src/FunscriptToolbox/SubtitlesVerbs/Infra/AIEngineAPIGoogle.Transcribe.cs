@@ -20,7 +20,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
     //
     // What was measured
     //   - MDVR-094 (15 min, the first part), against the timings reviewed by hand: word starts ~+0.1 s (85 % within 0.2 s), word ends
-    //     ~0.2 s too early (=> EndPadding 0.25 s). The times are in steps of 0.1 s; ~25 % of the words last <= 0.1 s, some 0 s.
+    //     ~0.2 s too early (an EndPadding of 0.25 s was tried, then removed: the step gives the raw times, the preparer snaps them).
+    //     The times are in steps of 0.1 s; ~25 % of the words last <= 0.1 s, some 0 s.
     //     (careful: the texts of a manual-input file can be on the neighbour subtitle; compare the boundaries, not the texts)
     //   - The text is put on the right subtitle (better than TranscriberAudioFullAI, whose texts were often on the neighbour in that part).
     //   - Cost: 25 audio tokens / s ($2 / M) + ~900 output tokens / 15 min ($12 / M): ~$0.21 / hour. Diarization: ~+4 % output, nothing.
@@ -280,7 +281,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 if (finalStatus == "incomplete")
                 {
                     // (the answer was cut, ex. the maximum of output tokens: what was received is used, the rest of the chunk is asked again)
-                    incompleteReason = (answer["incomplete_details"] ?? answer["status_details"] ?? answer["error"])?.ToString(Formatting.None) ?? "no reason given";
+                    incompleteReason = (answer["incomplete_details"] ?? answer["status_details"] ?? answer["error"])?.ToString(Formatting.None) ?? "no reason given by the API";
                     context.WriteInfo($"The transcription is incomplete (the answer was cut): {incompleteReason}.", ConsoleColor.Yellow);
                 }
                 else if (finalStatus != "completed")

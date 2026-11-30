@@ -1015,6 +1015,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 lock (r_owner.Gate)
                 {
                     TimingEditor = editor;
+                    // (the page shows the button of the Viewer)
+                    r_owner.Touch();
                 }
             }
 
@@ -1162,6 +1164,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     progressUnit = m_progressUnit,
                     refreshOnly = IsRefreshOnly,
                     userAction = UserAction,
+                    // (a scene loaded: its Viewer can be opened)
+                    viewer = TimingEditor != null,
                     logLines = r_log.Count,
                     shortName = Info?.ShortName,
                     meta = Info?.Metadata,

@@ -209,7 +209,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 // Shown on the 'Prepare request' step (the batch can end sooner: size limits)
                 var progressNode = TaskScope.Current;
                 var expectedNodes = Math.Min(optimalBatchSize, remainingToDo.Length);
-                progressNode.SetProgress(0, expectedNodes, requests.Count == 0 ? "nodes" : $"nodes (request {requests.Count + 1})");
+                var progressUnit = requests.Count == 0 ? "nodes" : $"nodes (request {requests.Count + 1})";
+                progressNode.SetProgress(0, expectedNodes, progressUnit);
+                string limitReached = null;
 
                 var waitingForFirstToDo = true;
                 var itemsInBatch = new List<TimedItemWithMetadata>();
@@ -298,12 +300,17 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                                     + itemParts.Sum(p => p.EstimatedRequestBytes)
                                 : 0L;
                             // Always include at least the minimum items received to continue.
-                            if (itemsInBatch.Count > r_options.NbItemsMinimumReceivedToContinue
-                                && ((r_options.BatchMaxImages.HasValue && nbImagesInBatch > r_options.BatchMaxImages.Value)
-                                    || (r_options.BatchMaxAudioDuration.HasValue && audioSecondsInBatch > r_options.BatchMaxAudioDuration.Value.TotalSeconds)
-                                    || (r_options.BatchMaxMBSize.HasValue && estimatedRequestBytes > r_options.BatchMaxMBSize.Value * 1024 * 1024)))
+                            if (itemsInBatch.Count > r_options.NbItemsMinimumReceivedToContinue)
                             {
-                                break;
+                                limitReached =
+                                    (r_options.BatchMaxImages.HasValue && nbImagesInBatch > r_options.BatchMaxImages.Value) ? $"{r_options.BatchMaxImages} images limit"
+                                    : (r_options.BatchMaxAudioDuration.HasValue && audioSecondsInBatch > r_options.BatchMaxAudioDuration.Value.TotalSeconds) ? $"{r_options.BatchMaxAudioDuration.Value.TotalSeconds:0} s audio limit"
+                                    : (r_options.BatchMaxMBSize.HasValue && estimatedRequestBytes > r_options.BatchMaxMBSize.Value * 1024 * 1024) ? $"{r_options.BatchMaxMBSize} MB limit"
+                                    : null;
+                                if (limitReached != null)
+                                {
+                                    break;
+                                }
                             }
 
                             userParts.AddRange(itemParts);
@@ -319,6 +326,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     {
                         break;
                     }
+                }
+
+                // The batch may have stopped early (size/image/audio limits): the total becomes the number of nodes included, with the reason.
+                if (limitReached != null)
+                {
+                    progressNode.SetProgress(
+                        itemsInBatch.Count,
+                        itemsInBatch.Count,
+                        $"{progressUnit} ({limitReached} reached, {expectedNodes} planned)");
                 }
 
                 userParts.AddText(AIRequestSection.PrimaryNodes, "]\n");

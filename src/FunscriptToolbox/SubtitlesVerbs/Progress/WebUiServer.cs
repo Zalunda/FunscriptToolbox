@@ -484,6 +484,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// The 'Timing' editor of a scene: /api/timing/&lt;scene node id&gt;/&lt;what&gt;?... (times in seconds)
         /// - info                       : what can be edited and played (JSON)
         /// - subs?review=&lt;id&gt;           : the subtitles of a review (JSON, 404 when the review hasn't started yet)
+        /// - sources                    : what the Viewer can show (JSON: the reviews, the tracks, the .srt files of the scene)
+        /// - source?id=&lt;id&gt;            : the subtitles of one of them, read only (JSON)
+        /// - analysis?id=&lt;id&gt;          : what an analyst of the Viewer shows (JSON; the analysts are listed by 'sources')
         /// - terrain?audio=&lt;id&gt;         : where the sound is (JSON, { computing: true } while it's computed)
         /// - save?review=&lt;id&gt; (POST)    : saves the subtitles of a review (in the .wipsubtitles)
         /// - finalized?review=&lt;id&gt; (POST) : saves which subtitles are finalized by the user
@@ -531,6 +534,18 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     var subs = editor.LoadSubtitles(q["review"]);
                     if (subs == null) WriteResponse(context, 404, "text/plain", $"The review '{q["review"]}' hasn't started yet: the scene starts it when the steps before it are done.");
                     else WriteJson(context, subs);
+                }
+                else if (method == "GET" && what == "sources")
+                {
+                    WriteJson(context, editor.GetSources());
+                }
+                else if (method == "GET" && what == "source")
+                {
+                    WriteJson(context, editor.LoadSource(q["id"]));
+                }
+                else if (method == "GET" && what == "analysis")
+                {
+                    WriteJson(context, editor.RunAnalyst(q["id"]));
                 }
                 else if (method == "POST" && what == "save")
                 {

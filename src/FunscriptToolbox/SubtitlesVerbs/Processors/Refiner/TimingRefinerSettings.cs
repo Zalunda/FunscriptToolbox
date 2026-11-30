@@ -23,6 +23,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
         [JsonProperty(Order = 3)]
         public float ValleyReach { get; set; } = 0.25f;
 
+        [ConfigDoc("When the snapping makes two lines overlap that didn't overlap in the transcription (the terrain can't separate two voices: one that " +
+            "goes on while the next person starts talking is one continuous sound), the boundary is put where the next line starts in the transcription " +
+            "(its first word, a little earlier: when the next person starts talking): the first line ends there, the next one starts there. Lines that " +
+            "overlap in the transcription too (said at the same time) are not changed (flagged 'Overlap' for the review).",
+            Advice = "Leave true (scenes with several speakers: the bleeding of a line into the next one).")]
+        [JsonProperty(Order = 4)]
+        public bool CutOverlapsAtNextLine { get; set; } = true;
+
         /// <summary>A clear error when something needed is not configured (nothing is checked when not Enabled).</summary>
         public void Validate()
         {

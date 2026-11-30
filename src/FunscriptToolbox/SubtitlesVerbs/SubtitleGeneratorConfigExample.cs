@@ -201,15 +201,29 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         SourceAudioId = "audio",
                         Engine = googleTranscribeEngine,
                         MetadataProduced = "VoiceText",
-                        MaxChunkDuration = TimeSpan.FromMinutes(25),
-                        Diarization = false,
+                        MaxChunkDuration = TimeSpan.FromMinutes(5),
+                        MainPassCount = 2,
+                        Diarization = true,
                         SpeakerMetadata = null,
                         MultipleSpeakersMetadata = "Speaker",
                         MultipleSpeakersValue = "Multiple",
                         SameLineMaxStartDifference = TimeSpan.FromSeconds(1.5),
-                        MaxGap = TimeSpan.FromMilliseconds(600),
-                        MaxDuration = TimeSpan.FromSeconds(6),
-                        EndPadding = TimeSpan.FromMilliseconds(250)
+                        // (no MaxGap: a subtitle too long is cut at its best place, see MaxDuration)
+                        MaxGap = null,
+                        EndOfSentenceMinGap = TimeSpan.FromMilliseconds(500),
+                        MaxDuration = TimeSpan.FromSeconds(12),
+                        // (each phrase is cut at the pauses (PhraseMaxGap): a moan separated by a short pause is a phrase by itself, left out
+                        //  when it matches one of these; a subtitle that only has them too)
+                        TranscriptionToIgnorePatterns = new[]
+                        {
+                            new TranscriberAudioFullAI.TranscriptioToIgnorePattern("A-Moans", "[あぁーっ、。\\s…!！]+"),
+                            new TranscriberAudioFullAI.TranscriptioToIgnorePattern("O-Moans", "[おぉーっ、。\\s…!！]+"),
+                            new TranscriberAudioFullAI.TranscriptioToIgnorePattern("N-Hums", "[んっー、。\\s…!！]+"),
+                            new TranscriberAudioFullAI.TranscriptioToIgnorePattern("U-Grunts", "[うぅーっ、。\\s…!！]+"),
+                            new TranscriberAudioFullAI.TranscriptioToIgnorePattern("Breathing", "[はぁーっ、。\\s…!！]+"),
+                            new TranscriberAudioFullAI.TranscriptioToIgnorePattern("Giggle", "ふふ[っ]*[。！？]*"),
+                            new TranscriberAudioFullAI.TranscriptioToIgnorePattern("CombinedFiller", "[あぁうぅおぉんっーは、。\\s…!！]+")
+                        }
                     },
                     new TransformGoogleTranslate()
                     {
@@ -498,6 +512,14 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         Id = "costs",
                         FileSuffix = ".cost.txt",
                         OutputToConsole = false,
+                        CanBeUpdated = true
+                    },
+                    // What the analyst of the Google transcription finds (compared with the review), in a file next to the scene
+                    // ('<scene>.analysis.<step id>.json'), to compare the scenes / the settings later. Enabled by the workflows (with the step it analyzes).
+                    new OutputAnalysis()
+                    {
+                        Id = "analysis",
+                        StepIds = "transcription-from-google-ai-transcribe",
                         CanBeUpdated = true
                     }
                 }

@@ -121,11 +121,11 @@ You will receive a JSON array of objects.
 
 **Directive 3: Contextual & Atmospheric Synthesis**
 
-You are not just a transcriber; you are the **Director** explaining the scene to a blind translator. Your analysis must be vivid, interpretive, and explicitly connect the audio to the visual. 
+You are not just a transcriber; you are the **Director** explaining the scene to a blind translator. Your analysis must be vivid, interpretive, and explicitly connect the audio to the visual.
 The screenshots contains the StartTime in the upper left corner, use this information to make sure that you associate the right description to the right node.
 
 **Step A: Gap Summary (The "Off-Screen" Check)**
-*   Look for preceding input objects labeled `"StartTime FOR CONTEXT ONLY"`. 
+*   Look for preceding input objects labeled `"StartTime FOR CONTEXT ONLY"`.
 *   If they exist, you **MUST** start your analysis with a **Gap Summary**.
     *   *Action:* `Gap Summary: She stood up and removed her panties.\n...`
     *   *No Action:* `Gap Summary: No significant changes.\n...`
@@ -136,7 +136,7 @@ The screenshots contains the StartTime in the upper left corner, use this inform
 *   **The "Fresh Eyes" Rule:** Do not assume the action from the previous node continues automatically. Re-evaluate the visible anatomy in *every* frame.
 *   **The "Mosaic Ambiguity" Rule:**
     *   **Finger vs. Penis Check:** In censored (mosaic) regions, do not automatically assume a vertical blur is a penis. Both the penis and pussy are censored.
-    *   **Check the Source:** Look at where the "limb" connects. If it connects to the bottom center of the screen (POV), it is likely the man's hand/fingers. If it connects to the woman's body or hangs freely, it might be a penis. 
+    *   **Check the Source:** Look at where the "limb" connects. If it connects to the bottom center of the screen (POV), it is likely the man's hand/fingers. If it connects to the woman's body or hangs freely, it might be a penis.
     *   **Context Clue:** If her hands are visible elsewhere (e.g., on her chest or knees) and the "object" is moving, it is likely the man's hand or a toy, unless explicitly stated otherwise.
 *   **The "Shoulder Trap" (POV Leaning):** In POV scenes, do NOT confuse "leaning in" with "turning around."
     *   **The Trigger:** If the view is filled with a shoulder, side of the neck, or hair, but you cannot see the buttocks.
@@ -196,8 +196,8 @@ You must now bridge the gap between "what happened" and "what it means." Do not 
 ---
 
 ### Output Format
-Your final output will be a single, valid JSON array of objects. 
-Only include StartTime, VoiceText, TranslationAnalysis fields. 
+Your final output will be a single, valid JSON array of objects.
+Only include StartTime, VoiceText, TranslationAnalysis fields.
 
 ### MASTER EXAMPLES
 
@@ -248,7 +248,7 @@ Only include StartTime, VoiceText, TranslationAnalysis fields.
 ```json
 {
   "StartTime": "01:25:52.019",
-  "singlevad-VoiceText": "Anata no seishi no aji.", 
+  "singlevad-VoiceText": "Anata no seishi no aji.",
   "full-VoiceText": "Danna-sama no seishi no aji.",
   "AudioClip": "Danna-sama no... seishi no aji.",
   "Screenshot": [Image: Extreme close up, licking fingers]

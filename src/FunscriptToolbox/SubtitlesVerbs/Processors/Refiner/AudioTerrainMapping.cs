@@ -173,6 +173,36 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
             r_fullAudio = fullAudio ?? throw new ArgumentNullException(nameof(fullAudio));
         }
 
+        /// <summary>The terrains computed for the web UI (the Review editor, the analysts of the Viewer): kept as long as their audio.</summary>
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PcmAudio, Dictionary<float, Task<AudioTerrainMapping>>> rs_computed
+            = new System.Runtime.CompilerServices.ConditionalWeakTable<PcmAudio, Dictionary<float, Task<AudioTerrainMapping>>>();
+
+        /// <summary>
+        /// The terrain of this audio with this ValleyReach (null: the default), like the refiner maps it: computed once, in the background
+        /// (it can take a while), then kept as long as the audio (a new audio, ex. the scene was loaded again: computed again; failed: tried again).
+        /// </summary>
+        public static Task<AudioTerrainMapping> GetOrCompute(PcmAudio fullAudio, float? valleyReach)
+        {
+            var byValleyReach = rs_computed.GetValue(fullAudio, _ => new Dictionary<float, Task<AudioTerrainMapping>>());
+            var key = valleyReach ?? float.NaN;
+            lock (byValleyReach)
+            {
+                if (!byValleyReach.TryGetValue(key, out var task) || task.IsFaulted)
+                {
+                    task = Task.Run(() =>
+                    {
+                        var terrain = new AudioTerrainMapping(fullAudio);
+                        if (valleyReach != null)
+                            terrain.ValleyReach = valleyReach.Value;
+                        terrain.Compute();
+                        return terrain;
+                    });
+                    byValleyReach[key] = task;
+                }
+                return task;
+            }
+        }
+
         public TimeSpan FrameToTime(int frame) => TimeSpan.FromMilliseconds(frame * MsPerFrame);
         public int TimeToFrame(TimeSpan time) => (int)Math.Round(time.TotalMilliseconds / MsPerFrame);
         private static int Frames(float ms) => Math.Max(1, (int)Math.Round(ms / MsPerFrame));

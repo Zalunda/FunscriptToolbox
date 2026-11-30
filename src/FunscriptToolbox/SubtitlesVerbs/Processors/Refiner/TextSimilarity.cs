@@ -45,6 +45,28 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
             return 1.0 - (double)EditDistance(na, nb) / Math.Max(na.Length, nb.Length);
         }
 
+        /// <summary>
+        /// How much of 'part' is found in 'whole', in the same order (once normalised): 1 = all of it (ex. a phrase that is several other
+        /// phrases put together), 0 = nothing (longest common subsequence / length of 'part').
+        /// </summary>
+        public static double Coverage(string part, string whole)
+        {
+            var np = Normalize(part);
+            var nw = Normalize(whole);
+            if (np.Length == 0)
+                return 1.0;
+
+            var previous = new int[nw.Length + 1];
+            var current = new int[nw.Length + 1];
+            for (int i = 1; i <= np.Length; i++)
+            {
+                for (int j = 1; j <= nw.Length; j++)
+                    current[j] = np[i - 1] == nw[j - 1] ? previous[j - 1] + 1 : Math.Max(previous[j], current[j - 1]);
+                (previous, current) = (current, previous);
+            }
+            return (double)previous[nw.Length] / np.Length;
+        }
+
         /// <summary>Levenshtein distance (the texts are one subtitle long, so the simple version is enough).</summary>
         private static int EditDistance(string a, string b)
         {

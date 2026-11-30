@@ -1,5 +1,6 @@
 using FunscriptToolbox.Core.Infra;
 using FunscriptToolbox.SubtitlesVerbs.Infra;
+using FunscriptToolbox.SubtitlesVerbs.Processors.Refiner;
 using FunscriptToolbox.SubtitlesVerbs.Progress;
 using Newtonsoft.Json;
 using System;
@@ -23,12 +24,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
     [ConfigDoc("A transcription of the whole audio by a transcription model of Google (ex. 'gemini-3.5-transcribe'): verbatim, with the start / end of each word, " +
         "in the language of the video. The audio is sent in chunks (MaxChunkDuration, BufferZone shared by two chunks), in one or several main passes shifted by a " +
         "few ms (MainPassCount: another reading of the same audio); when the model stops writing before the end " +
-        "of a chunk (it can stop after a long pause), the next chunk starts at its last word (EarlyStopMinDuration). Then, in short requests sent in parallel " +
+        "of a chunk (it can stop after a long pause), the next chunk starts at its last word (EarlyStopMinDuration); an answer cut (incomplete) is completed by " +
+        "a request from its last words to where it should have ended (the pass then goes on as planned). Then, in short requests sent in parallel " +
         "(MaxParallelRequests): the places where a chunk hands over to the next one (BoundaryRetryMargin) and the gaps between the subtitles (RetryGapMinDuration). " +
         "Each line is taken from the request where it's farthest from the start / end of the audio sent (the first seconds of a request are less reliable, its " +
         "last line can be cut). The subtitles are built from the words: a new one after a pause (MaxGap), after the end of a sentence (。？！?!), when it would be " +
-        "too long (MaxDuration), or when the speaker changes (Diarization); their end is moved EndPadding later (the word ends of the model are too early), not " +
-        "after the start of the next one.",
+        "too long (MaxDuration), or when the speaker changes (Diarization). Their times are the times of the words as given by the model (the ends are often " +
+        "a bit early): the preparer snaps them on the terrain of the audio.",
         Advice = "With CanBeUpdated, a change of these rules is applied at the next run without any new request (the answers of the model are kept), except the " +
         "rules that decide what is asked (the chunks, the retries): what wasn't asked yet is asked.")]
     public partial class TranscriberAudioFullAIGoogleTranscribe : TranscriberAudio
@@ -61,6 +63,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             /// <summary>Non-null when the model returned status 'incomplete' (cut answer).</summary>
             [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
             public string IncompleteReason { get; set; }
+            /// <summary>
+            /// Debug (the layers of the Viewer, see GetDebugLayers): what the request was in the last run that used it ("Chunk", "Boundary", "Gap").
+            /// null: not used since this was added (found from its times, see GetReadingInfo).
+            /// </summary>
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+            public string Kind { get; set; }
+            /// <summary>Debug: the main pass (1 to MainPassCount) of a chunk or of a boundary retry.</summary>
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+            public int? Pass { get; set; }
         }
 
         public class GapRetry
@@ -87,10 +98,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             "model (40 ms, 25 tokens / s: 2 passes = 0 and 20 ms; 3 = 0, 13.33 and 26.67 ms...). Another reading of the same audio (the same request again gives " +
             "the same answer, the same stops), and the start / end of the chunks of a pass (less reliable) are in the middle of the chunks of the others: a line " +
             "missed by one pass can be heard by another. Each pass has its own chunks, early stops and boundary retries; the gap retries come after all of them. " +
-            "MaxTotalAudioFactor must leave room for them.",
+            "Safety limit: at most MainPassCount + 1 times the audio is sent in all (the main passes + all the retries; the answers already received count too).",
             Advice = "2: much fewer lines missed (MDVR-093: a chunk that stopped after 1 minute heard everything shifted by 20 ms), for one more pass of the cost.")]
         [JsonProperty(Order = 22)]
-        public int MainPassCount { get; set; } = 3;
+        public int MainPassCount { get; set; } = 2;
 
         [ConfigDoc("The audio shared by two chunks of the main pass: what starts in the last BufferZone of a chunk is also in the next one (each line is then taken " +
             "from the chunk where it's farthest from the start / end of the audio sent).")]
@@ -134,10 +145,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         [JsonProperty(Order = 30)]
         public int MaxParallelRequests { get; set; } = 4;
 
-        [ConfigDoc("Hard cap on total audio duration to transcribe (the main passes + all the retries combined) as a multiple of the video duration (e.g. 3.0 = at " +
-            "most 3x video length, must be >= 1.0, and more than MainPassCount: each main pass is ~1x).")]
-        [JsonProperty(Order = 31)]
-        public double MaxTotalAudioFactor { get; set; } = 3.0;
+        /// <summary>
+        /// Safety limit (not a setting): the audio transcribed in all (the main passes + all the retries) is at most this many times the audio
+        /// (each main pass is ~1x, a bit more with BufferZone; the retries: on top, ~1x left for them).
+        /// </summary>
+        private double MaxTotalAudioFactor => this.MainPassCount + 1;
 
         [ConfigDoc("Keeps the audio chunks sent to the model in the backup folder of the scene.")]
         [JsonProperty(Order = 32)]
@@ -150,7 +162,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         [ConfigDoc("The model separates the speakers: a new subtitle when the speaker changes. Its numbers (\"spk:0\", \"spk:1\"...) can't identify the " +
             "characters (ex. women with similar voices: it alternates between 2 numbers for 4 people; not the same numbers from a chunk to the next).")]
         [JsonProperty(Order = 40)]
-        public bool Diarization { get; set; } = false;
+        public bool Diarization { get; set; } = true;
 
         [ConfigDoc("With Diarization: the number of the speaker of each subtitle in this metadata (null: not written).")]
         [JsonProperty(Order = 41)]
@@ -169,6 +181,35 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         [JsonProperty(Order = 44)]
         public TimeSpan SameLineMaxStartDifference { get; set; } = TimeSpan.FromSeconds(1.5);
 
+        [ConfigDoc("Several people talking at the same time (cross-talk): two lines whose words overlap (other speakers), or a phrase of another request " +
+            "with another text at the same time (in cross-talk, each request can hear a different person: it's kept instead of being left out). Lines that " +
+            "talk over each other are put in one subtitle ('- ' before each line, MultipleSpeakersMetadata = MultipleSpeakersValue) when it lasts at most " +
+            "this; longer: cut where nobody talks (never inside an overlap), each part again. null: disabled (the lines stay as they are).",
+            Advice = "For scenes with several people (ex. 5 seconds, set in the Multi-Speakers override). Some lines can be there twice (two requests that heard the same thing differently): the AI that reads the audio of the subtitle decides.")]
+        [JsonProperty(Order = 45)]
+        public TimeSpan? CrossTalkMaxDuration { get; set; } = null;
+
+        /// <summary>CrossTalkMaxDuration: a phrase of another request is another person only when it overlaps the phrases kept at least this long.</summary>
+        private static readonly TimeSpan CrossTalkMinOverlap = TimeSpan.FromMilliseconds(200);
+
+        /// <summary>
+        /// CrossTalkMaxDuration: two lines are talking over each other when their words overlap at least this long (less: the next person starts
+        /// before the end of the previous one, bleeding at a change of speaker: cut by RemoveOverlaps).
+        /// </summary>
+        private static readonly TimeSpan CrossTalkMinWordOverlap = TimeSpan.FromMilliseconds(400);
+
+        /// <summary>CrossTalkMaxDuration: or when the lines themselves (first word to last word) overlap at least this long (less: a change of speaker, cut by RemoveOverlaps).</summary>
+        private static readonly TimeSpan CrossTalkMinLineOverlap = TimeSpan.FromMilliseconds(400);
+
+        /// <summary>CrossTalkMaxDuration: a phrase of another request is another person when its text is less similar than this to the phrases kept there.</summary>
+        private const double CrossTalkMaxSimilarity = 0.5;
+
+        /// <summary>CrossTalkMaxDuration: and when less than this part of its text is found (in order) in the texts of the phrases kept there.</summary>
+        private const double CrossTalkMaxCoverage = 0.7;
+
+        /// <summary>CrossTalkMaxDuration: a cut in a cross-talk too long only where nobody talks for at least this long.</summary>
+        private static readonly TimeSpan CrossTalkMinCutGap = TimeSpan.FromMilliseconds(100);
+
         [ConfigDoc("The answers of the requests are cut into phrases (the words without a pause of more than this between them, of the same speaker with Diarization); " +
             "each phrase is taken from the request where it's farthest from the start / end of the audio sent, a phrase of another request at the same time is " +
             "left out. A phrase that matches TranscriptionToIgnorePatterns is left out first. The subtitles are then built from the words of the phrases kept " +
@@ -177,21 +218,20 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         [JsonProperty(Order = 49)]
         public TimeSpan PhraseMaxGap { get; set; } = TimeSpan.FromMilliseconds(300);
 
-        [ConfigDoc("Splits into a new subtitle when the pause between two words exceeds this duration (even without sentence-ending punctuation). null: disabled (no split on gap alone).")]
+        [ConfigDoc("Splits into a new subtitle when the pause between two words exceeds this duration (even without sentence-ending punctuation). null: disabled (no split on gap alone).",
+            Advice = "null: a subtitle too long is cut at its best place instead (see MaxDuration).")]
         [JsonProperty(Order = 50)]
-        public TimeSpan? MaxGap { get; set; } = TimeSpan.FromMilliseconds(600);
+        public TimeSpan? MaxGap { get; set; } = null;
 
         [ConfigDoc("Splits after sentence-ending punctuation (。？！?!) only when the pause to the next word is at least this duration. 00:00:00: always split; null: never split on punctuation.")]
         [JsonProperty(Order = 51)]
-        public TimeSpan? EndOfSentenceMinGap { get; set; } = TimeSpan.Zero;
+        public TimeSpan? EndOfSentenceMinGap { get; set; } = TimeSpan.FromMilliseconds(500);
 
-        [ConfigDoc("Splits into a new subtitle when adding the next word would exceed this duration. null: disabled.")]
+        [ConfigDoc("A subtitle longer than this is cut where it's the most natural: the longest pause between two of its words (an end of sentence or a comma " +
+            "counts as a longer pause), the closest to its middle when equal; again for each part still too long. The words matching " +
+            "TranscriptionToIgnorePatterns on both sides of a cut are removed (ex. a moan between two sentences). null: never cut on the duration.")]
         [JsonProperty(Order = 52)]
-        public TimeSpan? MaxDuration { get; set; } = TimeSpan.FromSeconds(6);
-
-        [ConfigDoc("The end of each subtitle is moved this much later (the word ends of the model are too early), but not after the start of the next one.")]
-        [JsonProperty(Order = 54)]
-        public TimeSpan EndPadding { get; set; } = TimeSpan.FromMilliseconds(250);
+        public TimeSpan? MaxDuration { get; set; } = TimeSpan.FromSeconds(12);
 
         [ConfigDoc("A phrase (see PhraseMaxGap) or a subtitle whose whole text matches one of these patterns is left out (ex. moans, a phrase the model writes on " +
             "silences). Each pattern: { \"Name\", \"Pattern\" }.")]
@@ -199,6 +239,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         public TranscriberAudioFullAI.TranscriptioToIgnorePattern[] TranscriptionToIgnorePatterns { get; set; }
 
         private const string EndOfSentence = "。？！?!";
+
+        /// <summary>A cut of a subtitle too long (see MaxDuration): an end of sentence / a comma counts as a pause this much longer.</summary>
+        private static readonly TimeSpan CutBonusEndOfSentence = TimeSpan.FromSeconds(1);
+        private static readonly TimeSpan CutBonusComma = TimeSpan.FromMilliseconds(300);
+
+        /// <summary>A cut of a subtitle too long: a part shorter than this is avoided (only when there is no other place).</summary>
+        private static readonly TimeSpan MinPartAfterCut = TimeSpan.FromSeconds(1);
 
         /// <summary>
         /// An answer that ends with the same word this many times in a row (or with a word of the same character this many times, ex. 'おおおお...')
@@ -372,10 +419,6 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             {
                 throw new Exception($"'{this.Id}': 'MaxParallelRequests' ({this.MaxParallelRequests}) must be >= 1.");
             }
-            if (this.MaxTotalAudioFactor < 1.0)
-            {
-                throw new Exception($"'{this.Id}': 'MaxTotalAudioFactor' ({this.MaxTotalAudioFactor}) must be >= 1.0.");
-            }
             if (this.MainPassCount < 1)
             {
                 throw new Exception($"'{this.Id}': 'MainPassCount' ({this.MainPassCount}) must be >= 1.");
@@ -383,10 +426,6 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             if (this.MainPassCount > 1 && this.MaxChunkDuration.Ticks / this.MainPassCount <= 2 * this.BufferZone.Ticks)
             {
                 throw new Exception($"'{this.Id}': with 'MainPassCount' {this.MainPassCount}, the first chunk of a pass can be as short as 'MaxChunkDuration' / {this.MainPassCount} ({TimeSpan.FromTicks(this.MaxChunkDuration.Ticks / this.MainPassCount)}): it must be longer than 2 x 'BufferZone' ({this.BufferZone}).");
-            }
-            if (this.MaxTotalAudioFactor <= this.MainPassCount)
-            {
-                throw new Exception($"'{this.Id}': 'MaxTotalAudioFactor' ({this.MaxTotalAudioFactor}) must be more than 'MainPassCount' ({this.MainPassCount}): each main pass is ~1x the audio (a bit more with BufferZone), the retries come on top.");
             }
         }
 
@@ -442,6 +481,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             }
             jobState.Chunks ??= new List<CachedChunk>();
             jobState.GapRetries ??= new List<GapRetry>();
+
             var previousTypeItems = jobState.PreviousTypeEndTime is TimeSpan previousEnd
                 ? transcription.Items.Where(i => i.StartTime < previousEnd).ToList()
                 : new List<TimedItemWithMetadata>();
@@ -454,7 +494,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             var maxAudioBudget = TimeSpan.FromTicks((long)(audioEnd.Ticks * this.MaxTotalAudioFactor));
             var requestNumber = 1;
             var isStopAfterRequested = false;
-            // (the answers used by this run: the audio of the ones asked counts in MaxTotalAudioFactor)
+            // (the answers used by this run: the audio of the ones asked counts in the safety limit, MaxTotalAudioFactor)
             var usedChunks = new HashSet<CachedChunk>();
             var readings = new List<Reading>();
             // (the chunks of each main pass, in their order)
@@ -478,15 +518,19 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     return snapped > chunkStart ? snapped : snapped + AudioTokenDuration;
                 }
                 var passName = this.MainPassCount > 1 ? $"pass {pass + 1}/{this.MainPassCount}, " : string.Empty;
+                // (after an answer cut: the next chunk ends where the cut one should have ended, so that the chunks of the pass stay where they
+                //  were planned (the passes stay shifted from each other))
+                TimeSpan? completeUntil = null;
                 while (cursor < audioEnd)
                 {
                     StopOrPauseIfAsked();
 
                     var chunkStartTime = cursor;
                     // (the first chunk of pass k of n: k / n of a chunk, so that the limits of the chunks of the passes are not at the same places)
-                    var chunkEndTime = chunkStartTime + (mainChunks.Count == 0
+                    var chunkEndTime = completeUntil ?? chunkStartTime + (mainChunks.Count == 0
                         ? TimeSpan.FromTicks(this.MaxChunkDuration.Ticks * (pass == 0 ? this.MainPassCount : pass) / this.MainPassCount)
                         : this.MaxChunkDuration);
+                    completeUntil = null;
                     var chunkTiming = new Timing(chunkStartTime, chunkEndTime < audioEnd ? chunkEndTime : audioEnd);
                     var chunkName = $"{passName}chunk #{mainChunks.Count + 1}, {chunkTiming.StartTime:hh\\:mm\\:ss\\.fff} to {chunkTiming.EndTime:hh\\:mm\\:ss} of {audioEnd:hh\\:mm\\:ss}";
                     var todo = new RequestToDo(chunkTiming, chunkName, ReadingKind.Chunk) { Pass = pass + 1 };
@@ -521,6 +565,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     if (chunk.IncompleteReason != null && !isIgnoredLoop)
                     {
                         // The answer was cut (ex. too many output tokens): the next chunk starts at the last series of words received (it may be cut too)
+                        // and ends where this one should have ended (it completes it: then the pass goes on as planned)
                         var last = wordRuns.Count == 0 ? null : new Timing(wordRuns[^1].Start, wordRuns[^1].End);
                         if (last == null || last.StartTime <= chunkStartTime)
                         {
@@ -530,9 +575,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                             throw new Exception($"The transcription of {chunkName} was cut ({chunk.IncompleteReason}) before a subtitle could be kept: reduce 'MaxChunkDuration' (or raise the maximum of output tokens of the engine, 'RequestBodyExtension').");
                         }
                         cursor = OnPassGrid(last.StartTime, chunkStartTime);
-                        todo.Note = $"cut answer: the next chunk starts at {cursor:hh\\:mm\\:ss\\.fff}";
+                        completeUntil = chunkTiming.EndTime;
+                        // (not a hand-over of the buffer zone: no boundary retry there)
+                        continuationStarts.Add(cursor);
+                        todo.Note = $"cut answer: the next chunk completes it, from {cursor:hh\\:mm\\:ss\\.fff} to {chunkTiming.EndTime:hh\\:mm\\:ss\\.fff}";
                         if (!fromCache)
-                            context.WriteInfo($"Cut answer: kept up to {last.StartTime:hh\\:mm\\:ss\\.fff}, the next chunk starts there.", ConsoleColor.Yellow);
+                            context.WriteInfo($"Cut answer: kept up to {last.StartTime:hh\\:mm\\:ss\\.fff}, the next chunk completes it (up to {chunkTiming.EndTime:hh\\:mm\\:ss\\.fff}).", ConsoleColor.Yellow);
                     }
                     else if (chunkEndTime >= audioEnd)
                     {
@@ -622,6 +670,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     {
                         usedChunks.Add(saved);
                         readings.Add(new Reading(saved, ReadingKind.Gap));
+                        saved.Kind = ReadingKind.Gap.ToString();
+                        saved.Pass = null;
                         var savedGap = jobState.GapRetries.First(g => FindCachedChunk(jobState, g.WindowStart, g.WindowEnd) == saved);
                         report.Requests.Add(new RequestToDo(new Timing(saved.StartTime, saved.EndTime), "gap retry of a previous run", ReadingKind.Gap)
                         {
@@ -684,6 +734,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                 }
             }
 
+            // (debug: the answers of the cache not used by this run, ex. of other settings, are not in the layers of the Viewer, see GetDebugLayers)
+            foreach (var chunk in jobState.Chunks.Where(c => !usedChunks.Contains(c)))
+            {
+                chunk.Kind = UnusedChunkKind;
+                chunk.Pass = null;
+            }
+
             context.RunStep("Build the subtitles from the words", _ => RebuildItems(context, transcription, readings, previousTypeItems, searchStart, audioEnd, report, isFinal:true));
             transcription.MarkAsFinished();
             context.WIP.Save();
@@ -744,7 +801,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             }
 
             // The answers of these requests: from the job state, or sent (at most MaxParallelRequests at a time; the answers are stored here, on
-            // this thread). False: some were not sent, they would exceed MaxTotalAudioFactor.
+            // this thread). False: some were not sent, they would exceed the safety limit (MaxTotalAudioFactor).
             bool RunRequests(IList<RequestToDo> todos, out string budgetMessage)
             {
                 budgetMessage = null;
@@ -760,13 +817,16 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                         todo.Result = cached;
                         todo.FromCache = true;
                         usedChunks.Add(cached);
+                        // (debug: what it is in this run, see GetDebugLayers)
+                        cached.Kind = todo.Kind.ToString();
+                        cached.Pass = todo.Pass;
                         continue;
                     }
                     var usedAudio = TimeSpan.FromTicks(usedChunks.Sum(c => Math.Max(0, (c.EndTime - c.StartTime).Ticks)));
                     if (usedAudio + pendingAudio + todo.Timing.Duration > maxAudioBudget)
                     {
-                        budgetMessage ??= $"the transcribed audio ({usedAudio + pendingAudio + todo.Timing.Duration:hh\\:mm\\:ss}) would exceed 'MaxTotalAudioFactor' ({this.MaxTotalAudioFactor:0.##}x = {maxAudioBudget:hh\\:mm\\:ss})";
-                        todo.NotSent = "budget (MaxTotalAudioFactor)";
+                        budgetMessage ??= $"the transcribed audio ({usedAudio + pendingAudio + todo.Timing.Duration:hh\\:mm\\:ss}) would exceed the safety limit ('MainPassCount' + 1 = {this.MaxTotalAudioFactor:0.##}x the audio = {maxAudioBudget:hh\\:mm\\:ss})";
+                        todo.NotSent = "budget (safety limit: MainPassCount + 1 times the audio)";
                         continue;
                     }
                     pendingAudio += todo.Timing.Duration;
@@ -883,7 +943,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     EndTime = todo.Timing.EndTime,
                     Text = result.Text,
                     Words = result.Words,
-                    IncompleteReason = result.IncompleteReason
+                    IncompleteReason = result.IncompleteReason,
+                    Kind = todo.Kind.ToString(),
+                    Pass = todo.Pass
                 };
                 jobState.Chunks.Add(chunk);
                 usedChunks.Add(chunk);
@@ -1169,6 +1231,52 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             RunReport report,
             bool isFinal)
         {
+            var built = BuildItems(context, readings, previousTypeItems, searchStart, audioEnd, isFinal);
+            var accepted = built.Accepted;
+            report.LastAccepted = accepted.Select(a => (a, readings[a.ReadingIndex].Chunk)).ToList();
+            report.NbLongerLines = built.NbLongerLines;
+            report.NbDuplicates = built.Duplicates.Count;
+            report.Duplicates = built.Duplicates;
+            if (isFinal && readings.Any(r => r.Kind != ReadingKind.Chunk))
+            {
+                context.WriteInfo($"Phrases from: the chunks {accepted.Count(a => a.Kind == ReadingKind.Chunk)}, the boundary retries {accepted.Count(a => a.Kind == ReadingKind.Boundary)}, " +
+                    $"the gap retries {accepted.Count(a => a.Kind == ReadingKind.Gap)}" +
+                    (built.NbLongerLines > 0 ? $"; {built.NbLongerLines} longer phrase(s) kept instead of shorter ones of another request" : "") +
+                    (built.Duplicates.Count > 0 ? $"; {built.Duplicates.Count} phrase(s) left out, the same text near the same place in another request" : "") + ".");
+            }
+
+            transcription.Items.Clear();
+            transcription.Items.AddRange(built.Items);
+            report.LastItems = built.Merged;
+            return built.Merged;
+        }
+
+        /// <summary>What <see cref="BuildItems"/> gives (nothing is changed: the subtitles of the track are changed by RebuildItems).</summary>
+        private sealed class BuiltItems
+        {
+            /// <summary>All the phrases of the answers (except the ones of the part of the previous type).</summary>
+            public List<Candidate> Candidates { get; set; }
+            /// <summary>The phrases kept.</summary>
+            public List<Candidate> Accepted { get; set; }
+            /// <summary>Cross-talk (CrossTalkMaxDuration): the phrases of another request kept as another person (not in Accepted).</summary>
+            public List<Candidate> OtherSpeakers { get; set; } = new List<Candidate>();
+            public int NbLongerLines { get; set; }
+            public List<(Candidate Dropped, CachedChunk DroppedChunk, Candidate Kept, CachedChunk KeptChunk)> Duplicates { get; set; }
+            /// <summary>The subtitles built (without the end padding, without the ones of the previous type).</summary>
+            public List<TimedItemWithMetadata> Merged { get; set; }
+            /// <summary>The subtitles of the track: the ones of the previous type, then the ones built, with the end padding.</summary>
+            public List<TimedItemWithMetadata> Items { get; set; }
+        }
+
+        /// <summary>The subtitles built from these answers (see RebuildItems; also for the layers of the Viewer, see GetDebugLayers).</summary>
+        private BuiltItems BuildItems(
+            SubtitleGeneratorContext context,
+            List<Reading> readings,
+            List<TimedItemWithMetadata> previousTypeItems,
+            TimeSpan searchStart,
+            TimeSpan audioEnd,
+            bool isFinal)
+        {
             var candidates = new List<Candidate>();
             for (var index = 0; index < readings.Count; index++)
             {
@@ -1184,7 +1292,6 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
 
             var accepted = new List<Candidate>();
             var nbLongerLines = 0;
-            var nbDuplicates = 0;
             var duplicates = new List<(Candidate Dropped, CachedChunk DroppedChunk, Candidate Kept, CachedChunk KeptChunk)>();
             foreach (var candidate in candidates.OrderByDescending(c => c.Score).ThenBy(c => c.ReadingIndex).ThenBy(c => c.Item.StartTime))
             {
@@ -1195,7 +1302,6 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     && IsSameText(a.Item.Metadata.Get(this.MetadataProduced), candidate.Item.Metadata.Get(this.MetadataProduced))) : null;
                 if (sameText != null)
                 {
-                    nbDuplicates++;
                     duplicates.Add((candidate, readings[candidate.ReadingIndex].Chunk, sameText, readings[sameText.ReadingIndex].Chunk));
                 }
                 else if (conflicts.Count == 0)
@@ -1209,21 +1315,45 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     nbLongerLines++;
                 }
             }
-            report.LastAccepted = accepted.Select(a => (a, readings[a.ReadingIndex].Chunk)).ToList();
-            report.NbLongerLines = nbLongerLines;
-            report.NbDuplicates = nbDuplicates;
-            report.Duplicates = duplicates;
-            if (isFinal && readings.Any(r => r.Kind != ReadingKind.Chunk))
+            // Cross-talk (CrossTalkMaxDuration): a phrase of another request at the same time as phrases kept, with another text: another person
+            // (each request can hear a different one), kept as a line of its own instead of being left out (the first ones by score; not twice)
+            var otherSpeakers = new List<Candidate>();
+            if (this.CrossTalkMaxDuration.HasValue)
             {
-                context.WriteInfo($"Phrases from: the chunks {accepted.Count(a => a.Kind == ReadingKind.Chunk)}, the boundary retries {accepted.Count(a => a.Kind == ReadingKind.Boundary)}, " +
-                    $"the gap retries {accepted.Count(a => a.Kind == ReadingKind.Gap)}" +
-                    (nbLongerLines > 0 ? $"; {nbLongerLines} longer phrase(s) kept instead of shorter ones of another request" : "") +
-                    (nbDuplicates > 0 ? $"; {nbDuplicates} phrase(s) left out, the same text near the same place in another request" : "") + ".");
+                var droppedAsDuplicate = new HashSet<Candidate>(duplicates.Select(d => d.Dropped));
+                var acceptedSet = new HashSet<Candidate>(accepted);
+                string TextOf(Candidate c) => c.Item.Metadata.Get(this.MetadataProduced);
+                TimeSpan OverlapWith(Candidate a, Candidate b) => TimeSpanExtensions.Min(a.Item.EndTime, b.Item.EndTime) - TimeSpanExtensions.Max(a.Item.StartTime, b.Item.StartTime);
+                foreach (var candidate in candidates.Where(c => !acceptedSet.Contains(c) && !droppedAsDuplicate.Contains(c)).OrderByDescending(c => c.Score))
+                {
+                    var text = TextOf(candidate);
+                    if (TextSimilarity.Normalize(text).Length < 2)
+                        continue;
+                    // (in the order of the time: their texts are put together, a phrase that overlaps two of them is found in them)
+                    var kept = accepted.Concat(otherSpeakers)
+                        .Where(a => a.ReadingIndex != candidate.ReadingIndex && OverlapWith(a, candidate) > TimeSpan.Zero)
+                        .OrderBy(a => a.Item.StartTime)
+                        .ToList();
+                    if (!kept.Any(a => OverlapWith(a, candidate) >= CrossTalkMinOverlap))
+                        continue;
+                    // (the same thing heard differently: not another person; ex. a request that heard 3 people as one line with all their
+                    // words, mostly found in the phrases kept)
+                    var keptText = string.Concat(kept.Select(TextOf));
+                    if (IsSameText(text, keptText)
+                        || TextSimilarity.Coverage(text, keptText) >= CrossTalkMaxCoverage
+                        || kept.Any(a => IsSameText(text, TextOf(a)) || TextSimilarity.Ratio(text, TextOf(a)) >= CrossTalkMaxSimilarity))
+                        continue;
+                    otherSpeakers.Add(candidate);
+                }
             }
 
             // The subtitles, from the words of the phrases kept (in the order of the time of the phrases; the words of a phrase stay together: with
             // several speakers, the model gives the words speaker by speaker, not in the order of the time)
-            var built = BuildLines(context, accepted.OrderBy(a => a.Item.StartTime).ThenBy(a => a.ReadingIndex).Select(a => a.Phrase).ToList(), logIgnored: isFinal);
+            var built = BuildLines(
+                context,
+                accepted.OrderBy(a => a.Item.StartTime).ThenBy(a => a.ReadingIndex).Select(a => a.Phrase).ToList(),
+                otherSpeakers.Select(c => c.Phrase).ToList(),
+                logIgnored: isFinal);
 
             // The same line twice (the same text, starts close): one subtitle; from 2 speakers: MultipleSpeakersMetadata
             var merged = new List<TimedItemWithMetadata>();
@@ -1259,23 +1389,91 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             var items = new List<TimedItemWithMetadata>(previousTypeItems);
             items.AddRange(merged);
 
-            // The end: EndPadding later (not after the start of the next one; a subtitle of at least 100 ms). Not the subtitles of the previous type.
+            // The times of the words as they are (the preparer snaps them on the terrain of the audio), only a subtitle of at least 100 ms
+            // (some words last 0 s). Not the subtitles of the previous type.
             for (var i = previousTypeItems.Count; i < items.Count; i++)
             {
                 var item = items[i];
-                var end = item.EndTime + this.EndPadding;
-                if (i + 1 < items.Count && end > items[i + 1].StartTime)
-                    end = TimeSpanExtensions.Max(item.EndTime, items[i + 1].StartTime);
-                if (end - item.StartTime < TimeSpan.FromMilliseconds(100))
-                    end = item.StartTime + TimeSpan.FromMilliseconds(100);
-                if (end != item.EndTime)
-                    items[i] = new TimedItemWithMetadata(item.StartTime, end, item.Metadata);
+                if (item.EndTime - item.StartTime < TimeSpan.FromMilliseconds(100))
+                    items[i] = new TimedItemWithMetadata(item.StartTime, item.StartTime + TimeSpan.FromMilliseconds(100), item.Metadata);
             }
+            RemoveOverlaps(items, previousTypeItems.Count);
 
-            transcription.Items.Clear();
-            transcription.Items.AddRange(items);
-            report.LastItems = merged;
-            return merged;
+            return new BuiltItems
+            {
+                Candidates = candidates,
+                Accepted = accepted,
+                OtherSpeakers = otherSpeakers,
+                NbLongerLines = nbLongerLines,
+                Duplicates = duplicates,
+                Merged = merged,
+                Items = items
+            };
+        }
+
+        /// <summary>
+        /// No overlap between the subtitles (from firstIndex; the ones before are the subtitles of the previous type, not changed): a subtitle
+        /// that starts before the end of the previous one makes the previous one end there (the next person starts talking); when the previous
+        /// one would be too short, the next one starts at its end; when the next one is inside the previous one, or one of them would be too
+        /// short: one subtitle with both (a line twice is better than a line lost; with CrossTalkMaxDuration: '- ' before each line,
+        /// MultipleSpeakersMetadata, people talking at the same time; GroupCrossTalk already grouped the lines inside others, only short ones
+        /// are left here).
+        /// </summary>
+        private void RemoveOverlaps(List<TimedItemWithMetadata> items, int firstIndex)
+        {
+            var minDuration = TimeSpan.FromMilliseconds(100);
+            var newItems = items.Skip(firstIndex).OrderBy(i => i.StartTime).ToList();
+            var result = new List<TimedItemWithMetadata>();
+            var previousEnd = firstIndex > 0 ? items.Take(firstIndex).Max(i => i.EndTime) : TimeSpan.Zero;
+            foreach (var original in newItems)
+            {
+                var item = original;
+                // (the subtitles of the previous type: not changed, this one starts after them)
+                if (result.Count == 0 && item.StartTime < previousEnd)
+                    item = new TimedItemWithMetadata(previousEnd, TimeSpanExtensions.Max(item.EndTime, previousEnd + minDuration), item.Metadata);
+                var previous = result.Count > 0 ? result[^1] : null;
+                if (previous == null || previous.EndTime <= item.StartTime)
+                {
+                    result.Add(item);
+                    continue;
+                }
+
+                if (item.EndTime > previous.EndTime && item.StartTime - previous.StartTime >= minDuration)
+                    result[^1] = new TimedItemWithMetadata(previous.StartTime, item.StartTime, previous.Metadata);
+                else if (item.EndTime > previous.EndTime && item.EndTime - previous.EndTime >= minDuration)
+                    item = new TimedItemWithMetadata(previous.EndTime, item.EndTime, item.Metadata);
+                else
+                {
+                    IEnumerable<string> Lines(TimedItemWithMetadata i) => (i.Metadata.Get(this.MetadataProduced) ?? string.Empty)
+                        .Split('\n')
+                        .Select(l => l.Trim())
+                        .Where(l => l.Length > 0)
+                        .Select(l => l.StartsWith("- ") ? l : "- " + l);
+                    var lines = Lines(previous).ToList();
+                    lines.AddRange(Lines(item).Where(l => !lines.Contains(l)));
+                    MetadataCollection metadata;
+                    if (lines.Count == 1)
+                        metadata = previous.Metadata;
+                    else if (this.CrossTalkMaxDuration.HasValue)
+                    {
+                        metadata = new MetadataCollection();
+                        metadata[this.MetadataProduced] = string.Join("\n", lines);
+                        if (!string.IsNullOrWhiteSpace(this.MultipleSpeakersMetadata))
+                            metadata[this.MultipleSpeakersMetadata] = this.MultipleSpeakersValue;
+                    }
+                    else
+                    {
+                        // (no cross-talk in this scene (CrossTalkMaxDuration): the texts one after the other, the first one's speaker)
+                        metadata = new MetadataCollection(previous.Metadata);
+                        metadata[this.MetadataProduced] = string.Join(" ", lines.Select(l => l.Substring(2)));
+                    }
+                    result[^1] = new TimedItemWithMetadata(previous.StartTime, TimeSpanExtensions.Max(previous.EndTime, item.EndTime), metadata);
+                    continue;
+                }
+                result.Add(item);
+            }
+            items.RemoveRange(firstIndex, items.Count - firstIndex);
+            items.AddRange(result);
         }
 
         /// <summary>Debug, for the tests of the retrier: what a run did (see WriteRunReport).</summary>
@@ -1406,7 +1604,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     },
                     Requests = requests,
                     GapsLeft = gapsLeft,
-                    // (the subtitles built from the phrases kept, before EndPadding)
+                    // (the subtitles built from the phrases kept)
                     Subtitles = report.LastItems.Select(s => new { Start = T(s.StartTime), End = T(s.EndTime), Text = s.Metadata.Get(this.MetadataProduced) }).ToList(),
                     // (the phrases kept, with the request they come from)
                     PhrasesKept = report.LastAccepted
@@ -1506,11 +1704,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         }
 
         /// <summary>
-        /// The subtitles (without the end padding), from the words of these phrases (in this order: the words of a phrase stay together): a new
-        /// subtitle after a pause (MaxGap), after the end of a sentence (EndOfSentenceMinGap), when it would be too long (MaxDuration), when the
-        /// speaker changes (Diarization). The subtitles that match TranscriptionToIgnorePatterns are left out. With the speaker of each one.
+        /// The subtitles, from the words of these phrases (in this order: the words of a phrase stay together): a new subtitle after a pause
+        /// (MaxGap), after the end of a sentence (EndOfSentenceMinGap), when the speaker changes (Diarization); then a subtitle too long
+        /// (MaxDuration) is cut at its best place (see SplitTooLong). The subtitles that match TranscriptionToIgnorePatterns are left out.
+        /// With the speaker of each one.
         /// </summary>
-        private List<(TimedItemWithMetadata Item, string Speaker)> BuildLines(SubtitleGeneratorContext context, List<Phrase> phrases, bool logIgnored)
+        private List<(TimedItemWithMetadata Item, string Speaker)> BuildLines(SubtitleGeneratorContext context, List<Phrase> phrases, List<Phrase> otherSpeakerPhrases, bool logIgnored)
         {
             var lines = new List<List<(CachedChunk Chunk, AIEngineAPIGoogle.TranscribedWordInfo Word)>>();
             List<(CachedChunk Chunk, AIEngineAPIGoogle.TranscribedWordInfo Word)> current = null;
@@ -1523,7 +1722,6 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     var previous = current[^1];
                     var gap = Start(word) - End(previous);
                     var gapTooLong = this.MaxGap.HasValue && gap > this.MaxGap.Value;
-                    var tooLong = this.MaxDuration.HasValue && End(word) - current.Min(Start) > this.MaxDuration.Value;
                     var previousText = (previous.Word.Text ?? "").Trim();
                     var endOfSentence = this.EndOfSentenceMinGap.HasValue
                         && previousText.Length > 0
@@ -1532,7 +1730,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     var otherSpeaker = this.Diarization && word.w.Speaker != previous.Word.Speaker;
                     // (a phrase said at the same time as the previous one: another speaker, or the same line twice, see SameLineMaxStartDifference)
                     var overlapsPrevious = gap < -OverlapRecoveryMargin;
-                    if (gapTooLong || endOfSentence || tooLong || otherSpeaker || overlapsPrevious)
+                    if (gapTooLong || endOfSentence || otherSpeaker || overlapsPrevious)
                         current = null;
                 }
                 if (current == null)
@@ -1543,26 +1741,253 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                 current.Add(word);
             }
 
-            var result = new List<(TimedItemWithMetadata Item, string Speaker)>();
-            foreach (var line in lines)
+            // A subtitle too long (MaxDuration): cut where it's the most natural (not at the word that goes over the limit), again for each
+            // part still too long. The best place: the longest pause between two words (an end of sentence / a comma counts as a longer pause),
+            // a part of less than MinPartAfterCut avoided, the closest to the middle when equal. The words of TranscriptionToIgnorePatterns on
+            // both sides of the cut are removed (ex. a moan between two sentences, said without a real pause).
+            if (this.MaxDuration.HasValue)
             {
-                var text = ExtractText(line);
-                if (text.Length == 0)
-                    continue;
-                var startTime = line.Min(Start);
-                var pattern = this.TranscriptionToIgnorePatterns?.FirstOrDefault(p => p.Regex.IsMatch(text));
-                if (pattern != null)
+                lines = lines.SelectMany(SplitTooLong).ToList();
+            }
+
+            IEnumerable<List<(CachedChunk Chunk, AIEngineAPIGoogle.TranscribedWordInfo Word)>> SplitTooLong(List<(CachedChunk Chunk, AIEngineAPIGoogle.TranscribedWordInfo Word)> line)
+            {
+                var lineStart = line.Min(Start);
+                var lineEnd = line.Max(End);
+                if (line.Count < 2 || lineEnd - lineStart <= this.MaxDuration.Value)
                 {
+                    yield return line;
+                    yield break;
+                }
+                var middle = lineStart + TimeSpan.FromTicks((lineEnd - lineStart).Ticks / 2);
+                var best = -1;
+                var bestScore = double.MinValue;
+                var bestDistance = TimeSpan.MaxValue;
+                for (var i = 0; i < line.Count - 1; i++)
+                {
+                    var text = (line[i].Word.Text ?? string.Empty).Trim();
+                    var last = text.Length > 0 ? text[^1] : ' ';
+                    var score = (Start(line[i + 1]) - End(line[i])).TotalSeconds
+                        + (EndOfSentence.IndexOf(last) >= 0 ? CutBonusEndOfSentence.TotalSeconds : 0)
+                        + ("、,，".IndexOf(last) >= 0 ? CutBonusComma.TotalSeconds : 0);
+                    // (a very short part: only if there is nothing else)
+                    if (End(line[i]) - lineStart < MinPartAfterCut || lineEnd - Start(line[i + 1]) < MinPartAfterCut)
+                        score -= 1000;
+                    var distance = (End(line[i]) - middle).Duration();
+                    if (score > bestScore || (score == bestScore && distance < bestDistance))
+                    {
+                        best = i;
+                        bestScore = score;
+                        bestDistance = distance;
+                    }
+                }
+                var left = line.Take(best + 1).ToList();
+                var right = line.Skip(best + 1).ToList();
+                TrimIgnoredAtCut(left, atEnd: true);
+                TrimIgnoredAtCut(right, atEnd: false);
+                foreach (var part in SplitTooLong(left))
+                    yield return part;
+                foreach (var part in SplitTooLong(right))
+                    yield return part;
+            }
+
+            // (the words of TranscriptionToIgnorePatterns at the cut, one by one; at least one word is left)
+            void TrimIgnoredAtCut(List<(CachedChunk Chunk, AIEngineAPIGoogle.TranscribedWordInfo Word)> part, bool atEnd)
+            {
+                while (part.Count > 1)
+                {
+                    var word = atEnd ? part[^1] : part[0];
+                    var text = (word.Word.Text ?? string.Empty).Trim();
+                    var pattern = text.Length == 0 ? null : this.TranscriptionToIgnorePatterns?.FirstOrDefault(p => p.Regex.IsMatch(text));
+                    if (pattern == null)
+                        return;
                     if (logIgnored)
-                        context.WriteLog($"Ignoring '{pattern.Name}' transcription at [{context.WIP.TimelineMap.ConvertToPartSpecificFileIndexAndTime(startTime)}]: {text}");
+                        context.WriteLog($"Removing '{pattern.Name}' at a cut (MaxDuration) at [{context.WIP.TimelineMap.ConvertToPartSpecificFileIndexAndTime(Start(word))}]: {text}");
+                    part.RemoveAt(atEnd ? part.Count - 1 : 0);
+                }
+            }
+
+            // Cross-talk (CrossTalkMaxDuration): the phrases of other people heard by other requests, a line each; then the lines that talk over
+            // each other in one subtitle (see GroupCrossTalk)
+            var groups = lines.Select(l => new List<List<(CachedChunk Chunk, AIEngineAPIGoogle.TranscribedWordInfo Word)>> { l }).ToList();
+            if (this.CrossTalkMaxDuration.HasValue)
+            {
+                var otherLines = otherSpeakerPhrases.Select(p => (Words: p.Words.Select(w => (p.Chunk, w)).ToList(), IsOtherSpeaker: true));
+                groups = GroupCrossTalk(lines.Select(l => (Words: l, IsOtherSpeaker: false)).Concat(otherLines).ToList());
+            }
+
+            var result = new List<(TimedItemWithMetadata Item, string Speaker)>();
+            foreach (var group in groups)
+            {
+                // (each line of the group: its text, the ones of TranscriptionToIgnorePatterns left out)
+                var texts = new List<(List<(CachedChunk Chunk, AIEngineAPIGoogle.TranscribedWordInfo Word)> Line, string Text)>();
+                foreach (var line in group.OrderBy(l => l.Min(Start)))
+                {
+                    var text = ExtractText(line);
+                    if (text.Length == 0)
+                        continue;
+                    var pattern = this.TranscriptionToIgnorePatterns?.FirstOrDefault(p => p.Regex.IsMatch(text));
+                    if (pattern != null)
+                    {
+                        if (logIgnored)
+                            context.WriteLog($"Ignoring '{pattern.Name}' transcription at [{context.WIP.TimelineMap.ConvertToPartSpecificFileIndexAndTime(line.Min(Start))}]: {text}");
+                        continue;
+                    }
+                    // (the same line twice in the group (ex. a doubling of the model): once; two speakers: see the merge of the same line after)
+                    var same = texts.FindIndex(t => IsSameText(t.Text, text));
+                    if (same >= 0)
+                    {
+                        if (TextSimilarity.Normalize(text).Length > TextSimilarity.Normalize(texts[same].Text).Length)
+                            texts[same] = (line, text);
+                        continue;
+                    }
+                    texts.Add((line, text));
+                }
+                if (texts.Count == 0)
+                    continue;
+
+                var metadata = new MetadataCollection();
+                var startTime = texts.Min(t => t.Line.Min(Start));
+                var endTime = texts.Max(t => t.Line.Max(End));
+                string speaker = null;
+                if (texts.Count == 1)
+                {
+                    speaker = texts[0].Line[0].Word.Speaker;
+                    metadata[this.MetadataProduced] = texts[0].Text;
+                    if (this.Diarization && speaker != null && !string.IsNullOrWhiteSpace(this.SpeakerMetadata))
+                        metadata[this.SpeakerMetadata] = speaker;
+                }
+                else
+                {
+                    // (several people at the same time: a line each, '- ' before it)
+                    metadata[this.MetadataProduced] = string.Join("\n", texts.Select(t => "- " + t.Text));
+                    if (!string.IsNullOrWhiteSpace(this.MultipleSpeakersMetadata))
+                        metadata[this.MultipleSpeakersMetadata] = this.MultipleSpeakersValue;
+                    if (logIgnored)
+                        context.WriteLog($"Cross-talk at [{context.WIP.TimelineMap.ConvertToPartSpecificFileIndexAndTime(startTime)}]: {texts.Count} lines in one subtitle ({(endTime - startTime).TotalSeconds:0.0} s).");
+                }
+                result.Add((new TimedItemWithMetadata(startTime, endTime, metadata), speaker));
+            }
+            return result.OrderBy(r => r.Item.StartTime).ToList();
+        }
+
+        /// <summary>
+        /// Cross-talk (CrossTalkMaxDuration): the lines, in groups that become one subtitle each. Two lines talk over each other when their words
+        /// overlap at least CrossTalkMinWordOverlap (even with the same speaker in the same answer: two lines at the same time are two people), when the
+        /// lines themselves overlap CrossTalkMinLineOverlap or one is inside the other, or when one is a phrase of another person heard by another request and
+        /// they overlap at all. The lines that talk over each other (directly or through
+        /// another one) are one group when it lasts at most CrossTalkMaxDuration; longer: cut where nobody talks (the longest pause, an end of
+        /// sentence / a comma counts as a longer pause, a part of less than MinPartAfterCut avoided, the closest to the middle), each part grouped
+        /// again; nowhere to cut: one group anyway. A line alone: a group of its own.
+        /// </summary>
+        private List<List<List<(CachedChunk Chunk, AIEngineAPIGoogle.TranscribedWordInfo Word)>>> GroupCrossTalk(
+            List<(List<(CachedChunk Chunk, AIEngineAPIGoogle.TranscribedWordInfo Word)> Words, bool IsOtherSpeaker)> lines)
+        {
+            TimeSpan Start((CachedChunk Chunk, AIEngineAPIGoogle.TranscribedWordInfo Word) w) => w.Chunk.StartTime + w.Word.StartTime;
+            TimeSpan End((CachedChunk Chunk, AIEngineAPIGoogle.TranscribedWordInfo Word) w) => w.Chunk.StartTime + TimeSpanExtensions.Max(w.Word.EndTime, w.Word.StartTime + TimeSpan.FromMilliseconds(100));
+            var result = new List<List<List<(CachedChunk Chunk, AIEngineAPIGoogle.TranscribedWordInfo Word)>>>();
+            lines = lines.Where(l => l.Words.Count > 0).OrderBy(l => l.Words.Min(Start)).ToList();
+            if (lines.Count == 0)
+                return result;
+
+            // (the lines that talk over each other: linked; the groups: the lines linked directly or through others)
+            var parent = Enumerable.Range(0, lines.Count).ToArray();
+            int Find(int i) => parent[i] == i ? i : (parent[i] = Find(parent[i]));
+            var starts = lines.Select(l => l.Words.Min(Start)).ToArray();
+            var ends = lines.Select(l => l.Words.Max(End)).ToArray();
+            // (when each line talks: its words, the ones that touch / overlap put together)
+            var talking = lines.Select(l =>
+            {
+                var spans = new List<(TimeSpan Start, TimeSpan End)>();
+                foreach (var w in l.Words.OrderBy(Start))
+                {
+                    if (spans.Count > 0 && Start(w) <= spans[^1].End)
+                        spans[^1] = (spans[^1].Start, TimeSpanExtensions.Max(spans[^1].End, End(w)));
+                    else
+                        spans.Add((Start(w), End(w)));
+                }
+                return spans;
+            }).ToArray();
+            for (var i = 0; i < lines.Count; i++)
+            {
+                for (var j = i + 1; j < lines.Count && starts[j] < ends[i]; j++)
+                {
+                    // (the time when both talk: not the sum over each pair of words, the words of a line touch / overlap each other)
+                    var overlap = TimeSpan.Zero;
+                    foreach (var a in talking[i])
+                        foreach (var b in talking[j])
+                        {
+                            var o = TimeSpanExtensions.Min(a.End, b.End) - TimeSpanExtensions.Max(a.Start, b.Start);
+                            if (o > TimeSpan.Zero)
+                                overlap += o;
+                        }
+                    // (a phrase of another person heard by another request: any overlap; the lines themselves overlap (not only a word at the
+                    // change of speaker), or one inside the other (in a pause of the other one): too, cut at the level of the words if too long)
+                    var spanOverlap = TimeSpanExtensions.Min(ends[i], ends[j]) - starts[j];
+                    var inside = ends[j] <= ends[i];
+                    if (overlap >= CrossTalkMinWordOverlap
+                        || spanOverlap >= CrossTalkMinLineOverlap
+                        || inside
+                        || ((lines[i].IsOtherSpeaker || lines[j].IsOtherSpeaker) && overlap > TimeSpan.Zero))
+                        parent[Find(i)] = Find(j);
+                }
+            }
+
+            foreach (var group in Enumerable.Range(0, lines.Count).GroupBy(Find).Select(g => g.Select(i => lines[i]).ToList()))
+            {
+                var groupStart = group.Min(l => l.Words.Min(Start));
+                var groupEnd = group.Max(l => l.Words.Max(End));
+                if (group.Count == 1 || groupEnd - groupStart <= this.CrossTalkMaxDuration.Value)
+                {
+                    result.Add(group.Select(l => l.Words).ToList());
                     continue;
                 }
-                var speaker = line[0].Word.Speaker;
-                var metadata = new MetadataCollection();
-                metadata[this.MetadataProduced] = text;
-                if (this.Diarization && speaker != null && !string.IsNullOrWhiteSpace(this.SpeakerMetadata))
-                    metadata[this.SpeakerMetadata] = speaker;
-                result.Add((new TimedItemWithMetadata(startTime, line.Max(End), metadata), speaker));
+
+                // Too long: a cut where nobody talks (between the words of all the lines of the group)
+                var words = group.SelectMany(l => l.Words).OrderBy(Start).ToList();
+                var middle = groupStart + TimeSpan.FromTicks((groupEnd - groupStart).Ticks / 2);
+                TimeSpan? bestCut = null;
+                var bestScore = double.MinValue;
+                var bestDistance = TimeSpan.MaxValue;
+                var talkingUntil = End(words[0]);
+                var lastWord = words[0];
+                for (var k = 1; k < words.Count; k++)
+                {
+                    var gap = Start(words[k]) - talkingUntil;
+                    if (gap >= CrossTalkMinCutGap)
+                    {
+                        var cut = talkingUntil + TimeSpan.FromTicks(gap.Ticks / 2);
+                        var text = (lastWord.Word.Text ?? string.Empty).Trim();
+                        var last = text.Length > 0 ? text[^1] : ' ';
+                        var score = gap.TotalSeconds
+                            + (EndOfSentence.IndexOf(last) >= 0 ? CutBonusEndOfSentence.TotalSeconds : 0)
+                            + ("、,，".IndexOf(last) >= 0 ? CutBonusComma.TotalSeconds : 0);
+                        if (cut - groupStart < MinPartAfterCut || groupEnd - cut < MinPartAfterCut)
+                            score -= 1000;
+                        var distance = (cut - middle).Duration();
+                        if (score > bestScore || (score == bestScore && distance < bestDistance))
+                        {
+                            bestCut = cut;
+                            bestScore = score;
+                            bestDistance = distance;
+                        }
+                    }
+                    if (End(words[k]) > talkingUntil)
+                    {
+                        talkingUntil = End(words[k]);
+                        lastWord = words[k];
+                    }
+                }
+                if (bestCut == null)
+                {
+                    // (nowhere to cut: one subtitle anyway)
+                    result.Add(group.Select(l => l.Words).ToList());
+                    continue;
+                }
+                var before = group.Select(l => (Words: l.Words.Where(w => Start(w) < bestCut.Value).ToList(), l.IsOtherSpeaker)).Where(l => l.Words.Count > 0).ToList();
+                var after = group.Select(l => (Words: l.Words.Where(w => Start(w) >= bestCut.Value).ToList(), l.IsOtherSpeaker)).Where(l => l.Words.Count > 0).ToList();
+                result.AddRange(GroupCrossTalk(before));
+                result.AddRange(GroupCrossTalk(after));
             }
             return result;
         }
