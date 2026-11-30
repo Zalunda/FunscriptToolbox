@@ -13,7 +13,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
     /// </summary>
     public abstract class TrackProducer : SubtitleWorker
     {
-        [ConfigDoc("Metadata of this step that the next steps don't receive (ex. \"TimingTrace\", only useful to debug). ',' = several.")]
+        [ConfigDoc("Metadata of this step that the next steps don't receive (ex. \"TimingTrace\", only useful to debug). ',' = several. null: none.")]
         [JsonProperty(Order = 6)]
         public string PrivateMetadataNames { get; set; }
 
@@ -134,33 +134,6 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             yield return $"Number of subtitles = {track.Items.Count}";
             yield return $"Total subtitles duration = {track.Items.Sum(f => f.Duration)}";
             yield return $"Language = {track.Language.LongName}";
-            foreach (var line in GetForcedTimingsAnalysis(context, track))
-            {
-                yield return line;
-            }
-        }
-
-        /// <summary>How the items of the track fit the timings of the first enabled InputImportMetadatas (ex. 'manual-input'), when it's done.</summary>
-        private static IEnumerable<string> GetForcedTimingsAnalysis(
-            SubtitleGeneratorContext context,
-            Track track)
-        {
-            var firstPerfectVadId = context.Config.Workers.OfType<InputImportMetadatas>().FirstOrDefault(f => f.Enabled)?.Id;
-            var timings = context.WIP.Tracks.FirstOrDefault(t => t.Id == firstPerfectVadId && t.IsFinished)?.GetItems();
-            if (timings != null && track.MetadataAlwaysProduced != null)
-            {
-                var nbEmptyItems = track.Items.Count(item => string.IsNullOrWhiteSpace(item.Metadata.Get(track.MetadataAlwaysProduced)));
-                var suffixeEmptyItems = nbEmptyItems == 0 ? string.Empty : $" ({nbEmptyItems} are empty)";
-
-                var analysis = track.GetAnalysis(timings);
-                yield return $"ForcedTimings Analysis:";
-                yield return $"   Number with an item:    {analysis.NbTimingsWithItem}{suffixeEmptyItems}";
-                yield return $"   Number without item:    {analysis.TimingsWithoutItem.Length}";
-                if (analysis.ExtraItems.Count > 0)
-                {
-                    yield return $"   Extra items:            {analysis.ExtraItems.Count}";
-                }
-            }
         }
     }
 }

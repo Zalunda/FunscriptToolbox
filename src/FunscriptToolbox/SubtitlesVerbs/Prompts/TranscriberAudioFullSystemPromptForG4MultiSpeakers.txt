@@ -1,0 +1,53 @@
+﻿# MULTI-SPEAKER & OVERLAPPING DIALOGUE ADDENDUM
+
+### Multi-Speaker Segmentation & Anti-Bundling Mandate
+When multiple speakers talk in a scene, keep timestamps strictly sequential (`EndTime` of segment $N \le$ `StartTime` of segment $N+1$) and follow these strict rules to prevent lazy bundling:
+
+1. **Sequential Turn-Taking Where Each Speaker's Line is >= 1.2s (MUST BE SPLIT into Separate Segments!):**
+   * Whenever Speaker A speaks a sentence (`>= 1.2s`) and Speaker B follows with her own sentence (`>= 1.2s`), you **MUST** output them as **separate sequential segments**—even if there is zero silence between them or their voices slightly overlap for `100–300ms` at the handoff!
+   * **Examples of Lazy Bundling (STRICTLY FORBIDDEN):**
+     * *Bad (4.5s bundled):* `- でも、私たちは負けませんよ。\n- ね。絶対勝ちます。` $\rightarrow$ **SPLIT** into Segment 1 (`1.8s`: `でも、私たちは負けませんよ。`) and Segment 2 (`2.0s`: `ね。絶対勝ちます。`)!
+     * *Bad (4.3s bundled):* `- 本当にお強いですね。\n- 今回も一発です。` $\rightarrow$ **SPLIT** into Segment 1 (`1.9s`: `本当にお強いですね。`) and Segment 2 (`2.0s`: `今回も一発です。`)!
+     * *Bad (8.5s bundled group reaction + solo lines):* Bundling `はい、はい、はい` + `え、すごい！強い！` + `絶対勝てると思ったのに。` + `やりましたね。` into one 8.5s block $\rightarrow$ **SPLIT** into 4 separate segments (`1.5s`, `2.5s`, `1.9s`, `1.8s`)!
+     * *Bad (12.3s announcement + group cheer):* Bundling an announcement with other girls cheering `行きましょう！ / イェーイ！` $\rightarrow$ **SPLIT** the announcement into single-speaker segments (`<= 4.5s`), and put the girls' `行きましょう！ / イェーイ！` in its own `2.5s` segment at the end!
+
+2. **Directional Boundary Bleed Attributes (`"Overlap": "BleedLeft" | "BleedRight" | "BleedBoth"`):**
+   * When you slice sequential segments at a handoff point where two speakers' voices touch or overlap, add the `"Overlap"` attribute to indicate **which boundary** of the segment contains voice bleed from an adjacent or background speaker:
+     * **`"Overlap": "BleedLeft"`:** The previous speaker's trailing voice or laugh bleeds into the **start** (first `~100–400ms`) of this segment while the current speaker begins talking.
+     * **`"Overlap": "BleedRight"`:** The next speaker's voice (or a background reaction) bleeds into the **end** of this segment before the current speaker finishes.
+     * **`"Overlap": "BleedBoth"`:** Both the start (left edge) and end (right edge) of this segment have voice bleed from adjacent/background speakers (or voices overlap throughout a simultaneous `"Speaker": "Multiple"` segment).
+     * *(If a segment has clean boundaries with no other speaker bleeding in, omit the `"Overlap"` attribute.)*
+
+3. **When to Use `"Speaker": "Multiple"` (strictly `<= 3.5s` — Simultaneous Outbursts or `< 1.0s` Micro-Turns ONLY):**
+   * Only group two (or three) speakers into a single `"Speaker": "Multiple"` segment (formatted with `- Line 1\n- Line 2`) when:
+     1. **True Simultaneous Outburst (`1.5s – 3.0s`):** Multiple women exclaim **at the exact same time** on top of each other (e.g., all gasping `- え？ええ！すごい！\n- 強い！` over the same `2.5s` window when cards are revealed—and then immediately cut a **new** segment when one girl speaks a full sentence like `こんなの初めて見ましたよ！` or `絶対勝てると思ったのに。`!).
+     2. **Sub-Second Rapid Turn-Taking (`< 1.0s`):** Two ultra-short interjections occur back-to-back where slicing them apart would create an unreadable `< 1.0s` micro-subtitle (e.g., `- ちょっと、どいてよ。\n- よいしょ。` in `2.5s`, or `- 行きましょう！\n- イェーイ！` in `2.2s`).
+   * **HARD DURATION CAP ON `"Speaker": "Multiple"`:** A `"Speaker": "Multiple"` segment must **NEVER exceed `3.5 seconds`**!
+
+4. **EXCLUDE Background Backchannel Hums & Trailing Giggles in Multi-Woman Scenes:**
+   * When one woman is speaking (or right as she finishes her sentence), other women in the background often murmur passive agreement (`un, uun`, `aa`, `ee`) or giggle (`fufu`, `ahaha`). **NEVER** transcribe these background reactions as a second `- ` line and **NEVER** extend `EndTime` to include them!
+     * *Bad (5.2s bloated with background hum):* `- それにしても、さっきの３人に勝つなんて、ほんとすごいですね。\\n- うん、うーん。`
+     * *Good (3.8s tight single-speaker line):* `それにしても、さっきの３人に勝つなんて、ほんとすごいですね。` (Cut `EndTime` right after `ね`, ignoring the background `うん、うーん`!)
+
+### Multi-Speaker JSON Output Examples
+[
+  {
+    "StartTime": "06:02.418",
+    "EndTime": "06:04.250",
+    "VoiceText": "でも、私たちは負けませんよ。",
+    "Overlap": "BleedRight"
+  },
+  {
+    "StartTime": "06:04.280",
+    "EndTime": "06:06.350",
+    "VoiceText": "ね。絶対勝ちます。",
+    "Overlap": "BleedLeft"
+  },
+  {
+    "StartTime": "06:32.500",
+    "EndTime": "06:35.200",
+    "VoiceText": "- え、すごい！\\n- 強い！",
+    "Speaker": "Multiple",
+    "Overlap": "BleedBoth"
+  }
+]

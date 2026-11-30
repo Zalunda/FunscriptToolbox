@@ -19,7 +19,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         {
         }
 
-        [ConfigDoc("The suffix of the .srt to import instead of '.TODO-<id>_<n>.srt' (ex. \".whisper.srt\"). Only when there is one audio (an error otherwise).")]
+        [ConfigDoc("The suffix of the .srt to import instead of '.TODO-<id>_<n>.srt' (ex. \".whisper.srt\"). Only when there is one audio (an error otherwise). null: '.TODO-<id>_<n>.srt'.")]
         [JsonProperty(Order = 21)]
         public string OverrideFileSuffixe { get; set; } = null;
 

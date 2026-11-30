@@ -34,7 +34,10 @@ namespace FunscriptToolbox.SubtitlesVerbs
         public const string KindFolderName = "folder-name";
         public const string KindFileName = "file-name";
 
-        /// <summary>KindMain, KindReplace, KindOverride, KindUserOverride, KindFolderName or KindFileName.</summary>
+        /// <summary>A value set by the choice made in a Choice (its 'Enabled', its Settings): FilePath is the file that wrote the choice made.</summary>
+        public const string KindChoice = "choice";
+
+        /// <summary>KindMain, KindReplace, KindOverride, KindUserOverride, KindFolderName, KindFileName or KindChoice.</summary>
         public string Kind { get; }
 
         /// <summary>The full path of the file (or of the folder / video for the shortcuts in their name).</summary>

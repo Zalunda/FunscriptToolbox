@@ -13,7 +13,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             public string SourceIdUsed { get; set; }
         }
 
-        [ConfigDoc("The Id of the track copied (or an alias: its source when the copy is made).")]
+        [ConfigDoc("The Id of the track copied (or the name given by a choice, its OutputId: the track of the choice made when the copy is made).")]
         [JsonProperty(Order = 10, Required = Required.Always)]
         public string SourceId { get; set; }
 
@@ -36,7 +36,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             SubtitleGeneratorContext context,
             out string reason)
         {
-            var source = context.FindSource(this.SourceId);   // (an alias: its source)
+            var source = context.FindSource(this.SourceId);   // (the name given by a choice: the track of the choice made)
             if (source == null || !source.IsFinished)
             {
                 reason = $"Source '{this.SourceId}' has not been completed yet.";

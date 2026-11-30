@@ -33,7 +33,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Outputs
         [JsonProperty(Order = 16)]
         public bool UseBySourceMetadatas { get; set; } = true;
 
-        [ConfigDoc("The ids of the steps whose text is written in the subtitles, separated by ',' (ex. \"conformed-texts\").")]
+        [ConfigDoc("The ids of the steps whose text is written in the subtitles, separated by ',' (ex. \"conformed-texts\"). null: none (the text of Metadatas, " +
+            "or only the text injected).")]
         [JsonProperty(Order = 17)]
         public string TextSources { get; set; }
         [ConfigDoc("The metadata used as the text of the sources (null: the main metadata of each source, ex. \"TranslatedText\" for a translation).")]
@@ -52,7 +53,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Outputs
         [JsonProperty(Order = 21)]
         public TimeSpan MinimumSubtitleDuration { get; set; } = TimeSpan.Zero;
 
-        [ConfigDoc("Text added to the first subtitle of the file (ex. a line for the user to fill).")]
+        [ConfigDoc("Text added to the first subtitle of the file (ex. a line for the user to fill). null: none.")]
         [JsonProperty(Order = 22)]
         public string AddToFirstSubtitle { get; set; } = string.Empty;
         [ConfigDoc("Fixed subtitles added to the file (ex. the credits at the start of the video).",
@@ -60,7 +61,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Outputs
         [JsonProperty(Order = 23)]
         public SubtitleToInject[] SubtitlesToInject { get; set; }
 
-        [ConfigDoc("Two ids of TextSources, separated by ',': a subtitle where their texts are the same is left out (only the differences are written, ex. a file of what you changed).")]
+        [ConfigDoc("Two ids of TextSources, separated by ',': a subtitle where their texts are the same is left out (only the differences are written, ex. a file of what you changed). null: all are written.")]
         [JsonProperty(Order = 24)]
         public string SkipWhenTextSourcesAreIdentical { get; set; }
         [ConfigDoc("For a scene made of several videos (.vseq): also writes one file for the whole scene ('<scene><FileSuffix>'), not only one per video.")]

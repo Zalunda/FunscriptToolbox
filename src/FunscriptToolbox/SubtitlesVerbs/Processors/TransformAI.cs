@@ -28,7 +28,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         [ConfigDoc("When the answer of a subtitle contains this text, the subtitle is merged with the one before it (the AI says that it goes with the previous line). null: not done.")]
         [JsonProperty(Order = 35)]
         public string AutoMergeOn { get; set; }
-        [ConfigDoc("With AutoMergeOn: when the answer of a subtitle contains this text, the subtitle is removed.")]
+        [ConfigDoc("With AutoMergeOn: when the answer of a subtitle contains this text, the subtitle is removed. null: never.")]
         [JsonProperty(Order = 36)]
         public string AutoDeleteOn { get; set; }
         [ConfigDoc("When the answer of the AI can't be read (ex. broken JSON), the web UI asks you to fix the text (false: an error right away).")]

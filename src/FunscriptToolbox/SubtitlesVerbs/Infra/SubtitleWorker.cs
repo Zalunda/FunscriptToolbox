@@ -37,7 +37,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
         private string GetVerbLabel() => string.IsNullOrWhiteSpace(this.Verb) ? GetDefaultVerb() : this.Verb;
 
-        /// <summary>False: the worker is not run and has no task (ex. an alias, only a name resolved when it's used).</summary>
+        /// <summary>False: the worker is not run and has no task (ex. a choice, applied when the configuration is read).</summary>
         internal virtual bool IsTask => true;
 
         /// <summary>How the worker is shown in the web UI (the task tree, the inspector of the 'Flow' view) and in the logs: its class, like its
@@ -70,20 +70,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
             using var node = context.BeginWorkerTask(this, DisplayName);
 
-            // An alias that it uses (ex. 'transcription') whose SourceId is still a hint to replace, when the step is not done yet: blocked,
-            // the user is asked to choose its source ('needs you'; the alias has no box in the 'Flow' view: in the whole configuration)
-            if (!IsFinished(context))
+            // The name of a choice that it uses (ex. 'transcription') with nothing chosen yet: blocked, the user is asked to choose ('needs
+            // you': a popup with the choices). Also when the step was done before: what it uses isn't known until a choice is made.
             {
-                var aliasWithPlaceholder = Processors.TrackAlias.FindWithPlaceholder(
+                var choiceWithPlaceholder = Processors.Choice.FindNotChosen(
                     context.Config,
-                    GetDataFlow().Inputs.Select(input => input.Id));
-                if (aliasWithPlaceholder != null)
+                    GetDataFlow().Inputs.SelectMany(input => (input.Id ?? string.Empty).Split(',').Select(s => s.Trim())));
+                if (choiceWithPlaceholder != null)
                 {
-                    var aliasIndex = Array.IndexOf(context.Config.Workers, aliasWithPlaceholder);
-                    BlockForUser(context, node, new NeedsUserException(
-                        $"The alias '{aliasWithPlaceholder.Id}' (TrackAlias) has no source yet: its 'SourceId' is still '{aliasWithPlaceholder.SourceId}'. " +
-                        "Set it to the id of the track it stands for (in the Config tab, or in a .override.user.config).",
-                        NeedsUserException.ConfigAllActionPrefix + $"Workers/[{aliasIndex}]/{nameof(Processors.TrackAlias.SourceId)}"));
+                    BlockForChoice(context, node, choiceWithPlaceholder);
                     return;
                 }
             }
@@ -120,6 +115,18 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
             // A value of its configuration still to set (a hint of the installation, ex. "[TOREPLACE-WITH-PathToPurfview]\..."), when
             // the step has to run (a step already done doesn't need it): blocked, the user is asked to set it ('needs you')
+            // A choice with nothing chosen that changes what the step does (ex. its settings, a prompt it uses), when the step has to run
+            // (a step already done doesn't ask): blocked, the user is asked to choose ('needs you')
+            if (needsToRun)
+            {
+                var notChosen = Processors.Choice.FindNotChosenTouching(context.Config, this.Id).FirstOrDefault();
+                if (notChosen != null)
+                {
+                    BlockForChoice(context, node, notChosen);
+                    return;
+                }
+            }
+
             if (needsToRun)
             {
                 var placeholderPath = FindPlaceholder(this, null, new HashSet<object>(ReferenceEqualityComparer.Instance), out var placeholderValue);
@@ -198,6 +205,22 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             node.SetUserAction(ex.UserAction);
             context.AddBlockedWorker(DisplayName);
             context.AddUserTodo($"{DisplayName}: {ex.Message}");
+        }
+
+        /// <summary>
+        /// The step waits for a choice (nothing chosen yet, or not one of its choices): 'needs you', with the popup of all the choices of the
+        /// scene with nothing chosen (this one first).
+        /// </summary>
+        private void BlockForChoice(SubtitleGeneratorContext context, ITaskNode node, Processors.Choice choice)
+        {
+            var options = (choice.Choices ?? Array.Empty<Processors.ChoiceOption>()).Where(c => c != null).ToArray();
+            var suggested = options.FirstOrDefault(c => string.Equals(c.Id, choice.Suggested, StringComparison.OrdinalIgnoreCase));
+            var others = Processors.Choice.GetChoices(context.Config).Where(c => c.NeedsChoice && c != choice).Select(c => c.Id);
+            BlockForUser(context, node, new NeedsUserException(
+                (choice.HasPlaceholder ? "" : $"'{choice.Selected}' is not one of the choices of '{choice.Id}'. ") +
+                $"Choose '{choice.ShownName}':{string.Join(", ", options.Select(c => $"'{Processors.Choice.Label(c)}'"))}" +
+                (suggested != null ? $" (suggested: '{Processors.Choice.Label(suggested)}')." : "."),
+                NeedsUserException.ChoiceActionPrefix + string.Join(",", new[] { choice.Id }.Concat(others))));
         }
 
         /// <summary>The start of a value still to set (a hint of the installation files, ex. "[TOREPLACE-WITH-PathToPurfview]\...").</summary>

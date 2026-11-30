@@ -40,18 +40,6 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             /// until then. Only in the review: nothing in the file.
             /// </summary>
             public bool SpeakerConfirmed { get; set; }
-
-            /// <summary>Read from the reviews saved before the timing was finalized as a whole.</summary>
-            [JsonProperty("TimingValidated")]
-            private bool LegacyTimingValidated { set { if (value) this.Finalized = true; } }
-
-            /// <summary>Read from the reviews saved when the start / the end were finalized on their own: finalized = both were.</summary>
-            [JsonProperty("StartFinalized")]
-            private bool LegacyStartFinalized { set { m_legacyStart = value; this.Finalized = m_legacyStart && m_legacyEnd; } }
-            [JsonProperty("EndFinalized")]
-            private bool LegacyEndFinalized { set { m_legacyEnd = value; this.Finalized = m_legacyStart && m_legacyEnd; } }
-            private bool m_legacyStart;
-            private bool m_legacyEnd;
         }
 
         /// <summary>A speaker of the list of the Timing editor: its name (in the metadata), an alias (shorter, only shown in the editor)
@@ -124,14 +112,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         [ConfigDoc("The subtitles to review (TimingsSource) and the steps whose metadata are added to them (Sources).")]
         [JsonProperty(Order = 21)]
         public MetadataAggregator Metadatas { get; set; }
-        [ConfigDoc("The ids of the steps whose text is put in the subtitles to review, separated by ',' (add a quick translation to also have a basic translation).")]
+        [ConfigDoc("The ids of the steps whose text is put in the subtitles to review, separated by ',' (add a quick translation to also have a basic translation). " +
+            "null: none (only the metadata of the timings, see Metadatas).")]
         [JsonProperty(Order = 22)]
         public string TextSources { get; set; }
         [ConfigDoc("The metadata used as the text of the sources (null: the main metadata of each source).")]
         [JsonProperty(Order = 23)]
         public string MetadataToUse { get; set; }
         [ConfigDoc("Added to the first subtitle, for you to fill (ex. \"{OngoingContext:...}\", \"{OngoingSpeakers:...}\": the context of the scene, the speakers). " +
-            "The other properties (ex. GrabOnScreenText, VisualTraining) are added in the Properties tab of the Review editor.")]
+            "The other properties (ex. GrabOnScreenText, VisualTraining) are added in the Properties tab of the Review editor. null: nothing added.")]
         [JsonProperty(Order = 24)]
         public string AddToFirstSubtitle { get; set; }
         [ConfigDoc("false: no review, the file is written right away ('fully automatic'). true: the scene waits until you click 'Review done' in the Review editor (button 'Review' of the scene).")]
@@ -144,7 +133,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         [JsonProperty(Order = 27)]
         public string SpeakerMetadata { get; set; }
         [ConfigDoc("The metadata of the speakers present from a subtitle on (ex. \"OngoingSpeakers\": \"A, B\"). It must start with \"Ongoing\" (carried to the next subtitles). " +
-            "A subtitle's speaker is known when it has SpeakerMetadata, or when only one speaker is present; otherwise, the AI decides.")]
+            "A subtitle's speaker is known when it has SpeakerMetadata, or when only one speaker is present; otherwise, the AI decides. " +
+            "null (with SpeakerMetadata null too): no 'Speakers' pass.")]
         [JsonProperty(Order = 28)]
         public string OngoingSpeakersMetadata { get; set; }
 

@@ -246,6 +246,9 @@ namespace FunscriptToolbox.SubtitlesVerbs
             // 1. Load the base configuration file.
             var finalConfig = ReadHybridJsonFile(baseConfigPath);
             var lastFullPath = baseConfigPath;
+            // (the steps as the override files write them, by their id, in the order of the files: see ApplyChoices (a choice that replaces
+            // what a file says: a warning); the main configuration writes every value, ex. "Enabled": false for every step: not counted)
+            var writtenByOverrides = new Dictionary<string, List<JObject>>(StringComparer.Ordinal);
 
             // 2. Determine paths and the name for override files.
             var baseConfigDir = Path.GetFullPath(Path.GetDirectoryName(baseConfigPath));
@@ -339,6 +342,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             var overrideConfig = ReadHybridJsonFile(overrideConfigPath);
                             if (!isMainFolder) EnsureNoGlobalShared(overrideConfig, overrideConfigPath);
                             lastFullPath = overrideConfigPath;
+                            RecordWorkersWritten(overrideConfig, writtenByOverrides);
                             AddSource(tracking, overrideConfig, source);
                             MergeConfigFile(finalConfig, overrideConfig, overrideConfigPath);
                         }
@@ -370,6 +374,33 @@ namespace FunscriptToolbox.SubtitlesVerbs
             if (tracking != null)
                 tracking.Merged = finalConfig;
 
+            // 6b. The choices (Choice): the steps of the choice made enabled, the others disabled, the settings of the choice made applied
+            // (before 7: a '$ref' with other properties in the settings is expanded like the others)
+            List<string> choiceWarnings;
+            var touchedSteps = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            try
+            {
+                // (the names where a choice can be found between brackets, see ChoiceOption.NameTags: the folders under the main configuration, then the video)
+                var sceneNames = new List<(string Name, ConfigSource Source)>();
+                if (targetFileDir.StartsWith(baseConfigDir + @"\", StringComparison.OrdinalIgnoreCase))
+                {
+                    var relative = Path.GetRelativePath(baseConfigDir, targetFileDir);
+                    var parts = relative.Split('\\');
+                    for (var i = 0; i < parts.Length; i++)
+                    {
+                        var folder = string.Join("\\", parts.Take(i + 1));
+                        sceneNames.Add((parts[i], new ConfigSource($"{i + 1} (folder name)", i + 1, ConfigSource.KindFolderName, Path.Combine(baseConfigDir, folder), folder)));
+                    }
+                }
+                sceneNames.Add((Path.GetFileName(targetFileFullPath), new ConfigSource("file name", sceneNames.Count, ConfigSource.KindFileName, targetFileFullPath,
+                    targetFileDir.StartsWith(baseConfigDir + @"\", StringComparison.OrdinalIgnoreCase) ? Path.GetRelativePath(baseConfigDir, targetFileDir) : string.Empty)));
+                choiceWarnings = ApplyChoices(finalConfig, writtenByOverrides, tracking?.Sources, baseConfigPath, sceneNames, touchedSteps);
+            }
+            catch (Exception ex) when (!(ex is JsonException))
+            {
+                throw new Exception($"Error in the merged configuration for '{lastFullPath}': {ex.Message}", ex);
+            }
+
             // 7. The '$ref' with other properties are replaced by a copy of their object, with these properties merged in it.
             try
             {
@@ -389,6 +420,10 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         new StringReader(finalConfigText)));
                 config.MergedConfigHash = HashOfMergedConfig(finalConfigText);
                 ValidateTrackIds(config, lastFullPath);
+                config.ChoiceWarnings.AddRange(choiceWarnings);
+                foreach (var choice in config.Workers.OfType<Processors.Choice>())
+                    if (choice.Id != null && touchedSteps.TryGetValue(choice.Id, out var touched))
+                        choice.TouchedSteps = touched;
                 return config;
             }
             catch (JsonException ex) when (tracking == null)
@@ -448,6 +483,13 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 keys: new [] { "Id" },
                 newItemHandler: HandleNewItemInsertions,
                 requiredPropertiesForNewItems: new[] { "$type" }
+            ),
+            // (the ways of a choice (Choice.Choices): an override changes one of them by repeating its Id)
+            new ArrayMergeRule(
+                path: new [] { "Workers", "Choices" },
+                keys: new [] { "Id" },
+                newItemHandler: HandleNewItemInsertions,
+                requiredPropertiesForNewItems: new[] { "Id" }
             ),
             new ArrayMergeRule(
                 path: new [] { "*", "BinaryDataExtractors" },
@@ -774,6 +816,314 @@ namespace FunscriptToolbox.SubtitlesVerbs
             return null;
         }
 
+        /// <summary>The steps an override file writes (copies, by their 'Id'), added to 'written' in the order of the files.</summary>
+        private static void RecordWorkersWritten(JObject overrideConfig, Dictionary<string, List<JObject>> written)
+        {
+            foreach (var worker in GetWorkersJson(overrideConfig))
+            {
+                var id = GetString(worker, "Id");
+                if (id == null)
+                    continue;
+                if (!written.TryGetValue(id, out var list))
+                    written[id] = list = new List<JObject>();
+                list.Add((JObject)worker.DeepClone());
+            }
+        }
+
+        private static List<JObject> GetWorkersJson(JObject config)
+            => (config?.Property(nameof(SubtitleGeneratorConfig.Workers), StringComparison.OrdinalIgnoreCase)?.Value as JArray)?.OfType<JObject>().ToList()
+               ?? new List<JObject>();
+
+        private static string GetString(JObject obj, string name)
+            => obj?.Property(name, StringComparison.OrdinalIgnoreCase)?.Value is JValue value && value.Type == JTokenType.String ? (string)value : null;
+
+        private static bool IsChoiceJson(JObject worker) => string.Equals(GetString(worker, "$type"), nameof(Processors.Choice), StringComparison.Ordinal);
+
+        private static bool IsEnabledJson(JObject worker)
+            => worker.Property(nameof(SubtitleWorker.Enabled), StringComparison.OrdinalIgnoreCase)?.Value is JValue value && value.Type == JTokenType.Boolean && (bool)value;
+
+        /// <summary>The steps of a choice (a ChoiceOption in JSON): its Step, then AlsoRuns (each once).</summary>
+        private static List<string> GetChoiceStepsJson(JObject option)
+        {
+            var steps = new List<string>();
+            var step = GetString(option, nameof(Processors.ChoiceOption.Step));
+            if (step != null)
+                steps.Add(step);
+            foreach (var also in (option.Property(nameof(Processors.ChoiceOption.AlsoRuns), StringComparison.OrdinalIgnoreCase)?.Value as JArray)?.OfType<JValue>() ?? Enumerable.Empty<JValue>())
+            {
+                if (also.Type == JTokenType.String && !steps.Contains((string)also))
+                    steps.Add((string)also);
+            }
+            return steps;
+        }
+
+        /// <summary>
+        /// The choices (Choice, enabled), applied to the merged configuration (before it's read): the steps of the choice made are
+        /// enabled, the steps only in the other choices are disabled, and the Settings of the choice made replace the values of the steps.
+        /// A tag of a choice in the name of a folder of the scene / of its video (ChoiceOption.NameTags, ex. '[2D]'): that choice, whatever
+        /// Selected. The steps it changes (touchedSteps, by choice): see Choice.TouchedSteps.
+        /// Nothing while the choice is still a hint to replace ("[TOREPLACE-...]"). A value written by an override file that the choice
+        /// replaces: a warning (returned). Tracked sources: the values set get a ConfigSource of kind 'choice' ('◇ &lt;choice&gt;').
+        /// </summary>
+        /// <exception cref="Exception">A choice that can't be applied (an unknown step, a Selected that is not one of the choices...).</exception>
+        private static List<string> ApplyChoices(JObject finalConfig, Dictionary<string, List<JObject>> writtenByOverrides, List<ConfigSource> trackedSources,
+            string baseConfigPath, List<(string Name, ConfigSource Source)> sceneNames, Dictionary<string, HashSet<string>> touchedSteps)
+        {
+            var track = trackedSources != null;
+            var warnings = new List<string>();
+            var workers = GetWorkersJson(finalConfig);
+            var byId = new Dictionary<string, JObject>(StringComparer.Ordinal);
+            foreach (var worker in workers)
+            {
+                var id = GetString(worker, "Id");
+                if (id != null && !byId.ContainsKey(id))
+                    byId[id] = worker;
+            }
+            var sharedById = new Dictionary<string, JObject>(StringComparer.Ordinal);
+            foreach (var shared in (finalConfig.Property(nameof(SubtitleGeneratorConfig.SharedObjects), StringComparison.OrdinalIgnoreCase)?.Value as JArray)?.OfType<JObject>() ?? Enumerable.Empty<JObject>())
+            {
+                var id = GetString(shared, "$id");
+                if (id != null && !sharedById.ContainsKey(id))
+                    sharedById[id] = shared;
+            }
+            var choices = workers.Where(w => IsChoiceJson(w) && IsEnabledJson(w)).ToList();
+            bool IsStep(string id) => id != null && byId.TryGetValue(id, out var w) && !IsChoiceJson(w);
+
+            // (the shared objects a step uses: its '$ref', and theirs)
+            static IEnumerable<string> RefsOf(JToken token) => (token as JContainer)?.DescendantsAndSelf().OfType<JObject>()
+                .Select(o => GetString(o, "$ref")).Where(r => r != null) ?? Enumerable.Empty<string>();
+            HashSet<string> SharedUsedBy(JObject worker)
+            {
+                var used = new HashSet<string>(StringComparer.Ordinal);
+                var queue = new Queue<string>(RefsOf(worker));
+                while (queue.Count > 0)
+                {
+                    var id = queue.Dequeue();
+                    if (used.Add(id) && sharedById.TryGetValue(id, out var shared))
+                        foreach (var r in RefsOf(shared))
+                            queue.Enqueue(r);
+                }
+                return used;
+            }
+
+            // The names given by the choices (OutputId): not the id of a step, each once
+            var outputs = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var choice in choices)
+            {
+                var choiceId = GetString(choice, "Id");
+                var output = GetString(choice, nameof(Processors.Choice.OutputId));
+                if (output == null)
+                    continue;
+                if (byId.ContainsKey(output))
+                    throw new Exception($"The choice '{choiceId}': its OutputId '{output}' is also the id of a step: the next steps wouldn't know which one to use, give it another name.");
+                if (outputs.TryGetValue(output, out var other))
+                    throw new Exception($"The choices '{other}' and '{choiceId}' have the same OutputId '{output}'.");
+                outputs[output] = choiceId;
+            }
+
+            var decidedBy = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var choice in choices)
+            {
+                var choiceId = GetString(choice, "Id");
+                var options = (choice.Property(nameof(Processors.Choice.Choices), StringComparison.OrdinalIgnoreCase)?.Value as JArray)?.OfType<JObject>().ToList()
+                    ?? new List<JObject>();
+                if (options.Count == 0)
+                    throw new Exception($"The choice '{choiceId}' has no Choices.");
+
+                // (checked: each choice has an Id (once), and a Step when the choice gives a name (OutputId); the steps exist (Step: or the
+                // OutputId of another choice); Settings: steps or shared objects)
+                var choiceOutput = GetString(choice, nameof(Processors.Choice.OutputId));
+                var optionIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var allSteps = new List<string>();
+                var touched = new HashSet<string>(StringComparer.Ordinal);
+                var touchedShared = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var option in options)
+                {
+                    var optionId = GetString(option, "Id") ?? throw new Exception($"The choice '{choiceId}': one of its Choices has no Id.");
+                    if (!optionIds.Add(optionId))
+                        throw new Exception($"The choice '{choiceId}': 2 of its Choices have the Id '{optionId}'.");
+                    var step = GetString(option, nameof(Processors.ChoiceOption.Step));
+                    if (step == null && choiceOutput != null)
+                        throw new Exception($"The choice '{choiceId}': '{optionId}' has no Step (the choice gives the name '{choiceOutput}': the track of its Step).");
+                    foreach (var s in GetChoiceStepsJson(option))
+                    {
+                        if (s == step && outputs.ContainsKey(s))
+                            continue;   // (the OutputId of another choice: that choice decides what runs)
+                        if (!IsStep(s))
+                            throw new Exception($"The choice '{choiceId}': '{s}' (in '{optionId}') is not the id of a step" + (s == step ? " nor the OutputId of another choice." : "."));
+                        if (!allSteps.Contains(s))
+                            allSteps.Add(s);
+                    }
+                    var settings = option.Property(nameof(Processors.ChoiceOption.Settings), StringComparison.OrdinalIgnoreCase)?.Value;
+                    if (settings != null && settings.Type != JTokenType.Null && !(settings is JObject))
+                        throw new Exception($"The choice '{choiceId}': the Settings of '{optionId}' must be an object ({{ \"<id of a step>\": {{ ... }} }}).");
+                    foreach (var p in (settings as JObject)?.Properties() ?? Enumerable.Empty<JProperty>())
+                    {
+                        if (IsStep(p.Name))
+                            touched.Add(p.Name);
+                        else if (sharedById.ContainsKey(p.Name))
+                            touchedShared.Add(p.Name);
+                        else
+                            throw new Exception($"The choice '{choiceId}': the Settings of '{optionId}' are for '{p.Name}', which is not the id of a step nor the $id of a shared object.");
+                        if (!(p.Value is JObject))
+                            throw new Exception($"The choice '{choiceId}': the Settings of '{optionId}' for '{p.Name}' must be an object (its values).");
+                    }
+                }
+                // (the steps that depend on the choice made: they ask the user before they start while nothing is chosen, see SubtitleWorker)
+                touched.UnionWith(allSteps);
+                if (touchedShared.Count > 0)
+                    touched.UnionWith(byId.Where(w => IsStep(w.Key) && SharedUsedBy(w.Value).Overlaps(touchedShared)).Select(w => w.Key));
+                touchedSteps[choiceId] = touched;
+                var suggested = GetString(choice, nameof(Processors.Choice.Suggested));
+                if (suggested != null && !optionIds.Contains(suggested))
+                    throw new Exception($"The choice '{choiceId}': Suggested '{suggested}' is not one of its Choices ({string.Join(", ", optionIds)}).");
+                foreach (var step in allSteps)
+                {
+                    if (decidedBy.TryGetValue(step, out var other) && other != choiceId)
+                        throw new Exception($"The step '{step}' is in 2 choices ('{other}' and '{choiceId}'): only one can decide if it runs.");
+                    decidedBy[step] = choiceId;
+                }
+
+                // A tag in the name of a folder of the scene, or of its video (ex. '[2D]'): that choice, whatever Selected
+                var tagged = options
+                    .SelectMany(o => ((o.Property(nameof(Processors.ChoiceOption.NameTags), StringComparison.OrdinalIgnoreCase)?.Value as JArray)?.OfType<JValue>()
+                            .Where(t => t.Type == JTokenType.String).Select(t => (string)t) ?? Enumerable.Empty<string>())
+                        .SelectMany(tag => sceneNames.Where(n => n.Name.Contains($"[{tag}]", StringComparison.OrdinalIgnoreCase)).Select(n => (Option: o, Tag: tag, n.Source))))
+                    .ToList();
+                var taggedIds = tagged.Select(t => GetString(t.Option, "Id")).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (taggedIds.Count > 1)
+                {
+                    warnings.Add($"'{choiceId}': the names of the folders / of the video have tags of several choices " +
+                        $"({string.Join(", ", tagged.Select(t => $"[{t.Tag}] => '{GetString(t.Option, "Id")}'"))}): not used, Selected is.");
+                }
+                else if (taggedIds.Count == 1)
+                {
+                    var last = tagged.Last();
+                    var tagSource = track
+                        ? new ConfigSource($"[{last.Tag}] ({(last.Source.Kind == ConfigSource.KindFileName ? "file name" : "folder name")})", last.Source.Depth,
+                            last.Source.Kind, last.Source.FilePath, last.Source.Folder)
+                        : null;
+                    // (listed with the files read, like the language of a '[ja]')
+                    trackedSources?.Add(tagSource);
+                    SetChoiceValue(choice, nameof(Processors.Choice.Selected), new JValue(taggedIds[0]), tagSource);
+                }
+
+                var selectedProperty = choice.Property(nameof(Processors.Choice.Selected), StringComparison.OrdinalIgnoreCase);
+                var selected = GetString(choice, nameof(Processors.Choice.Selected));
+                if (selected == null || Processors.Choice.IsPlaceholder(selected))
+                    continue;
+                var chosen = options.FirstOrDefault(o => string.Equals(GetString(o, "Id"), selected, StringComparison.OrdinalIgnoreCase));
+                if (chosen == null)
+                {
+                    // (ex. a choice removed since: like nothing chosen, the steps that use it ask the user, see Choice.NeedsChoice)
+                    warnings.Add($"'{choiceId}': Selected '{selected}' is not one of its choices ({string.Join(", ", optionIds)}): to choose again.");
+                    continue;
+                }
+                var chosenSteps = GetChoiceStepsJson(chosen);
+                var label = GetString(chosen, nameof(Processors.ChoiceOption.DisplayName)) ?? GetString(chosen, "Id");
+                var selectedSource = selectedProperty?.Value.Annotation<ConfigSource>();
+                var source = track
+                    ? new ConfigSource($"◇ {choiceId}", 999, ConfigSource.KindChoice, selectedSource?.FilePath ?? baseConfigPath, selectedSource?.Folder ?? string.Empty)
+                    : null;
+
+                // The steps: the ones of the choice made run, the others don't
+                foreach (var step in allSteps)
+                {
+                    var on = chosenSteps.Contains(step);
+                    if (LastWritten(writtenByOverrides, step, new[] { nameof(SubtitleWorker.Enabled) }) is JValue written && written.Type == JTokenType.Boolean && (bool)written != on)
+                    {
+                        warnings.Add(on
+                            ? $"'{step}' runs: it's in the choice made by '{choiceId}' ('{label}'), its \"Enabled\": false in the files is not used."
+                            : $"'{step}' doesn't run: '{choiceId}' chose '{label}', its \"Enabled\": true in the files is not used " +
+                              $"(to use it: \"Selected\": {string.Join(" or ", options.Where(o => GetChoiceStepsJson(o).Contains(step)).Select(o => $"\"{GetString(o, "Id")}\""))} for '{choiceId}').");
+                    }
+                    SetChoiceValue(byId[step], nameof(SubtitleWorker.Enabled), new JValue(on), source);
+                }
+
+                // The settings of the choice made: merged like an override file read after all the others (the lists by key, a '$ref' with
+                // other properties...), in a step or a shared object
+                foreach (var p in (chosen.Property(nameof(Processors.ChoiceOption.Settings), StringComparison.OrdinalIgnoreCase)?.Value as JObject)?.Properties() ?? Enumerable.Empty<JProperty>())
+                {
+                    var isStep = IsStep(p.Name);
+                    if (isStep)
+                        CollectChoiceWarnings((JObject)p.Value, new List<string>(), p.Name, choiceId, label, writtenByOverrides, warnings);
+                    var settings = (JObject)p.Value.DeepClone();
+                    if (source != null)
+                    {
+                        foreach (var token in settings.DescendantsAndSelf())
+                        {
+                            token.RemoveAnnotations<ConfigSource>();
+                            token.AddAnnotation(source);
+                        }
+                    }
+                    MergeConfigs(isStep ? byId[p.Name] : sharedById[p.Name], settings,
+                        new List<string> { isStep ? nameof(SubtitleGeneratorConfig.Workers) : nameof(SubtitleGeneratorConfig.SharedObjects) });
+                }
+            }
+            return warnings;
+        }
+
+        /// <summary>The values of the settings of a choice made that replace a value written by an override file for this step: a warning each.</summary>
+        private static void CollectChoiceWarnings(JObject settings, List<string> path, string stepId, string choiceId, string label,
+            Dictionary<string, List<JObject>> writtenByOverrides, List<string> warnings)
+        {
+            foreach (var p in settings.Properties())
+            {
+                var valuePath = new List<string>(path) { p.Name };
+                if (p.Value is JObject sub && sub.Property("$ref") == null)
+                {
+                    CollectChoiceWarnings(sub, valuePath, stepId, choiceId, label, writtenByOverrides, warnings);
+                    continue;
+                }
+                var written = LastWritten(writtenByOverrides, stepId, valuePath);
+                if (written != null && !JToken.DeepEquals(written, p.Value))
+                {
+                    warnings.Add($"'{stepId}': {string.Join(".", valuePath)} = {written.ToString(Formatting.None)} in the files is replaced by the choice '{choiceId}' " +
+                        $"('{label}'): {p.Value.ToString(Formatting.None)} (to change it: the Settings of that choice).");
+                }
+            }
+        }
+
+        /// <summary>A value set by a choice: the old one in its history, the source of the choice on it (and on what's inside).</summary>
+        private static void SetChoiceValue(JObject target, string name, JToken value, ConfigSource source)
+        {
+            var property = target.Property(name, StringComparison.OrdinalIgnoreCase);
+            var oldToken = property?.Value;
+            var newToken = value.DeepClone();
+            if (property != null)
+                property.Value = newToken;
+            else
+                target.Add(new JProperty(name, newToken));
+            if (source == null)
+                return;
+            RecordOverridden(oldToken, newToken, null);
+            foreach (var token in newToken is JContainer container ? container.DescendantsAndSelf() : new[] { newToken })
+            {
+                token.RemoveAnnotations<ConfigSource>();
+                token.AddAnnotation(source);
+            }
+        }
+
+        /// <summary>The value the last override file that writes it gives (a step, by its id, then the path of the value), or null.</summary>
+        private static JToken LastWritten(Dictionary<string, List<JObject>> writtenByOverrides, string stepId, IList<string> path)
+        {
+            if (!writtenByOverrides.TryGetValue(stepId, out var list))
+                return null;
+            for (var i = list.Count - 1; i >= 0; i--)
+            {
+                JToken current = list[i];
+                foreach (var name in path)
+                {
+                    current = (current as JObject)?.Property(name, StringComparison.OrdinalIgnoreCase)?.Value;
+                    if (current == null)
+                        break;
+                }
+                if (current != null)
+                    return current;
+            }
+            return null;
+        }
+
         /// <summary>
         /// Every step is found by its 'Id' (the merge of the files, the sources, the tracks of the .wipsubtitles): two steps can't have
         /// the same id, whatever their kind (ex. defined twice in the same file; an override file changes the step with the same 'Id' instead).
@@ -1081,21 +1431,28 @@ namespace FunscriptToolbox.SubtitlesVerbs
                                 }
                             }
 
-                            string[] textFields = {
-                                nameof(AIPrompt.Text),
-                                nameof(AIPrompt.TextBefore),
-                                nameof(AIPrompt.TextAfter)
-                            };
-
-                            foreach (var field in textFields)
+                            // (the text, and the texts of its transforms: Append, Prepend, Replace.Old / New)
+                            var textContainers = new List<(JObject Container, string Field)> { ((JObject)o, nameof(AIPrompt.Text)) };
+                            foreach (var transform in (o[nameof(AIPrompt.Transforms)] as JObject)?.Properties().Select(p => p.Value).OfType<JObject>() ?? Enumerable.Empty<JObject>())
                             {
-                                var token = o[field];
+                                textContainers.Add((transform, nameof(PromptTransform.Append)));
+                                textContainers.Add((transform, nameof(PromptTransform.Prepend)));
+                                if (transform[nameof(PromptTransform.Replace)] is JObject replace)
+                                {
+                                    textContainers.Add((replace, nameof(PromptReplace.Old)));
+                                    textContainers.Add((replace, nameof(PromptReplace.New)));
+                                }
+                            }
+
+                            foreach (var (container, field) in textContainers)
+                            {
+                                var token = container[field];
                                 if (token != null && token.Type == JTokenType.String)
                                 {
                                     string val = token.Value<string>();
                                     if (!string.IsNullOrEmpty(val) && !val.StartsWith(STARTLONGSTRING))
                                     {
-                                        o[field] = CreateLongString(val);
+                                        container[field] = CreateLongString(val);
                                     }
                                 }
                             }

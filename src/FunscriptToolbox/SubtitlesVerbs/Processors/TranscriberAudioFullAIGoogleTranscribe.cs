@@ -51,6 +51,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             /// stopped before the end): kept as they are (null: none).
             /// </summary>
             public TimeSpan? PreviousTypeEndTime { get; set; }
+
+            /// <summary>ImproveTimingsOf: the transcription whose subtitles were used at the last build (null: none), and their hash (see HasChangedSinceLastRun).</summary>
+            public string ImprovedTimingsOf { get; set; }
+            public string ImprovedTimingsHash { get; set; }
         }
 
         public class CachedChunk
@@ -173,8 +177,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         [JsonProperty(Order = 42)]
         public string MultipleSpeakersMetadata { get; set; }
 
-        [ConfigDoc("The value written in MultipleSpeakersMetadata for a line said by 2 speakers.")]
-        [JsonProperty(Order = 43)]
+        [ConfigDoc("The value written in MultipleSpeakersMetadata for a line said by 2 speakers (to write nothing: MultipleSpeakersMetadata = null).")]
+        [JsonProperty(Order = 43, Required = Required.DisallowNull)]
         public string MultipleSpeakersValue { get; set; } = "Multiple";
 
         [ConfigDoc("Two subtitles with the same text whose starts are at most this far apart: the same line (see MultipleSpeakersMetadata).")]
@@ -185,7 +189,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             "with another text at the same time (in cross-talk, each request can hear a different person: it's kept instead of being left out). Lines that " +
             "talk over each other are put in one subtitle ('- ' before each line, MultipleSpeakersMetadata = MultipleSpeakersValue) when it lasts at most " +
             "this; longer: cut where nobody talks (never inside an overlap), each part again. null: disabled (the lines stay as they are).",
-            Advice = "For scenes with several people (ex. 5 seconds, set in the Multi-Speakers override). Some lines can be there twice (two requests that heard the same thing differently): the AI that reads the audio of the subtitle decides.")]
+            Advice = "For scenes with several people (ex. 5 seconds, set by the choice 'speakers-choice': 'several'). Some lines can be there twice (two requests that heard the same thing differently): the AI that reads the audio of the subtitle decides.")]
         [JsonProperty(Order = 45)]
         public TimeSpan? CrossTalkMaxDuration { get; set; } = null;
 
@@ -1245,8 +1249,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     (built.Duplicates.Count > 0 ? $"; {built.Duplicates.Count} phrase(s) left out, the same text near the same place in another request" : "") + ".");
             }
 
+            // (ImproveTimingsOf: the final subtitles are the ones of the other transcription, with the timings of the words; the gaps are
+            // still searched in the subtitles built from the words, see the return)
+            var improved = isFinal ? BuildImprovedTimings(context, (JobState)transcription.CurrentJobState, built, log: true) : null;
+            if (improved != null)
+                RemoveOverlaps(improved, 0);
             transcription.Items.Clear();
-            transcription.Items.AddRange(built.Items);
+            transcription.Items.AddRange(improved ?? built.Items);
             report.LastItems = built.Merged;
             return built.Merged;
         }
@@ -1456,7 +1465,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                         metadata = previous.Metadata;
                     else if (this.CrossTalkMaxDuration.HasValue)
                     {
-                        metadata = new MetadataCollection();
+                        // (the metadata of the first one (ex. the subtitles of ImproveTimingsOf: their other metadata), the text of both)
+                        metadata = new MetadataCollection(previous.Metadata);
                         metadata[this.MetadataProduced] = string.Join("\n", lines);
                         if (!string.IsNullOrWhiteSpace(this.MultipleSpeakersMetadata))
                             metadata[this.MultipleSpeakersMetadata] = this.MultipleSpeakersValue;

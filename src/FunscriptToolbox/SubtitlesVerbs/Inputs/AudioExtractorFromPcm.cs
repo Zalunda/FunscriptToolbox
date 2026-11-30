@@ -9,11 +9,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
     public class AudioExtractorFromPcm : AudioExtractor
     {
         [ConfigDoc("The Id of the audio extraction it starts from (ex. \"audio\").")]
-        [JsonProperty(Order = 10)]
+        [JsonProperty(Order = 10, Required = Required.DisallowNull)]
         public string SourceAudioId { get; set; }
 
-        [ConfigDoc("The ffmpeg parameters applied to that audio (ex. a filter: \"-af \\\"highpass=f=300,lowpass=f=3500,loudnorm=I=-16:TP=-1\\\"\"). The sampling rate stays the same.")]
-        [JsonProperty(Order = 11)]
+        [ConfigDoc("The ffmpeg parameters applied to that audio (ex. a filter: \"-af \\\"highpass=f=300,lowpass=f=3500,loudnorm=I=-16:TP=-1\\\"\"). The sampling rate stays the same. \"\": none.")]
+        [JsonProperty(Order = 11, Required = Required.DisallowNull)]
         public string FfmpegParameters { get; set; } = "";
 
         [ConfigDoc("Also saved as a file next to each part of the scene, with this suffix (ex. \".wav\": the extension decides the format). null: not saved.")]

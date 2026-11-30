@@ -24,10 +24,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         [JsonProperty(Order = 4)]
         public string MetadataForSkipping { get; set; }
 
-        [ConfigDoc("The text sent before the reference nodes (see MetadataForTraining).")]
+        [ConfigDoc("The text sent before the reference nodes (see MetadataForTraining). null: none.")]
         [JsonProperty(Order = 5)]
         public string TextBeforeTrainingData { get; set; } = "Character Identification Reference:";
-        [ConfigDoc("The text sent after the reference nodes (see MetadataForTraining).")]
+        [ConfigDoc("The text sent after the reference nodes (see MetadataForTraining). null: none.")]
         [JsonProperty(Order = 6)]
         public string TextAfterTrainingData { get; set; } = "--------------------------------------------------";
         [ConfigDoc("Keeps the clips / screenshots made for the requests in the backup folder of the scene (also reused instead of being made again).",

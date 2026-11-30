@@ -33,6 +33,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         /// <summary>The key of the whole configuration of the scene (all its steps, its shared objects...), instead of a step: read-only.</summary>
         public const string WholeConfigKey = "all";
 
+        /// <summary>
+        /// The lists merged by key in the override files whose values can be changed in the 'Config' tab, by the name of their property: the
+        /// key of their items (see SubtitleGeneratorConfigLoader, its merge rules). null: a list replaced as a whole.
+        /// </summary>
+        private static string KeyedListKey(string propertyName)
+            => string.Equals(propertyName, nameof(Processors.Choice.Choices), StringComparison.OrdinalIgnoreCase) ? nameof(Processors.ChoiceOption.Id) : null;
+
         public object GetWorkerConfig(string workerKey)
         {
             if (workerKey == WholeConfigKey)
@@ -52,6 +59,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             var running = r_context.Config;
             if (running == null)
                 return (null, "The scene is not loaded (yet).");
+            // (a choice: its diamond, see SceneFlowGraph)
+            var choicePrefix = DataKind.Choice + ":";
+            if (workerKey != null && workerKey.StartsWith(choicePrefix, StringComparison.Ordinal))
+            {
+                var aliasId = workerKey.Substring(choicePrefix.Length);
+                var alias = (running.Workers ?? Array.Empty<SubtitleWorker>()).OfType<Processors.Choice>().FirstOrDefault(a => a.Id == aliasId);
+                return alias == null ? (null, $"The choice '{aliasId}' is not in the configuration anymore.") : (alias, null);
+            }
             if (workerKey == null || !workerKey.StartsWith("w") || !int.TryParse(workerKey.Substring(1), out var index))
                 return (null, "Only the steps (the workers) have a configuration.");
             var runningWorkers = SceneFlowGraph.GetWorkers(running);
@@ -132,7 +147,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             var result = LoadSources(baseConfigPath, targetFullPath, "The whole configuration of the scene");
             if (result.Loaded.Merged == null)
                 return result;
-            var builder = new TreeBuilder(result.Loaded.Merged);
+            var builder = new TreeBuilder(result.Loaded.Merged, result.Loaded.Config);
             result.Tree = builder.Build("Configuration", result.Loaded.Merged, result.Loaded.Config, typeof(SubtitleGeneratorConfig), 0);
             result.Choices = builder.Choices;
             return result;
@@ -172,7 +187,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             }
 
             result.WorkerId = GetItemLabel(workerJson);
-            var builder = new TreeBuilder(loaded.Merged);
+            var builder = new TreeBuilder(loaded.Merged, loaded.Config);
             result.Tree = builder.Build(runningWorker.DisplayName, workerJson, workerObject, runningWorker.GetType(), 0);
             result.Choices = builder.Choices;
             return result;
@@ -239,6 +254,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     throw new ConfigChangeException("This property has no objects to choose from.");
                 if (leaf.Kind != "val" && !request.IsObjectChange && !request.IsNull && !request.Remove)
                     throw new ConfigChangeException("Choose an object (a shared object, or a new one).");
+                if (request.IsNull && leaf.NotNull == true)
+                    throw new ConfigChangeException($"'{leaf.Name}' can't be null.");
                 if (leaf.IsKey == true)
                     throw new ConfigChangeException($"'{leaf.Name}' is how the override files find this item: it can't be changed here (to rename it: in every file that has it).");
                 if (leaf.Unused == true && !request.Remove)
@@ -260,6 +277,17 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     .Select(i => new Place(nameof(SubtitleGeneratorConfig.SharedObjects), "$id", containers[i].Reference, containers.Skip(i + 1).ToList(), shared: true))
                     .ToList();
 
+                // (the Text of a prompt, edited: saved as changes of the prompt (transforms 'my-edit-...'), not as a new Text, so a new version
+                //  of the prompt (a new main configuration) is still used, with the changes)
+                var promptEdit = leaf.IsPromptText && !request.Remove && !request.IsNull && !request.IsObjectChange;
+                string promptTransformName = null;
+                if (promptEdit)
+                {
+                    if (AIPrompt.NormalizeNewLines(request.Value).TrimEnd() == AIPrompt.NormalizeNewLines(leaf.Value).TrimEnd())
+                        throw new ConfigChangeException("Nothing changed in the prompt.");
+                    promptTransformName = $"{AIPrompt.EditTransformPrefix}{DateTime.Now:yyyyMMdd-HHmmss}";
+                }
+
                 JObject newSharedObject = null;
                 var value = request.Remove ? null
                     : request.IsNull ? JValue.CreateNull()
@@ -275,8 +303,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     // (removed from where it is written in this file: the place asked first (the step / the innermost shared object), then the other ones,
                     // so 'Revert' works whatever way it was written)
                     var places = (request.Shared ? sharedPlaces.Concat(new[] { stepPlace }) : new[] { stepPlace }.Concat(sharedPlaces))
-                        .Where(p => p != null && !p.Path.Any(n => n.Kind == "arr"));
-                    if (!places.Any(p => TryRemove(file, p, leaf.Name)))
+                        .Where(p => p != null && IsWritablePath(p.Path))
+                        .ToList();
+                    // (the Text of a prompt: its edits ('my-edit-...', see promptEdit below) removed from the file, wherever they are written)
+                    var promptEditsRemoved = leaf.IsPromptText && places.Count(p => TryRemovePromptEdits(file, p)) > 0;
+                    if (!promptEditsRemoved && !places.Any(p => TryRemove(file, p, leaf.Name)))
                         throw new ConfigChangeException($"This setting is not written in {request.Level}.");
                 }
                 else
@@ -284,7 +315,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     var place = request.Shared
                         ? sharedPlaces.FirstOrDefault() ?? throw new ConfigChangeException("This value is not in a shared object.")
                         : stepPlace ?? throw new ConfigChangeException("The id of this step is not known.");
-                    if (place.Path.Any(n => n.Kind == "arr"))
+                    if (!IsWritablePath(place.Path))
                         throw new ConfigChangeException(request.Shared
                             ? "This value is in a list: a list is replaced as a whole by an override, it can't be changed here (yet)."
                             : "This value is in a list: a list is replaced as a whole by an override, it can't be changed here (yet). If it's in a shared object, change it for every step that uses it.");
@@ -299,28 +330,98 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                         }
                         sharedArray.Add(newSharedObject);
                     }
-                    Set(file, place, leaf.Name, value);
+                    if (promptEdit)
+                    {
+                        // (in the Transforms of the prompt in this file, after the ones already there)
+                        var container = Navigate(FindRoot(file, place.RootArray, place.RootKey, place.RootId, create: true), place, create: true)[^1].Obj;
+                        if (!(container.Property(nameof(AIPrompt.Transforms), StringComparison.OrdinalIgnoreCase)?.Value is JObject transforms))
+                        {
+                            transforms = new JObject();
+                            container.Remove(nameof(AIPrompt.Transforms));
+                            container.Add(new JProperty(nameof(AIPrompt.Transforms), transforms));
+                        }
+
+                        // The edits saved before in this file (here) are made again from the prompt without them: only the changes from that
+                        // prompt to the text edited (the transforms named by the user, the other files, the choices: kept)
+                        var previousEdits = transforms.Properties().Where(p => p.Name.StartsWith(AIPrompt.EditTransformPrefix, StringComparison.OrdinalIgnoreCase)).ToList();
+                        var baseText = leaf.Value;
+                        if (previousEdits.Count > 0)
+                        {
+                            foreach (var p in previousEdits)
+                                p.Remove();
+                            // (the prompt without them: the file written without them, the configuration read again)
+                            WriteConfigFile(filePath, file);
+                            var withoutEdits = load();
+                            var baseNode = withoutEdits.Tree == null ? null : TryFindChain(withoutEdits.Tree, request.Path)?.LastOrDefault();
+                            if (baseNode == null || !baseNode.IsPromptText)
+                            {
+                                RestoreFile(filePath, previousText);
+                                throw new ConfigChangeException($"Not saved: the prompt can't be read without your previous edits ({withoutEdits.Error ?? baseNode?.Note ?? "not found"}).");
+                            }
+                            baseText = baseNode.Value;
+                        }
+                        List<JObject> promptTransforms;
+                        try
+                        {
+                            promptTransforms = AIPrompt.BuildTransformsFromEdit(baseText, request.Value);
+                        }
+                        catch (Exception ex)
+                        {
+                            RestoreFile(filePath, previousText);
+                            throw new ConfigChangeException($"Not saved: {ex.Message}");
+                        }
+
+                        // (one per block changed, in their order; a name not used yet in this prompt: 'my-edit-<date>', then '-2', '-3'...)
+                        var removedNames = new HashSet<string>(previousEdits.Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
+                        var usedNames = new HashSet<string>(transforms.Properties().Select(p => p.Name)
+                            .Concat(chain[chain.Count - 2].Children?.FirstOrDefault(c => c.Name == nameof(AIPrompt.Transforms))?.Children?.Select(c => c.Name)
+                                .Where(n => !removedNames.Contains(n)) ?? Enumerable.Empty<string>()),
+                            StringComparer.OrdinalIgnoreCase);
+                        // (back to the prompt as it was, without edits: nothing left to write here (Transforms removed, and what was only
+                        //  there for it, see TryRemove))
+                        if (promptTransforms.Count == 0 && transforms.Count == 0)
+                            TryRemove(file, place, nameof(AIPrompt.Transforms));
+                        foreach (var promptTransform in promptTransforms)
+                        {
+                            var uniqueName = promptTransformName;
+                            for (var n = 2; usedNames.Contains(uniqueName); n++)
+                                uniqueName = $"{promptTransformName}-{n}";
+                            usedNames.Add(uniqueName);
+                            transforms.Add(new JProperty(uniqueName, promptTransform));
+                        }
+                    }
+                    else
+                        Set(file, place, leaf.Name, value);
                 }
 
-                var newText = SubtitleGeneratorConfigLoader.ToHybridConfigText(file,
-                    "// Your own changes (see the comment at the top of the '.override.config'). Also written by the web UI ('Config' tab of a step):" + Environment.NewLine
-                    + "// the comments are not kept, the file before the last change is in '.bak'.");
                 if (previousText != null)
                     File.WriteAllText(filePath + ".bak", previousText, new System.Text.UTF8Encoding(true));
-                File.WriteAllText(filePath, newText, new System.Text.UTF8Encoding(true));
+                WriteConfigFile(filePath, file);
 
                 // Read again: refused when the configuration can't be read anymore
                 var after = load();
                 if (after.Tree == null || (after.Error != null && before.Error == null))
                 {
-                    if (previousText == null) File.Delete(filePath); else File.WriteAllText(filePath, previousText, new System.Text.UTF8Encoding(true));
+                    RestoreFile(filePath, previousText);
                     throw new ConfigChangeException($"Not saved: with this change, the configuration can't be read anymore: {after.Error}");
                 }
 
                 // The value used now: the one written? (ex. a deeper file, or the step itself, has another value)
                 string warning = null;
                 var now = TryFindChain(after.Tree, request.Path)?.LastOrDefault();
-                if (!request.Remove && request.IsObjectChange)
+                static string Normalized(string text) => text?.Replace("\r\n", "\n").Trim();
+                if (promptEdit)
+                {
+                    // (the prompt now: the text edited (the empty lines aside, ex. an Append adds a new paragraph)? Otherwise put back, ex. a part
+                    //  added by a choice, applied after this file)
+                    if (now == null || !AIPrompt.SameIgnoringEmptyLines(now.Value, request.Value))
+                    {
+                        RestoreFile(filePath, previousText);
+                        throw new ConfigChangeException("Not saved: the change can't be made where this file changes the prompt (ex. a part added by a choice: " +
+                            "change it in the Settings of that choice)." + (now?.Note != null && !now.IsPromptText ? $" {now.Note}" : ""));
+                    }
+                }
+                else if (!request.Remove && request.IsObjectChange)
                 {
                     // (the object used now: the one chosen?)
                     var wantedRef = request.Ref ?? request.NewId;
@@ -335,7 +436,6 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 {
                     var expected = new Node();
                     TreeBuilder.SetLeaf(expected, value);
-                    static string Normalized(string text) => text?.Replace("\r\n", "\n").Trim();
                     if (now == null || Normalized(now.Value) != Normalized(expected.Value))
                         warning = $"Written in {request.Level}, but the step uses another value: {now?.Value ?? "(none)"}"
                             + (now?.Level != null ? $" (written in {now.Level}: a file read after {request.Level} has this setting too)." : ".");
@@ -347,6 +447,42 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     warning,
                     config = ToResult(after, runningHash)
                 };
+            }
+
+            /// <summary>A '.override.user.config' written (with the comment lines at its top).</summary>
+            private static void WriteConfigFile(string filePath, JObject file)
+            {
+                var text = SubtitleGeneratorConfigLoader.ToHybridConfigText(file,
+                    "// Your own changes (see the comment at the top of the '.override.config'). Also written by the web UI ('Config' tab of a step):" + Environment.NewLine
+                    + "// the comments are not kept, the file before the last change is in '.bak'.");
+                File.WriteAllText(filePath, text, new System.Text.UTF8Encoding(true));
+            }
+
+            /// <summary>
+            /// The edits of a prompt ('my-edit-...' in its Transforms) removed from this place of the file (an empty Transforms too). Returns false
+            /// when there is none there.
+            /// </summary>
+            private static bool TryRemovePromptEdits(JObject file, Place place)
+            {
+                var root = FindRoot(file, place.RootArray, place.RootKey, place.RootId, create: false);
+                var container = root == null ? null : Navigate(root, place, create: false)?[^1].Obj;
+                if (!(container?.Property(nameof(AIPrompt.Transforms), StringComparison.OrdinalIgnoreCase)?.Value is JObject transforms))
+                    return false;
+                var edits = transforms.Properties().Where(p => p.Name.StartsWith(AIPrompt.EditTransformPrefix, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (edits.Count == 0)
+                    return false;
+                foreach (var edit in edits)
+                    edit.Remove();
+                // (nothing left: Transforms removed, and what was only there for it (the '$ref' of the prompt, the step with only its Id...))
+                if (transforms.Count == 0)
+                    TryRemove(file, place, nameof(AIPrompt.Transforms));
+                return true;
+            }
+
+            /// <summary>The file put back as it was (removed when it didn't exist).</summary>
+            private static void RestoreFile(string filePath, string previousText)
+            {
+                if (previousText == null) File.Delete(filePath); else File.WriteAllText(filePath, previousText, new System.Text.UTF8Encoding(true));
             }
 
             private static readonly System.Text.RegularExpressions.Regex rs_itemIndex = new System.Text.RegularExpressions.Regex(@"^\[(\d+)\]");
@@ -435,27 +571,88 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 public bool Shared { get; }
             }
 
-            private static void Set(JObject file, Place place, string leafName, JToken value)
+            /// <summary>
+            /// The path can be written: objects, or a list merged by key (Node.ListKey) followed by one of its items (found by its key in the
+            /// files). A list without key: no (it's replaced as a whole).
+            /// </summary>
+            private static bool IsWritablePath(List<Node> path)
             {
-                var useReferences = !place.Shared;
-                var container = FindRoot(file, place.RootArray, place.RootKey, place.RootId, create: true);
-                foreach (var node in place.Path)
+                for (var i = 0; i < path.Count; i++)
                 {
+                    if (path[i].Kind != "arr")
+                        continue;
+                    if (path[i].ListKey == null || i + 1 >= path.Count || GetItemKeyValue(path[i], path[i + 1]) == null)
+                        return false;
+                    i++;   // (the item)
+                }
+                return true;
+            }
+
+            /// <summary>The key of an item of a list merged by key (ex. the 'Id' of a choice), from the tree.</summary>
+            private static string GetItemKeyValue(Node list, Node item)
+                => item?.Children?.FirstOrDefault(c => string.Equals(c.Name, list.ListKey, StringComparison.OrdinalIgnoreCase) && c.Kind == "val")?.Value;
+
+            /// <summary>
+            /// The objects of a place in the file, from its root (the step / the shared object / the file) to the container of the value: an
+            /// object of the path, or the item of a list merged by key (with its key). create: what's missing is added; otherwise: null if missing.
+            /// </summary>
+            private static List<(JObject Obj, string ItemKey)> Navigate(JObject root, Place place, bool create)
+            {
+                var containers = new List<(JObject Obj, string ItemKey)> { (root, null) };
+                for (var i = 0; i < place.Path.Count; i++)
+                {
+                    var node = place.Path[i];
+                    var container = containers[containers.Count - 1].Obj;
                     var property = container.Property(node.Name, StringComparison.OrdinalIgnoreCase);
+                    if (node.Kind == "arr")
+                    {
+                        // (a list merged by key: the item with the key of the next node)
+                        var key = node.ListKey;
+                        var keyValue = GetItemKeyValue(node, i + 1 < place.Path.Count ? place.Path[i + 1] : null);
+                        var array = property?.Value as JArray;
+                        if (array == null)
+                        {
+                            if (!create)
+                                return null;
+                            array = new JArray();
+                            if (property != null) property.Value = array; else container.Add(new JProperty(node.Name, array));
+                        }
+                        var item = array.OfType<JObject>().FirstOrDefault(o => o.Property(key, StringComparison.OrdinalIgnoreCase)?.Value is JValue v
+                            && v.Type == JTokenType.String && string.Equals((string)v, keyValue, StringComparison.OrdinalIgnoreCase));
+                        if (item == null)
+                        {
+                            if (!create)
+                                return null;
+                            item = new JObject { [key] = keyValue };
+                            array.Add(item);
+                        }
+                        containers.Add((item, key));
+                        i++;   // (the item: done)
+                        continue;
+                    }
                     var child = property?.Value as JObject;
                     if (child == null)
                     {
+                        if (!create)
+                            return null;
                         child = new JObject();
                         if (property != null) property.Value = child; else container.Add(new JProperty(node.Name, child));
                     }
                     // (a shared object, changed for this step only: a '$ref' with other properties)
-                    if (useReferences && node.Reference != null)
+                    if (create && !place.Shared && node.Reference != null)
                     {
                         child.Remove("$ref");
                         child.AddFirst(new JProperty("$ref", node.Reference));
                     }
-                    container = child;
+                    containers.Add((child, null));
                 }
+                return containers;
+            }
+
+            private static void Set(JObject file, Place place, string leafName, JToken value)
+            {
+                var root = FindRoot(file, place.RootArray, place.RootKey, place.RootId, create: true);
+                var container = Navigate(root, place, create: true)[^1].Obj;
                 var leafProperty = container.Property(leafName, StringComparison.OrdinalIgnoreCase);
                 if (leafProperty != null) leafProperty.Value = value; else container.Add(new JProperty(leafName, value));
             }
@@ -466,25 +663,31 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 var root = FindRoot(file, place.RootArray, place.RootKey, place.RootId, create: false);
                 if (root == null)
                     return false;
-                var containers = new List<JObject> { root };
-                foreach (var node in place.Path)
-                {
-                    var child = containers[containers.Count - 1].Property(node.Name, StringComparison.OrdinalIgnoreCase)?.Value as JObject;
-                    if (child == null)
-                        return false;
-                    containers.Add(child);
-                }
-                var leafProperty = containers[containers.Count - 1].Property(leafName, StringComparison.OrdinalIgnoreCase);
+                var containers = Navigate(root, place, create: false);
+                if (containers == null)
+                    return false;
+                var leafProperty = containers[containers.Count - 1].Obj.Property(leafName, StringComparison.OrdinalIgnoreCase);
                 if (leafProperty == null)
                     return false;
                 leafProperty.Remove();
 
-                // (the objects left with nothing to change: removed, up to the item of the step / shared object)
+                // (the objects left with nothing to change: removed, up to the item of the step / shared object; an item of a list merged
+                // by key with only its key: removed, and the list when it's empty)
                 for (var i = containers.Count - 1; i >= 1; i--)
                 {
-                    if (containers[i].Properties().Any(p => p.Name != "$ref"))
+                    var (obj, itemKey) = containers[i];
+                    if (obj.Properties().Any(p => p.Name != "$ref" && !string.Equals(p.Name, itemKey, StringComparison.OrdinalIgnoreCase)))
                         break;
-                    containers[i].Parent.Remove();
+                    if (itemKey != null)
+                    {
+                        var list = (JArray)obj.Parent;
+                        obj.Remove();
+                        if (list.Count > 0)
+                            break;
+                        list.Parent.Remove();
+                        continue;
+                    }
+                    obj.Parent.Remove();
                 }
                 if (place.RootArray == null)
                     return true; // (the root of the file: stays)
@@ -684,11 +887,36 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             public bool? CanBeNull { get; set; }
 
             /// <summary>
+            /// The setting can't be null: its JsonProperty is Required.Always or Required.DisallowNull (checked when the files are read).
+            /// No 'null' in the editor (a value, or an object).
+            /// </summary>
+            [JsonProperty("nn", NullValueHandling = NullValueHandling.Ignore)]
+            public bool? NotNull { get; set; }
+
+            /// <summary>
             /// A property whose value is an object that can be chosen (another shared object, or a new object): the key of its choices
             /// in the result ('choices': the shared objects and the types that fit the declared type of the property).
             /// </summary>
             [JsonProperty("oc", NullValueHandling = NullValueHandling.Ignore)]
             public string ObjectChoices { get; set; }
+
+            /// <summary>
+            /// A list merged by key in the override files (ex. the Choices of a choice, by their Id): the key of its items. Their values can be
+            /// changed (written in the item with the same key); a list without it is replaced as a whole (its values can't be changed here).
+            /// </summary>
+            [JsonProperty("lk", NullValueHandling = NullValueHandling.Ignore)]
+            public string ListKey { get; set; }
+
+            /// <summary>What the value doesn't say (ex. the 'Enabled' of a step decided by a choice, see Choice).</summary>
+            [JsonProperty("note", NullValueHandling = NullValueHandling.Ignore)]
+            public string Note { get; set; }
+
+            /// <summary>
+            /// The Text of a prompt (AIPrompt): Value is the text with its Transforms applied (what the AI receives); a value saved is
+            /// written as a change (a transform, see SceneConfigWriter), not as a new Text.
+            /// </summary>
+            [JsonIgnore]
+            public bool IsPromptText { get; set; }
 
             /// <summary>The documentation of the setting (ConfigDocAttribute.What of the property).</summary>
             [JsonProperty("doc", NullValueHandling = NullValueHandling.Ignore)]
@@ -788,8 +1016,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             /// <summary>The objects that can be chosen for the properties of the tree (see Node.ObjectChoices), by the name of their declared type.</summary>
             public Dictionary<string, ObjectChoiceList> Choices { get; } = new Dictionary<string, ObjectChoiceList>(StringComparer.Ordinal);
 
-            public TreeBuilder(JObject merged)
+            /// <summary>The configuration read (the choices applied, see SubtitleGeneratorConfigLoader.ApplyChoices); null when it can't be read.</summary>
+            private readonly SubtitleGeneratorConfig r_config;
+
+            public TreeBuilder(JObject merged, SubtitleGeneratorConfig config)
             {
+                r_config = config;
                 // The shared objects ('$id'), for the '$ref' (the first one when the same id is defined twice: an error of the files)
                 r_definitions = new Dictionary<string, JObject>(StringComparer.Ordinal);
                 foreach (var definition in merged.DescendantsAndSelf().OfType<JObject>())
@@ -894,6 +1126,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 {
                     node.Doc = doc.What;
                     node.Advice = doc.Advice;
+                }
+                // (a setting that can't be null: [JsonProperty(Required = Required.Always / DisallowNull)])
+                if (property.Required == Required.Always || property.Required == Required.DisallowNull)
+                {
+                    node.NotNull = true;
+                    node.CanBeNull = null;
                 }
                 return node;
             }
@@ -1143,9 +1381,84 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                         child.Level = child.History?.FirstOrDefault()?.Level ?? child.Level;
                         child.History = null;
                     }
+                    AddChoiceInfo(child, obj, property.PropertyName);
+                    AddPromptInfo(child, obj, json, property.PropertyName);
                     node.Children.Add(child);
                 }
                 AddUnusedProperties(node, json, used, depth);
+            }
+
+            /// <summary>
+            /// The choices (Choice): the Selected of a choice is the Id of one of its choices (a list); the 'Enabled' of a step decided by a
+            /// choice: a note says if it runs (the value shown is the one the choice set, see SubtitleGeneratorConfigLoader.ApplyChoices).
+            /// </summary>
+            private void AddChoiceInfo(Node child, object obj, string propertyName)
+            {
+                if (obj is Processors.Choice && propertyName == nameof(Processors.Choice.Choices) && child.Kind == "arr")
+                    child.ListKey = KeyedListKey(propertyName);
+                if (child.Kind != "val")
+                    return;
+                if (obj is Processors.Choice choiceObject && propertyName == nameof(Processors.Choice.Selected))
+                {
+                    child.EditType = "enum";
+                    child.Options = (choiceObject.Choices ?? Array.Empty<Processors.ChoiceOption>()).Where(c => c?.Id != null).Select(c => c.Id).ToArray();
+                }
+                else if (obj is SubtitleWorker worker && !(worker is Processors.Choice) && propertyName == nameof(SubtitleWorker.Enabled) && r_config != null)
+                {
+                    var choice = Processors.Choice.FindChoiceOf(r_config, worker.Id);
+                    var chosen = choice?.ChosenOption;
+                    if (chosen != null)
+                    {
+                        child.Note = chosen.GetSteps().Contains(worker.Id)
+                            ? $"◇ Runs: in the choice made by '{choice.Id}' ('{Processors.Choice.Label(chosen)}')."
+                            : $"◇ Doesn't run: '{choice.Id}' chose '{Processors.Choice.Label(chosen)}' (to use this step: the choice '{choice.Id}').";
+                    }
+                }
+            }
+
+            /// <summary>
+            /// The Text of a prompt: shown with its Transforms applied (what the AI receives), the names of the transforms in a note; edited
+            /// and saved as a change (see SceneConfigWriter). A transform that can't be applied: the text as written, with the error.
+            /// With the edits of the user ('my-edit-...'): the level of the last one (its '↶' removes them, see SceneConfigWriter).
+            /// </summary>
+            private static void AddPromptInfo(Node child, object obj, JObject json, string propertyName)
+            {
+                if (!(obj is AIPrompt prompt) || propertyName != nameof(AIPrompt.Text) || child.Kind != "val")
+                    return;
+                var names = (prompt.Transforms ?? new Dictionary<string, PromptTransform>()).Where(t => t.Value != null).Select(t => t.Key).ToList();
+                if (names.Count == 0)
+                {
+                    child.IsPromptText = true;
+                    return;
+                }
+                try
+                {
+                    child.Value = prompt.GetTransformedText();
+                    child.IsPromptText = true;
+                    // (each change with where it comes from, ex. "multi-speakers (◇ speakers-choice)": a choice, a file)
+                    var transformsJson = json?.Property(nameof(AIPrompt.Transforms), StringComparison.OrdinalIgnoreCase)?.Value as JObject;
+                    string Where(string name) => transformsJson?.Property(name, StringComparison.OrdinalIgnoreCase)?.Value.Annotation<ConfigSource>()?.Level;
+                    // (the edits made in the 'Config' tab ('my-edit-...'): "your edits", once per file)
+                    var shown = names
+                        .Select(n => (Label: n.StartsWith(AIPrompt.EditTransformPrefix, StringComparison.OrdinalIgnoreCase) ? "your edits" : n, Level: Where(n)))
+                        .Distinct()
+                        .Select(x => x.Level != null ? $"{x.Label} ({x.Level})" : x.Label);
+                    child.Note = $"With its changes: {string.Join(", ", shown)}.";
+                    var lastEdit = transformsJson?.Properties()
+                        .LastOrDefault(p => p.Name.StartsWith(AIPrompt.EditTransformPrefix, StringComparison.OrdinalIgnoreCase) && p.Value.Type != JTokenType.Null);
+                    var editSource = lastEdit?.Value.Annotation<ConfigSource>();
+                    if (editSource != null && editSource.Level != child.Level)
+                    {
+                        // (the text as it was before: shown in the history, '↶' goes back to it)
+                        var before = new HistoryItem { Level = child.Level, Value = "the prompt without your edits" };
+                        child.History = (child.History ?? new List<HistoryItem>()).Concat(new[] { before }).ToList();
+                        child.Level = editSource.Level;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    child.Note = ex.Message;
+                }
             }
 
             /// <summary>The keys of the items for the override files (see SubtitleGeneratorConfigLoader, the merge rules of the arrays).</summary>
@@ -1153,6 +1466,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             {
                 return itemType != null
                     && ((typeof(SubtitleWorker).IsAssignableFrom(itemType) && propertyName == nameof(SubtitleWorker.Id))
+                        || (itemType == typeof(Processors.ChoiceOption) && propertyName == nameof(Processors.ChoiceOption.Id))
                         || (typeof(BinaryDataExtractor).IsAssignableFrom(itemType) && propertyName == nameof(BinaryDataExtractor.OutputFieldName)));
             }
 

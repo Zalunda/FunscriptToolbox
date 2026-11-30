@@ -42,6 +42,19 @@ namespace FunscriptToolbox.SubtitlesVerbs
         {
             var matchAccumulator = new List<TimingMatch>();
             var lastAssignedMatch = new Dictionary<TimedItemWithMetadata, TimingMatch>();
+            // (the matches by item and timing: found directly instead of scanning matchAccumulator for each block; the list keeps the order)
+            // (by reference, like the '==' it replaces)
+            var matchByItemAndTiming = new Dictionary<(TimedItemWithMetadata, ITiming), TimingMatch>(new ReferencePairComparer());
+            TimingMatch GetOrAddMatch(TimedItemWithMetadata item, ITiming timing)
+            {
+                if (!matchByItemAndTiming.TryGetValue((item, timing), out var found))
+                {
+                    found = new TimingMatch(item, timing);
+                    matchByItemAndTiming[(item, timing)] = found;
+                    matchAccumulator.Add(found);
+                }
+                return found;
+            }
 
             foreach (var item in container.GetItems())
             {
@@ -98,28 +111,13 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     if (overlappingTimings.Count == 0)
                     {
                         // No overlap - use closest timing
-                        match = matchAccumulator.FirstOrDefault(m =>
-                            m.Item == item &&
-                            m.Timing == closestTiming.Timing);
-                        if (match == null)
-                        {
-                            match = new TimingMatch(item, closestTiming.Timing);
-                            matchAccumulator.Add(match);
-                        }
+                        match = GetOrAddMatch(item, closestTiming.Timing);
                         match.Blocks.Add(block);
                     }
                     else if (overlappingTimings.Count == 1)
                     {
                         // Block fits completely in one timing
-                        match = matchAccumulator.FirstOrDefault(m =>
-                            m.Item == item &&
-                            m.Timing == overlappingTimings[0].Timing);
-                        if (match == null)
-                        {
-                            match = new TimingMatch(item, overlappingTimings[0].Timing);
-                            matchAccumulator.Add(match);
-                        }
-
+                        match = GetOrAddMatch(item, overlappingTimings[0].Timing);
                         match.Blocks.Add(block);
                     }
                     else
@@ -132,15 +130,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             .ThenByDescending(x => x.Overlap.OverlapA) // Then by how much of the block is covered
                             .First();
 
-                        match = matchAccumulator.FirstOrDefault(m =>
-                            m.Item == item &&
-                            m.Timing == bestMatch.Timing);
-                        if (match == null)
-                        {
-                            match = new TimingMatch(item, bestMatch.Timing);
-                            matchAccumulator.Add(match);
-                        }
-
+                        match = GetOrAddMatch(item, bestMatch.Timing);
                         match.Blocks.Add(block);
                     }
 
@@ -164,6 +154,17 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     .ToDictionary(
                         g => g.Key,
                         g => g.ToArray()));
+        }
+
+        private sealed class ReferencePairComparer : IEqualityComparer<(TimedItemWithMetadata, ITiming)>
+        {
+            public bool Equals((TimedItemWithMetadata, ITiming) a, (TimedItemWithMetadata, ITiming) b)
+                => ReferenceEquals(a.Item1, b.Item1) && ReferenceEquals(a.Item2, b.Item2);
+
+            public int GetHashCode((TimedItemWithMetadata, ITiming) pair)
+                => HashCode.Combine(
+                    System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(pair.Item1),
+                    System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(pair.Item2));
         }
 
         private static IEnumerable<TextBlock> SplitEvenly(ITiming timing, string text)

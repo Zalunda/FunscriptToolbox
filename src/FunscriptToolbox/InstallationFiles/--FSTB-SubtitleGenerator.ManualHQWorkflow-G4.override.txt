@@ -1,10 +1,6 @@
 {
   "Workers": [
     {
-      "Id": "used-config",
-      "Enabled": true
-    },
-    {
       "Id": "audio",
       "Enabled": true
     },
@@ -18,23 +14,37 @@
     },
     {
       "Id": "transcription-from-ai",
-      "Enabled": true,
       "Engine": {
         "$ref": "AIEngineGemini4"
       }
     },
     {
-      "Id": "annotated-timings-proposal",
+      "Id": "video-choice",
       "Enabled": true
     },
     {
-      "Id": "transcription",
+      "Id": "speakers-choice",
+      "Enabled": true
+    },
+    {
+      "Id": "speech-transcription-choice",
       "Enabled": true,
-      "SourceId": "annotated-timings-proposal"
+      "Suggested": "ai"
     },
     {
-      "Id": "annotated-timings-review-in-editor",
-      "Enabled": true
+      "Id": "transcription-choice",
+      "Enabled": true,
+      "Selected": "proposal"
+    },
+    {
+      "Id": "review-choice",
+      "Enabled": true,
+      "Selected": "editor"
+    },
+    {
+      "Id": "fast-video-choice",
+      "Enabled": true,
+      "Selected": "no"
     },
     {
       "Id": "annotated-timings",

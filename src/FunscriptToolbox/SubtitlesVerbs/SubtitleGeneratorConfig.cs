@@ -39,6 +39,13 @@ namespace FunscriptToolbox.SubtitlesVerbs
         /// </summary>
         [JsonIgnore]
         internal string MergedConfigHash { get; set; }
+
+        /// <summary>
+        /// A choice (Choice) that didn't follow the files: a value written by an override file ('Enabled' of a step of its choices, a value of
+        /// its Settings) replaced by the choice made (ex. a step disabled by hand, but chosen). Written in the log when the scene is loaded.
+        /// </summary>
+        [JsonIgnore]
+        internal List<string> ChoiceWarnings { get; } = new List<string>();
     }
 
     /// <summary>See <see cref="SubtitleGeneratorConfig.GlobalShared"/>.</summary>
@@ -69,17 +76,24 @@ namespace FunscriptToolbox.SubtitlesVerbs
         [JsonProperty(Order = 1)]
         public string BackupParentFolder { get; set; }
 
+        [ConfigDoc("The work in progress of a scene saved compressed: '<scene>.wipsubtitles.gz' (gzip, the same indented JSON) instead of '<scene>.wipsubtitles'.\n" +
+            "Changed: the next save writes the new format, the file in the old format is moved to the backup folder. Either format is read.",
+            Advice = "Useful when the scenes are on a network share: ~9x smaller, a save ~10x faster there (MDVR-093, 14 MB: 1 s => 0.13 s; " +
+            "45 MB: 3.1 s => 0.33 s). Loading is not faster (reading the JSON is most of it).")]
+        [JsonProperty(Order = 2)]
+        public bool CompressWorkInProgressFile { get; set; } = false;
+
         [ConfigDoc("Regular expressions on the path of the video / .vseq, relative to the folder of the main configuration (ex. 'ManualHQWorkflow-G4\\3DSVR-1072\\3DSVR-1072- - ....vseq'). " +
             "Their named groups '(?<Name>...)' become metadata of the scene, used by SceneDisplayName and GlobalShared.ScenePriorities.\n" +
             "All the patterns are tried, in order: for each metadata, the first pattern that finds it wins (the next ones are fallbacks). 'FileName' (the name without extension) always exists.",
             Advice = "In the file, '\\' must be doubled ('\\\\'). Test a new pattern on a few scenes: the web UI shows the file name (with an error) when a required metadata is not found.")]
-        [JsonProperty(Order = 2)]
+        [JsonProperty(Order = 3)]
         public string[] SceneMetadata { get; set; }
 
         [ConfigDoc("How a scene is named in the web UI: the metadata (see SceneMetadata) between braces, the optional parts between brackets " +
             "(ex. \"{ShortName}[ ({Type})]\": ' (Type)' is only added when 'Type' is found).\n" +
             "null: the file name. When a required metadata (not in an optional part) is not found for a scene, its file name is shown, with an error.")]
-        [JsonProperty(Order = 3)]
+        [JsonProperty(Order = 4)]
         public string SceneDisplayName { get; set; }
     }
 

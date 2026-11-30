@@ -70,14 +70,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         [JsonProperty(Order = 19)]
         public Dictionary<string, int> MetadataInContextLimits { get; set; }
 
-        [ConfigDoc("The text written before the context nodes (the nodes already done, see NbContextItems), in the user part of the request.")]
-        [JsonProperty(Order = 22)]
+        [ConfigDoc("The text written before the context nodes (the nodes already done, see NbContextItems), in the user part of the request. \"\": none.")]
+        [JsonProperty(Order = 22, Required = Required.DisallowNull)]
         public string TextBeforeContextData { get; set; } = "Context from preceding nodes:";
         [ConfigDoc("The text written after the context nodes.")]
         [JsonProperty(Order = 23)]
         public object TextAfterContextData { get; set; } = "--------------------------------------------------";
-        [ConfigDoc("The text written before the nodes to do (the ones the AI must answer for).")]
-        [JsonProperty(Order = 24)]
+        [ConfigDoc("The text written before the nodes to do (the ones the AI must answer for). \"\": none.")]
+        [JsonProperty(Order = 24, Required = Required.DisallowNull)]
         public string TextBeforeAnalysis { get; set; } = "Begin Node Analysis:";
         [ConfigDoc("The text written after the nodes to do, at the end of the request (null: nothing).",
             Advice = "The last thing the AI reads: a short reminder there has a strong effect (ex. against a refusal).")]

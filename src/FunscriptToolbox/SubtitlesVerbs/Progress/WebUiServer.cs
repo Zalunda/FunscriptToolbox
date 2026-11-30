@@ -469,6 +469,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     var ok = int.TryParse(path.Substring("/api/retry/".Length), out var nodeId) && r_output.RequestRetry(nodeId);
                     WriteResponse(context, ok ? 200 : 404, "text/plain", ok ? "OK" : "Unknown scene.");
                 }
+                else if (method == "POST" && path.StartsWith("/api/reload/"))
+                {
+                    // 'Reload': started again with its configuration read again, whatever its state (done by the main loop)
+                    var ok = int.TryParse(path.Substring("/api/reload/".Length), out var nodeId) && r_output.RequestReload(nodeId);
+                    WriteResponse(context, ok ? 200 : 404, "text/plain", ok ? "OK" : "Unknown scene (or the application is closing).");
+                }
                 else
                 {
                     WriteResponse(context, 404, "text/plain", "Not found.");

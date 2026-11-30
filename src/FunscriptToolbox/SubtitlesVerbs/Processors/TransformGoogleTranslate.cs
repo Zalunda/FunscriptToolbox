@@ -19,7 +19,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         {
         }
 
-        [ConfigDoc("The Id of the track translated (ex. \"transcription-from-whisper\", or an alias).")]
+        [ConfigDoc("The Id of the track translated (ex. \"transcription-from-whisper\", or the name given by a choice, ex. \"speech-transcription\").")]
         [JsonProperty(Order = 20, Required = Required.Always)]
         public string SourceId { get; set; }
         [ConfigDoc("The metadata of each item that is translated (ex. \"VoiceText\").")]
@@ -46,7 +46,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             SubtitleGeneratorContext context,
             out string reason)
         {
-            var transcriptionId = context.ResolveSourceId(SourceId);   // (an alias: its source)
+            var transcriptionId = context.ResolveSourceId(SourceId);   // (the name given by a choice: the track of the choice made)
             if (context.WIP.Tracks.FirstOrDefault(f => f.Id == transcriptionId && f.IsFinished) == null)
             {
                 reason = $"'{this.SourceId}' is not done yet.";

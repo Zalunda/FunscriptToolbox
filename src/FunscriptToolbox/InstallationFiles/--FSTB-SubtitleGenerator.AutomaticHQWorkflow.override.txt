@@ -446,18 +446,18 @@ Your mission is to deliver the highest emotional and narrative impact possible b
 Your final output MUST be a single, clean JSON object containing the complete, Maverick-woven translation. Adhere to all standard formatting rules from the Foundational Protocol.
 
 _______________________________________=",
-      "TextAfter": "
+      "Transforms": {
+        "tones": {
+          "Append": "
 =_______________________________________
 It depend on the context in the scene but, by default, try using translation using any of the following tones: Affectionate, Caring, Cute, Casual, Playful, Teasing, Sensation, Service.
 And avoid the following tones: Descriptive, Explanation, Literal.
 _______________________________________="
+        }
+      }
     }
   ],
   "Workers": [
-    {
-      "Id": "used-config",
-      "Enabled": true
-    },
     {
       "Id": "audio",
       "Enabled": true
@@ -472,7 +472,6 @@ _______________________________________="
     },
     {
       "Id": "transcription-from-ai",
-      "Enabled": true,
       "Engine": {
         "$ref": "AIEngineGemini2.5ProOnGoogle"
       },
@@ -490,17 +489,18 @@ _______________________________________="
       ]
     },
     {
+      "Id": "speech-transcription-choice",
+      "Enabled": true,
+      "Suggested": "ai"
+    },
+    {
       "Id": "quick-translation-of-ai-using-google",
       "Enabled": true
     },
     {
-      "Id": "annotated-timings-proposal",
-      "Enabled": true
-    },
-    {
-      "Id": "transcription",
+      "Id": "transcription-choice",
       "Enabled": true,
-      "SourceId": "annotated-timings-proposal"
+      "Selected": "proposal"
     },
     {
       "Id": "annotated-timings-review-in-editor",
@@ -560,9 +560,9 @@ _______________________________________="
       },
       "Metadatas": {
         "TimingsSource": "timings",
-        "Sources": "transcription-from-ai,on-screen-texts,annotated-timings",
+        "Sources": "speech-transcription,on-screen-texts,annotated-timings",
         "MergeRules": {
-          "transcription-from-ai,VoiceText": "full-VoiceText"
+          "speech-transcription,VoiceText": "full-VoiceText"
         }
       },
       "Options": {
@@ -685,7 +685,7 @@ _______________________________________="
       "Id": "debug-srt",
       "Enabled": true,
       "Metadatas": {
-        "Sources": "on-screen-texts,transcription-from-ai,analysis-and-transcription,translation-en,annotated-timings"
+        "Sources": "on-screen-texts,speech-transcription,analysis-and-transcription,translation-en,annotated-timings"
       }
     },
     {

@@ -352,7 +352,11 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 {
                     var info = BuildRootNodeInfo(videoSequence, config);
                     // (a configuration that can't be loaded: the scene is started, so that the loading error is reported as usual)
-                    info.IsInactive = config != null && config.Workers?.Any(w => w.Enabled) != true;
+                    // (only the steps that do something: a choice is enabled in every folder, it only decides what runs)
+                    info.IsInactive = config != null && config.Workers?.Any(w => w.Enabled && w.IsTask) != true;
+                    // (read before the scene starts: the date of the last run that saved it)
+                    var wipFile = WorkInProgressSubtitles.FindFile(Path.ChangeExtension(videoSequence.ContainerFullPath, WorkInProgressSubtitles.Extension));
+                    info.WorkLastSavedUtc = wipFile != null ? File.GetLastWriteTimeUtc(wipFile) : (DateTime?)null;
                     // (its priority on the shared resources, from its metadata: the rules of 'GlobalShared', the same for all the scenes)
                     ApplyScenePriority(info, globalShared?.ScenePriorities);
                     if (info.ConfigError != null && reportedConfigErrors.Add(info.ConfigError))
@@ -476,7 +480,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         else if (existing.Thread == null)
                         {
                             // (inactive: started when its configuration has enabled workers now)
-                            if (config == null || config.Workers?.Any(w => w.Enabled) == true)
+                            if (config == null || config.Workers?.Any(w => w.Enabled && w.IsTask) == true)
                             {
                                 StartScene(videoSequence, config, existing);
                                 nbActivated++;
@@ -510,7 +514,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 // The configuration files (the main one, the '.override.config' / '.override.user.config' of the folders under it), changed on
                 // disk (by the web UI or by hand): the scenes under the folder of the file are checked again, a moment after the last change
                 // (an editor can save a file in several steps). A scene whose configuration would not be the same anymore is flagged (see
-                // WebUiOutput.SetSceneConfigChange): once done, it's in the section 'config changed' of the page (Retry / 'Reload all').
+                // WebUiOutput.SetSceneConfigChange): '↻ Reload' / '↻ Reload all' in the page.
                 // (what is read only once, at the start of the application: 'GlobalShared' (ex. MaxConcurrent) and the '.private.config')
                 var configRootFolder = Path.GetDirectoryName(Path.GetFullPath(r_options.ConfigPath));
                 var configFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -575,6 +579,36 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             loaded.Error != null ? $"Its configuration can't be read: {loaded.Error}"
                             : loaded.Hash != scene.ConfigHash ? "changed"
                             : null);
+                    }
+                }
+
+                // 'Retry' / 'Reload' of a scene whose thread has ended: started again, its configuration read again (see the main loop)
+                var pendingReloads = new List<int>();
+                void RetryScene(WebUiScene scene)
+                {
+                    try
+                    {
+                        // (moved to another folder, ex. from '01-Staging' to 'ManualHQWorkflow-G4': started at its new place, with its configuration)
+                        if (!File.Exists(scene.Sequence.ContainerFullPath))
+                        {
+                            var newPlace = FindNewPlace(scene);
+                            if (newPlace == null)
+                            {
+                                output.WriteError($"Retry: '{GetDisplayName(scene.Sequence)}' is not there anymore ({scene.Sequence.ContainerFullPath}), and it was not found in another folder (or more than once). Use 'Rescan' to list the scenes on disk.");
+                                return;
+                            }
+                            output.WriteInfo($"Retry: '{GetDisplayName(scene.Sequence)}' was moved to '{GetDisplayName(newPlace.Value.Sequence)}'.", null, false);
+                            StartScene(newPlace.Value.Sequence, newPlace.Value.Config, scene);
+                        }
+                        else
+                            StartScene(scene.Sequence, TryLoadConfig(scene.Sequence), scene);
+                        output.WriteInfo(scene.Thread == null
+                            ? $"Retry: '{GetDisplayName(scene.Sequence)}' is still inactive (no enabled worker in its configuration)."
+                            : $"Retry: '{GetDisplayName(scene.Sequence)}' started again.", null, false);
+                    }
+                    catch (Exception ex)
+                    {
+                        output.WriteError($"Error while starting '{GetDisplayName(scene.Sequence)}' again: {ex.Message}");
                     }
                 }
 
@@ -692,6 +726,34 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             RedoStep(scene, pending.SceneId, pending.WorkerKey);
                     }
 
+                    // 'Reload' (its configuration changed): started again with its configuration read again. A scene that runs or is on hold
+                    // first ends at its next safe point (what was received is saved), then it's started again (still on hold if it was).
+                    for (var reloadId = webOutput.ConsumeReloadRequest(); reloadId != null; reloadId = webOutput.ConsumeReloadRequest())
+                    {
+                        var scene = scenes.FirstOrDefault(s => webOutput.GetNodeId(s.Node) == reloadId);
+                        if (scene == null || webOutput.IsClosing)
+                            continue;
+                        if (scene.Thread?.IsAlive == true)
+                        {
+                            webOutput.SetSceneRestartRequested(reloadId.Value, true);
+                            if (!pendingReloads.Contains(reloadId.Value))
+                                pendingReloads.Add(reloadId.Value);
+                        }
+                        else
+                            RetryScene(scene);
+                    }
+                    // (the scenes asked to end for a reload: started again once their thread has ended)
+                    foreach (var pendingId in pendingReloads.ToArray())
+                    {
+                        var scene = scenes.FirstOrDefault(s => webOutput.GetNodeId(s.Node) == pendingId);
+                        if (scene != null && scene.Thread?.IsAlive == true && !webOutput.IsClosing)
+                            continue;
+                        pendingReloads.Remove(pendingId);
+                        webOutput.SetSceneRestartRequested(pendingId, false);
+                        if (scene != null && !webOutput.IsClosing)
+                            RetryScene(scene);
+                    }
+
                     // 'Retry' (button of a scene in the page): the scene is started again, whatever its state (except if it's still running).
                     // Its configuration is read again.
                     for (var retryId = webOutput.ConsumeRetryRequest(); retryId != null; retryId = webOutput.ConsumeRetryRequest())
@@ -704,30 +766,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             output.WriteInfo($"Retry: '{GetDisplayName(scene.Sequence)}' is still running, it was not started again.", null, false);
                             continue;
                         }
-                        try
-                        {
-                            // (moved to another folder, ex. from '01-Staging' to 'ManualHQWorkflow-G4': started at its new place, with its configuration)
-                            if (!File.Exists(scene.Sequence.ContainerFullPath))
-                            {
-                                var newPlace = FindNewPlace(scene);
-                                if (newPlace == null)
-                                {
-                                    output.WriteError($"Retry: '{GetDisplayName(scene.Sequence)}' is not there anymore ({scene.Sequence.ContainerFullPath}), and it was not found in another folder (or more than once). Use 'Rescan' to list the scenes on disk.");
-                                    continue;
-                                }
-                                output.WriteInfo($"Retry: '{GetDisplayName(scene.Sequence)}' was moved to '{GetDisplayName(newPlace.Value.Sequence)}'.", null, false);
-                                StartScene(newPlace.Value.Sequence, newPlace.Value.Config, scene);
-                            }
-                            else
-                                StartScene(scene.Sequence, TryLoadConfig(scene.Sequence), scene);
-                            output.WriteInfo(scene.Thread == null
-                                ? $"Retry: '{GetDisplayName(scene.Sequence)}' is still inactive (no enabled worker in its configuration)."
-                                : $"Retry: '{GetDisplayName(scene.Sequence)}' started again.", null, false);
-                        }
-                        catch (Exception ex)
-                        {
-                            output.WriteError($"Error while starting '{GetDisplayName(scene.Sequence)}' again: {ex.Message}");
-                        }
+                        RetryScene(scene);
                     }
 
                     // 'Pause scene' / 'Resume scene' (button of a scene in the page): saved in the .wipsubtitles of the scene, so it's still on hold
@@ -1049,8 +1088,10 @@ namespace FunscriptToolbox.SubtitlesVerbs
 
                 context.RunStep("Load the .wipsubtitles and the configuration", _ =>
                 {
-                    var wipsub = File.Exists(wipsubFullpath)
-                        ? WorkInProgressSubtitles.FromFile(wipsubFullpath)
+                    // (compressed or not, see Global.CompressWorkInProgressFile)
+                    var existingWipsub = WorkInProgressSubtitles.FindFile(wipsubFullpath);
+                    var wipsub = existingWipsub != null
+                        ? WorkInProgressSubtitles.FromFile(existingWipsub)
                         : new WorkInProgressSubtitles(wipsubFullpath, videoSequence.VideoFullPaths);
                     wipsub.FinalizeLoad();
 
@@ -1058,6 +1099,11 @@ namespace FunscriptToolbox.SubtitlesVerbs
                                             r_options.ConfigPath,
                                             videoSequence.ContainerFullPath);
                     wipsub.SetBackupParentFolder(config.Global?.BackupParentFolder);
+                    wipsub.SetCompression(config.Global?.CompressWorkInProgressFile ?? false);
+
+                    // A choice (Choice) that replaced a value written in a file (ex. a transcriber enabled by hand, not chosen)
+                    foreach (var warning in config.ChoiceWarnings)
+                        context.WriteInfo($"Choice: {warning}", ConsoleColor.Yellow);
 
                     // The steps renamed in 3.3 (ex. 'full-ai' => 'transcription-from-ai'): their work kept under the new id
                     var renamedIds = wipsub.RenameOldTrackIds(config.Workers);
@@ -1067,11 +1113,11 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         wipsub.Save();
                     }
 
-                    // The data saved under the name of an alias (ex. 'full', when it was a clone): not used anymore (removed at the next save)
-                    var aliasIds = new HashSet<string>(Processors.TrackAlias.GetAliases(config).Select(a => a.Id));
+                    // The data saved under the name given by a choice (ex. 'transcription', when it was a clone): not used anymore (removed at the next save)
+                    var aliasIds = new HashSet<string>(Processors.Choice.GetChoices(config).Select(c => c.OutputId).Where(o => o != null));
                     var nbRemoved = wipsub.Tracks.RemoveAll(t => aliasIds.Contains(t.Id));
                     if (nbRemoved > 0)
-                        context.WriteInfo($"{nbRemoved} old copy(ies) of an alias ({string.Join(", ", aliasIds)}) removed from the .wipsubtitles.");
+                        context.WriteInfo($"{nbRemoved} old copy(ies) under the name given by a choice ({string.Join(", ", aliasIds)}) removed from the .wipsubtitles.");
                     context.ChangeCurrentFile(config, wipsub);
                     UpdateWipSubFileIfNeeded(context);
 

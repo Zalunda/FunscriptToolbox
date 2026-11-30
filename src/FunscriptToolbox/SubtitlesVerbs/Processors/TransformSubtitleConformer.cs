@@ -20,7 +20,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         public AIOptions Options { get; set; }
 
         [ConfigDoc("The metadata of the speaker: two lines of the same speaker are merged as one subtitle on 2 lines; two lines of different speakers as a dialogue ('- ... / - ...').")]
-        [JsonProperty(Order = 22)]
+        [JsonProperty(Order = 22, Required = Required.DisallowNull)]
         public string MetadataSpeaker { get; set; } = "Speaker";
 
         [ConfigDoc("The maximum number of characters of a line: a longer text is broken in two lines (at the best place, see SplitPatterns), and lines that would be longer are not merged.")]
@@ -335,6 +335,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             [ConfigDoc("The line is broken before (\"Before\") or after (\"After\") what the Pattern finds.")]
             public CutWhere CutWhere { get; set; }
             [ConfigDoc("A regular expression (case ignored), ex. \"\\\\b(and|but|or)\\\\b\": the places where the line can be broken.")]
+            [JsonProperty(Required = Required.DisallowNull)]
             public string Pattern { get; set; }
             private Regex _regex;
 

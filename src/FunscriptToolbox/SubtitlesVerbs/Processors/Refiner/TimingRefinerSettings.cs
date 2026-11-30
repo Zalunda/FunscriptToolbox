@@ -13,7 +13,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
         [JsonProperty(Order = 1)]
         public bool Enabled { get; set; } = true;
 
-        [ConfigDoc("The audio used to map the terrain (where the speech is): the Id of an audio extraction (ex. \"audio\"). Required when Enabled.")]
+        [ConfigDoc("The audio used to map the terrain (where the speech is): the Id of an audio extraction (ex. \"audio\"). Required when Enabled (null: only when it's disabled).")]
         [JsonProperty(Order = 2)]
         public string SourceAudioIdForTerrain { get; set; }
 

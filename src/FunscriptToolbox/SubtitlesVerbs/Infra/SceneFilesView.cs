@@ -139,9 +139,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             }
         }
 
-        /// <summary>(the file can be written by the scene at the same time, ex. the .wipsubtitles)</summary>
+        /// <summary>(the file can be written by the scene at the same time, ex. the .wipsubtitles; compressed: decompressed)</summary>
         private static string ReadShared(string path)
         {
+            if (path.EndsWith(WorkInProgressSubtitles.CompressedExtension, StringComparison.OrdinalIgnoreCase))
+                return WorkInProgressSubtitles.ReadText(path);
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             return reader.ReadToEnd();
@@ -186,7 +188,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     entry.Date = runTime;
             }
 
-            var extension = Path.GetExtension(name);
+            // (a compressed .wipsubtitles: shown as one, its text read decompressed)
+            var extension = name.EndsWith(WorkInProgressSubtitles.CompressedExtension, StringComparison.OrdinalIgnoreCase)
+                ? WorkInProgressSubtitles.Extension
+                : Path.GetExtension(name);
             entry.Viewer = rs_textExtensions.Contains(extension) ? "text"
                 : rs_imageTypes.ContainsKey(extension) ? "image"
                 : rs_audioTypes.ContainsKey(extension) ? "audio"

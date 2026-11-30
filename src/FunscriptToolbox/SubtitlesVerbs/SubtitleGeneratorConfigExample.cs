@@ -87,6 +87,8 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 },
                 Global = new SubtitleGeneratorGlobalSettings
                 {
+                    // ('<scene>.wipsubtitles.gz' when true: worth it on a network share)
+                    CompressWorkInProgressFile = false,
                     // Ex. for 'ManualHQWorkflow-G4\3DSVR-1072\3DSVR-1072- - Mei Miyajima - Night Bus Sex [zalunda].vseq' => '3DSVR-1072 (ManualHQWorkflow-G4)':
                     //   1. ShortName: '<digit?><letters>-<digits>' in the file name (ex. '3DSVR-1072', 'nhdtb-273'),
                     //   2. else ShortName: '<digit?><letters><digits>' in the file name (ex. '3dsvr01866'),
@@ -106,6 +108,107 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     {
                         Id = "used-config",
                         CanBeUpdated = true,
+                    },
+                    //---------------------------------------------------
+                    // The choices about the scene itself (asked before the first step they change, saved for the scene; or a tag in the name of
+                    // a folder, ex. 'Some scene [2D]'). Enabled by the workflows that use them.
+                    new Choice()
+                    {
+                        Id = "video-choice",
+                        DisplayName = "Video",
+                        Selected = "[TOREPLACE-WITH-vr|2d]",
+                        Suggested = "vr",
+                        SaveIn = ChoiceSaveIn.Scene,
+                        Choices = new[]
+                        {
+                            new ChoiceOption
+                            {
+                                Id = "vr",
+                                DisplayName = "VR"
+                            },
+                            new ChoiceOption
+                            {
+                                Id = "2d",
+                                DisplayName = "2D",
+                                Details = "Not a VR video: the whole image (no left eye), the title cards in the middle.",
+                                NameTags = new[] { "2D" },
+                                Settings = new Dictionary<string, JObject>
+                                {
+                                    ["fast-video"] = new JObject
+                                    {
+                                        ["FfmpegParameters"] = "-vf \"scale=-2:512\" -af \"highpass=f=300,lowpass=f=3500,loudnorm=I=-16:TP=-1\" -ar 48000 -c:v libx264 -g 1 -c:a aac -b:a 128k -movflags +faststart"
+                                    },
+                                    ["annotated-timings-proposal"] = new JObject
+                                    {
+                                        ["TitleCardDetection"] = new JObject { ["FfmpegFilter"] = "crop=iw*0.40:ih*0.10:iw*0.30:ih*0.45" }
+                                    },
+                                    ["analysis-and-translation-en"] = new JObject
+                                    {
+                                        ["Options"] = new JObject
+                                        {
+                                            ["BinaryDataExtractors"] = new JArray
+                                            {
+                                                new JObject
+                                                {
+                                                    ["OutputFieldName"] = "Screenshot",
+                                                    ["FfmpegFilter"] = "drawtext=fontfile='C\\:/Windows/Fonts/Arial.ttf':text='[STARTTIME]':fontsize=20:fontcolor=white:x=10:y=10:box=1:boxcolor=black:boxborderw=5",
+                                                    ["KeepTemporaryFiles"] = false
+                                                }
+                                            }
+                                        }
+                                    },
+                                    [nameof(Resources.TranscriberAudioSingleVADRefinerSystemPromptForG4)] = new JObject
+                                    {
+                                        ["Transforms"] = new JObject
+                                        {
+                                            ["2d"] = new JObject { ["Append"] = "Note: This is not a VR scene so the camera might move around more." }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    new Choice()
+                    {
+                        Id = "speakers-choice",
+                        DisplayName = "Speakers",
+                        Selected = "[TOREPLACE-WITH-one|several]",
+                        Suggested = "one",
+                        SaveIn = ChoiceSaveIn.Scene,
+                        Choices = new[]
+                        {
+                            new ChoiceOption
+                            {
+                                Id = "one",
+                                DisplayName = "One person talks (most of the time)"
+                            },
+                            new ChoiceOption
+                            {
+                                Id = "several",
+                                DisplayName = "Several people talk",
+                                Details = "Shorter requests for the AI transcription, the cross-talk kept by Google Transcribe, the prompts tell how to split the speakers.",
+                                NameTags = new[] { "Multi", "Multi-Speakers" },
+                                Settings = new Dictionary<string, JObject>
+                                {
+                                    ["transcription-from-ai"] = new JObject { ["MaxChunkDuration"] = "00:15:00" },
+                                    ["transcription-from-google-ai-transcribe"] = new JObject { ["CrossTalkMaxDuration"] = "00:00:05" },
+                                    [nameof(Resources.TranscriberAudioFullSystemPromptForG4)] = new JObject
+                                    {
+                                        ["Transforms"] = new JObject
+                                        {
+                                            ["multi-speakers"] = new JObject { ["Append"] = SubtitleGeneratorConfigLoader.CreateLongString(Resources.TranscriberAudioFullSystemPromptForG4MultiSpeakers) }
+                                        }
+                                    },
+                                    [nameof(Resources.TranscriberAudioSingleVADRefinerSystemPromptForG4)] = new JObject
+                                    {
+                                        ["Transforms"] = new JObject
+                                        {
+                                            ["multi-speakers"] = new JObject { ["Append"] = SubtitleGeneratorConfigLoader.CreateLongString(Resources.TranscriberAudioSingleVADRefinerSystemPromptForG4MultiSpeakers) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     //---------------------------------------------------
                     // Audio extraction
@@ -134,6 +237,29 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         Id = "fast-video",
                         FileSuffix = ".FAST.mp4",
                         FfmpegParameters = "-vf \"crop=iw/2:ih:0:0,scale=-2:512\" -af \"highpass=f=300,lowpass=f=3500,loudnorm=I=-16:TP=-1\" -ar 48000 -c:v libx264 -g 1 -c:a aac -b:a 128k -movflags +faststart"
+                    },
+                    // (a choice that only decides if a step runs: 'no' runs nothing)
+                    new Choice()
+                    {
+                        Id = "fast-video-choice",
+                        DisplayName = "Light video (.FAST.mp4)",
+                        Selected = "[TOREPLACE-WITH-yes|no]",
+                        Choices = new[]
+                        {
+                            new ChoiceOption
+                            {
+                                Id = "yes",
+                                DisplayName = "Yes",
+                                Details = "A light copy of each video, smooth to play in the Review editor. Made by ffmpeg: takes time and disk space.",
+                                Step = "fast-video"
+                            },
+                            new ChoiceOption
+                            {
+                                Id = "no",
+                                DisplayName = "No",
+                                Details = "The Review editor plays the original video (can be choppy) or only the audio."
+                            }
+                        }
                     },
 
                     //---------------------------------------------------
@@ -194,7 +320,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         MaxChunkDuration = TimeSpan.FromMinutes(30)
                     },
                     // Full transcription by the transcription model of Google: verbatim, with the start / end of each word (good timings);
-                    // the subtitles are built from the words. Not used for now (disabled; being tested): a workflow can enable it.
+                    // the subtitles are built from the words. Being tested: a workflow can choose it ('speech-transcription').
                     new TranscriberAudioFullAIGoogleTranscribe()
                     {
                         Id = "transcription-from-google-ai-transcribe",
@@ -223,12 +349,74 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             new TranscriberAudioFullAI.TranscriptioToIgnorePattern("Breathing", "[はぁーっ、。\\s…!！]+"),
                             new TranscriberAudioFullAI.TranscriptioToIgnorePattern("Giggle", "ふふ[っ]*[。！？]*"),
                             new TranscriberAudioFullAI.TranscriptioToIgnorePattern("CombinedFiller", "[あぁうぅおぉんっーは、。\\s…!！]+")
+                        },
+                        // (only when 'transcription-from-ai' runs too, ex. a choice that runs both: its subtitles with the timings of the words)
+                        ImproveTimingsOf = "transcription-from-ai"
+                    },
+                    // The choice of the transcription of the whole audio: the step of the choice made runs, the other ones don't (whatever their
+                    // 'Enabled'); the next steps use 'speech-transcription'. Enabled by each workflow, with its choice made or only suggested (then
+                    // asked to the user, 'needs you'). To use another one: { "Id": "speech-transcription-choice", "Selected": "<Id of a choice>" }.
+                    new Choice()
+                    {
+                        Id = "speech-transcription-choice",
+                        DisplayName = "Speech transcription",
+                        OutputId = "speech-transcription",
+                        Selected = "[TOREPLACE-WITH-whisper|ai|google|ai+google-1|ai+google-2]",
+                        Choices = new[]
+                        {
+                            new ChoiceOption
+                            {
+                                Id = "whisper",
+                                DisplayName = "Whisper",
+                                Details = "Free, runs locally. Subpar transcription, bad timings.",
+                                Step = "transcription-from-whisper"
+                            },
+                            new ChoiceOption
+                            {
+                                Id = "ai",
+                                DisplayName = "Multimodal LLM AI (usually Google)",
+                                Details = "Input tokens: fixed, from the duration. Output tokens: from the number of subtitles found. Usually doesn't miss speech, imprecise timings.",
+                                Step = "transcription-from-ai"
+                            },
+                            new ChoiceOption
+                            {
+                                Id = "google",
+                                DisplayName = "Google Transcribe",
+                                Details = "Input tokens: fixed, from the duration and the number of passes. Output tokens: from the number of subtitles found. " +
+                                    "Might miss speech with only one pass. Timings a bit better than the LLM, still to validate.",
+                                Step = "transcription-from-google-ai-transcribe"
+                            },
+                            // (both: the subtitles of the AI, with the timings of the words of Google Transcribe, see its ImproveTimingsOf)
+                            new ChoiceOption
+                            {
+                                Id = "ai+google-1",
+                                DisplayName = "Multimodal LLM AI + Google Transcribe (1 pass)",
+                                Details = "Same as Multimodal LLM AI + the cost of Transcribe. Most subtitles get better timings, a few get worse.",
+                                Step = "transcription-from-google-ai-transcribe",
+                                AlsoRuns = new[] { "transcription-from-ai" },
+                                Settings = new Dictionary<string, JObject>
+                                {
+                                    ["transcription-from-google-ai-transcribe"] = new JObject { ["MainPassCount"] = 1 }
+                                }
+                            },
+                            new ChoiceOption
+                            {
+                                Id = "ai+google-2",
+                                DisplayName = "Multimodal LLM AI + Google Transcribe (2 passes)",
+                                Details = "Same as above, costs more. A few more subtitles might get better timings.",
+                                Step = "transcription-from-google-ai-transcribe",
+                                AlsoRuns = new[] { "transcription-from-ai" },
+                                Settings = new Dictionary<string, JObject>
+                                {
+                                    ["transcription-from-google-ai-transcribe"] = new JObject { ["MainPassCount"] = 2 }
+                                }
+                            }
                         }
                     },
                     new TransformGoogleTranslate()
                     {
                         Id = "quick-translation-of-ai-using-google",
-                        SourceId = "transcription-from-ai",
+                        SourceId = "speech-transcription",
                         Language = Language.FromString("en"),
                         MetadataNeeded = "VoiceText",
                         MetadataProduced = "TranslatedText"
@@ -236,7 +424,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
 
                     //---------------------------------------------------
                     // The annotated timings: what will be processed (proposed from the transcription, reviewed by the user, with his annotations)
-                    // Prepares the subtitles of 'transcription-from-ai' for the manual-input file: snaps their timings on the terrain of the audio,
+                    // Prepares the subtitles of 'speech-transcription' for the manual-input file: snaps their timings on the terrain of the audio,
                     // adds the title cards, and flags what needs a look ('[REVIEW:Code:Detail] reason' lines).
                     // Enabled by the workflows (with 'transcription' using it as its source).
                     new TransformManualInputPreparer()
@@ -245,8 +433,8 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         PrivateMetadataNames = "TimingTrace",
                         Metadatas = new MetadataAggregator()
                         {
-                            TimingsSource = "transcription-from-ai",
-                            Sources = "transcription-from-ai"
+                            TimingsSource = "speech-transcription",
+                            Sources = "speech-transcription"
                         },
                         Options = new AIOptions()
                         {
@@ -320,12 +508,19 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             }
                         }
                     },
-                    // (an alias: another name for its source, so that the next steps always use the same name; nothing is copied)
-                    new TrackAlias()
+                    // The subtitles the next steps start from ('transcription'): the transcription as it is, or snapped by the preparer (then
+                    // reviewed). Enabled by each workflow, with its choice.
+                    new Choice()
                     {
-                        Id = "transcription",
-                        // (set by each workflow: a workflow made from scratch that doesn't set it waits for the user, 'needs you')
-                        SourceId = "[TOREPLACE-WITH-transcription-from-whisper|transcription-from-ai|annotated-timings-proposal]"
+                        Id = "transcription-choice",
+                        DisplayName = "Subtitles to start from",
+                        OutputId = "transcription",
+                        Selected = "[TOREPLACE-WITH-speech|proposal]",
+                        Choices = new[]
+                        {
+                            new ChoiceOption { Id = "speech", DisplayName = "The transcription as it is", Step = "speech-transcription" },
+                            new ChoiceOption { Id = "proposal", DisplayName = "The transcription snapped on the audio (for the review)", Step = "annotated-timings-proposal" }
+                        }
                     },
 
                     // (the manual-input file written by hand from the transcription, instead of the Review editor)
@@ -362,6 +557,32 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         AddToFirstSubtitle = "{OngoingContext:The scene take place in...}",
                         SpeakerMetadata = "Speaker",
                         OngoingSpeakersMetadata = "OngoingSpeakers"
+                    },
+                    // Where the manual-input file is reviewed: in the Review editor of the web UI, or outside the application (the file written
+                    // right away, edited by hand). Enabled by the workflows with a review.
+                    new Choice()
+                    {
+                        Id = "review-choice",
+                        DisplayName = "Review",
+                        Selected = "[TOREPLACE-WITH-editor|outside]",
+                        Suggested = "editor",
+                        Choices = new[]
+                        {
+                            new ChoiceOption
+                            {
+                                Id = "editor",
+                                DisplayName = "In the application (Review editor)",
+                                Details = "The 'Review' button of the scene: the subtitles with the audio and the video. The file is written when you click 'Review done'.",
+                                Step = "annotated-timings-review-in-editor"
+                            },
+                            new ChoiceOption
+                            {
+                                Id = "outside",
+                                DisplayName = "Outside the application (ex. SubtitleEdit)",
+                                Details = "The '.manual-input.srt' is written right away: edit it, remove its [USER-REVISION-NEEDED] line when done, then Retry the scene.",
+                                Step = "annotated-timings-proposal-srt"
+                            }
+                        }
                     },
                     new InputImportMetadatas()
                     {
@@ -502,7 +723,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         Metadatas = new MetadataAggregator()
                         {
                             TimingsSource = "timings",
-                            Sources = "transcription-from-ai,analysis-and-translation-en,annotated-timings",
+                            Sources = "speech-transcription,analysis-and-translation-en,annotated-timings",
                         },
                         TextSources = "",
                         WaitForFinished = true
@@ -515,7 +736,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         CanBeUpdated = true
                     },
                     // What the analyst of the Google transcription finds (compared with the review), in a file next to the scene
-                    // ('<scene>.analysis.<step id>.json'), to compare the scenes / the settings later. Enabled by the workflows (with the step it analyzes).
+                    // ('<scene>.analysis.<step id>.json'), to compare the scenes / the settings later. Not enabled by the workflows: in an override, when wanted ({ "Id": "analysis", "Enabled": true }).
                     new OutputAnalysis()
                     {
                         Id = "analysis",

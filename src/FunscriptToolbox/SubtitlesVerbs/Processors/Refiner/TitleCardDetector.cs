@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Newtonsoft.Json;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -22,6 +23,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
         public double? SampleFps { get; init; }
         [ConfigDoc("The ffmpeg filter that gives the zone of the image where the text of a card is (ex. a crop of the left eye of a VR video, around its middle).",
             Advice = "Adjust it to the place of the cards of a studio when they're not found (the zone must be mostly black, with the text in it).")]
+        [JsonProperty(Required = Required.DisallowNull)]
         public string FfmpegFilter { get; init; } = "crop=iw*0.20:ih*0.06:iw*0.15:ih*0.47";
 
         [ConfigDoc("A pixel at or below this level (0 - 255) is black.")]

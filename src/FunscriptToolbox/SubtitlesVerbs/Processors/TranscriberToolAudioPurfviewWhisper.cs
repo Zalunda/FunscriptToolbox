@@ -35,8 +35,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             Advice = "Install it from Subtitle Edit (Video > Audio to text (Whisper), engine 'Purfview's Faster-Whisper'): it downloads the .exe and the model.")]
         [JsonProperty(Order = 1, Required = Required.Always)]
         public string ApplicationFullPath { get; set; }
-        [ConfigDoc("More command-line parameters for faster-whisper (added after --model, --language, --task transcribe, --output_format json).")]
-        [JsonProperty(Order = 2)]
+        [ConfigDoc("More command-line parameters for faster-whisper (added after --model, --language, --task transcribe, --output_format json). \"\": none.")]
+        [JsonProperty(Order = 2, Required = Required.DisallowNull)]
         public string AdditionalParameters { get; set; } = "";
         [ConfigDoc("The Whisper model (the --model parameter of faster-whisper), ex. \"Large-V2\".")]
         [JsonProperty(Order = 3, Required = Required.Always)]

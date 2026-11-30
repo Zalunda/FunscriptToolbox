@@ -157,7 +157,19 @@
   #flowPanel .cfval.vt-str { color: var(--ok); }
   #flowPanel .cfval.vt-num, #flowPanel .cfval.vt-bool { color: var(--accent); }
   #flowPanel .cfval.vt-null { color: var(--muted); }
+  /* the arrow of a Replace of a prompt (old → new): not the color of the texts */
+  #flowPanel .cfptarrow { color: var(--muted); flex: none; margin: 0 6px; }
   #flowPanel .cfmeta { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+  #flowPanel .cfchoice { border: 1px solid var(--accent); border-radius: 6px; padding: 6px 8px; margin: 6px 0; display: flex; flex-direction: column; gap: 6px; }
+  #flowPanel .cfchoicebtns, .pkdlg .cfchoicebtns { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+  .pkdlg .chbtns { margin: 8px 0; }
+  .pkdlg .chsec + .chsec { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 6px; }
+  .cfchoicebtns button { text-align: left; padding: 5px 10px; white-space: normal; }
+  /* the details of a choice (its cost, its quality): small, under its name */
+  .cfchoicebtns .chdet { display: block; font-size: 11px; font-weight: normal; opacity: .75; margin-top: 2px; line-height: 1.3; }
+  .cfsug { color: var(--warn); font-weight: 600; margin-left: 4px; }
+  .pkdlg select[data-chlevel] { max-width: 100%; }
+  #flowPanel .cfnote { color: var(--accent); margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #flowPanel .cfmeta .cfref { color: var(--wait); }
   #flowPanel .cfhist { color: var(--muted); font-size: 10px; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
   #flowPanel .cfunused { color: var(--err); font-size: 10px; flex: none; }
@@ -295,6 +307,11 @@
   .flowwrap .fcallout text { fill: #fff; font-size: 11px; font-weight: 600; }
   .flowwrap .fedge { fill: none; stroke: var(--muted); stroke-width: 1.3; opacity: .8; }
   .flowwrap .fedge.back { stroke-dasharray: 5 4; stroke: var(--warn); }
+  /* A choice (Choice): a diamond (UML decision); the arrow of a choice not chosen: dashed, faded */
+  .flowwrap .fd.k-choice polygon { fill: color-mix(in srgb, var(--accent) 12%, var(--panel)); stroke: var(--accent); stroke-width: 1.5; }
+  .flowwrap .fd.k-choice.av-none polygon { stroke: var(--warn); stroke-dasharray: 4 3; }
+  .flowwrap .fnode.fd.k-choice.focus polygon { stroke-width: 3.5; }
+  .flowwrap .fedge.off { stroke-dasharray: 3 4; opacity: .45; }
   .flowwrap .farrow { fill: var(--muted); }
   .flowwrap .flabel { fill: var(--muted); font-size: 10px; pointer-events: none; }
   .flowwrap .dim { opacity: .12; }
@@ -343,6 +360,7 @@
   .tile.sel { background: var(--row-sel); }
   .tile .tn { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
   .tile .tx { color: var(--muted); overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+  .tile button[data-reload] { margin: 2px 0 2px 4px; padding: 0 6px; font-size: 11px; }
   .runs { display: flex; flex-direction: column; gap: 2px; }
   .run { padding: 3px 6px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; }
   .run:hover { background: var(--row-hover); }
@@ -664,6 +682,7 @@
   <div class="hrow">
     <h1>FunscriptToolbox &middot; Subtitles</h1>
     <button id="rescanBtn" class="mini" title="Looks again for scenes on disk: the new ones are started, and the blocked ones are checked again (ex. their manual-input file is now there). The other scenes are not touched.">&#8635; Rescan</button>
+    <button id="reloadAllBtn" class="mini primary" style="display:none" title="The scenes whose configuration files changed since they started (⚙): started again with the new configuration">&#8635; Reload all</button>
     <button id="closeBtn" class="mini">Close</button>
     <span id="serverBox" style="display:none">
       <span class="tag" title="Started with --runasserver: the application can't be closed from the page (it keeps running, 'Rescan' starts the new scenes). Stop it by ending its process.">server</span>
@@ -762,20 +781,21 @@
   var stickToBottom = true;
   var heldBy = {}, waitBy = {};         // nodeId -> [lock]: the locks held / waited by each task
 
+  // (a scene with nothing done in this run: 'untouched' when its .wipsubtitles was saved more than this ago, otherwise 'finished')
+  var UNTOUCHED_AFTER_DAYS = 7;
   // The states of a scene (in the order of the sections)
-  var STATES = ["needs", "running", "waiting", "onhold", "config", "blocked", "stopped", "failed", "finished", "untouched", "inactive"];
-  var LABELS = { needs: "needs you", running: "running", waiting: "waiting", onhold: "on hold", config: "config changed", blocked: "blocked", stopped: "stopped", failed: "failed", finished: "finished", untouched: "untouched", inactive: "inactive" };
+  var STATES =["needs", "running", "waiting", "onhold", "blocked", "stopped", "failed", "finished", "untouched", "inactive"];
+  var LABELS = { needs: "needs you", running: "running", waiting: "waiting", onhold: "on hold", blocked: "blocked", stopped: "stopped", failed: "failed", finished: "finished", untouched: "untouched", inactive: "inactive" };
   var TIPS = {
     needs: "A prompt, a dialog or a review (Review editor) is waiting for you",
     running: "Working right now",
     waiting: "Waiting for a shared resource (lock), or not started yet",
     onhold: "Paused by you ('Pause scene'): saved in its .wipsubtitles, still paused after a restart, until 'Resume scene'",
-    config: "Done, but its configuration files changed on disk since it was started (in the Config tab or by hand). Right click on the title of this section: Reload all (started again with the new configuration); or Retry one scene",
     blocked: "Done for now, but a worker can't run yet (something it needs is missing)",
     stopped: "Stopped by you",
     failed: "Ended with an error",
-    finished: "All the enabled workers ran (or were already done), and something was done in this run",
-    untouched: "Nothing new in this run: all the workers were already done (or only refreshed, because of 'CanBeUpdated')",
+    finished: "All the enabled workers ran or were already done: something was done in this run, or in the last " + UNTOUCHED_AFTER_DAYS + " days",
+    untouched: "Nothing done in this run nor in the last " + UNTOUCHED_AFTER_DAYS + " days: all the workers were already done",
     inactive: "No enabled worker in its configuration: nothing is done for it (enable workers in the configuration of its folder, then Retry or Rescan)"
   };
   var filters = {}; STATES.forEach(function (s) { filters[s] = true; });
@@ -880,12 +900,8 @@
   // ---- State of a scene ----
   // 'Pause scene' (on hold: saved in its .wipsubtitles)
   function isHeld(r) { return (state.pausedScenes || []).indexOf(r.name) >= 0; }
-  // (done, and its configuration files changed since it was started: in the section 'config changed', to be started again with them)
-  var CONFIG_RELOADABLE = { blocked: 1, stopped: 1, failed: 1, finished: 1, untouched: 1, inactive: 1 };
-  function sceneState(r) {
-    var st = baseSceneState(r);
-    return r.configChange && CONFIG_RELOADABLE[st] ? "config" : st;
-  }
+  // (its configuration files changed since it was started: not a state, it stays in its section, with ⚙ and '↻ Reload')
+  function sceneState(r) { return baseSceneState(r); }
   function baseSceneState(r) {
     if (r.inactive) return "inactive";                                  // no enabled worker: not started
     // (on hold: when it's paused at its safe point, or not running anymore; until then, it's still working)
@@ -902,9 +918,11 @@
     // (blocked, waiting for something the user does in the page, ex. a review in the Timing editor)
     if (direct.some(function (k) { return k.kind === "Worker" && k.state === "Blocked" && k.userAction; })) return "needs";
     if (direct.some(function (k) { return k.kind === "Worker" && k.state === "Blocked"; })) return "blocked";
-    // Untouched: no worker really did something (all already done, or only refreshed because of 'CanBeUpdated')
+    // Untouched: no worker really did something (all already done, or only refreshed because of 'CanBeUpdated'), and the scene was
+    // last saved more than UNTOUCHED_AFTER_DAYS ago (a scene worked on recently stays 'finished')
     var workers = direct.filter(function (k) { return k.kind === "Worker"; });
-    if (workers.every(function (k) { return k.state === "Skipped" || (k.state === "Succeeded" && k.refreshOnly); })) return "untouched";
+    if (r.workAgeDays != null && r.workAgeDays > UNTOUCHED_AFTER_DAYS &&
+      workers.every(function (k) { return k.state === "Skipped" || (k.state === "Succeeded" && k.refreshOnly); })) return "untouched";
     return "finished";
   }
 
@@ -1050,6 +1068,12 @@
     var nextHtml = '&#10140; What\'s next <span class="nbadge" title="' + countTip(nbNext, nbNextItems) + '">' + nbNext + '</span>';
     if ($("wrongBtn")._html !== wrongHtml) { $("wrongBtn").innerHTML = wrongHtml; $("wrongBtn")._html = wrongHtml; }
     if ($("nextBtn")._html !== nextHtml) { $("nextBtn").innerHTML = nextHtml; $("nextBtn")._html = nextHtml; }
+    // ('Reload all': every scene whose configuration changed, done; not only the ones shown by the search / the filters)
+    var reloadable = scenes.filter(function (x) { return canReload(x.root); });
+    var reloadHtml = '&#8635; Reload all (' + reloadable.length + ')';
+    if ($("reloadAllBtn")._html !== reloadHtml) { $("reloadAllBtn").innerHTML = reloadHtml; $("reloadAllBtn")._html = reloadHtml; }
+    $("reloadAllBtn").style.display = reloadable.length ? "" : "none";
+    $("reloadAllBtn")._ids = reloadable.map(function (x) { return x.root.id; });
     $("wrongBtn").style.display = nbErrors ? "" : "none";
     $("nextBtn").style.display = nbNext ? "" : "none";
     $("wrongBtn").className = "mini" + (reportView === "wrong" ? " primary" : "");
@@ -1077,36 +1101,21 @@
         'it\'s in <b>needs you</b>, with a button.</li></ol>';
     board.appendChild(empty);
   }
-  // Right click on the title of the section 'config changed': 'Reload all' (each scene started again, like Retry: its configuration is read again)
-  var boardMenu = document.createElement("div");
-  boardMenu.className = "ctxmenu"; boardMenu.style.display = "none";
-  document.body.appendChild(boardMenu);
-  function hideBoardMenu() { boardMenu.style.display = "none"; }
-  $("board").addEventListener("contextmenu", function (e) {
-    var h = e.target.closest ? e.target.closest("#sec-config h2") : null;
-    if (!h || state.closing) return;
-    e.preventDefault();
-    var list = computeScenes().filter(function (x) { return x.st === "config" && x.match; });
-    if (!list.length) return;
-    boardMenu.innerHTML = '<div class="mi" data-reloadall="1" title="Each scene is started again (like Retry), with its configuration read again">&#8635; Reload all (' + list.length + ')</div>';
-    boardMenu._ids = list.map(function (x) { return x.root.id; });
-    boardMenu.style.display = "";
-    boardMenu.style.left = Math.min(e.clientX, window.innerWidth - boardMenu.offsetWidth - 4) + "px";
-    boardMenu.style.top = Math.min(e.clientY, window.innerHeight - boardMenu.offsetHeight - 4) + "px";
+  // A scene whose configuration files changed since it started (⚙): '↻ Reload' on it (first), '↻ Reload all' in the top bar. Started again
+  // with the new configuration; a scene that runs / is on hold first ends at its next safe point (still on hold after)
+  function canReload(r) { return !state.closing && r.configChange === "changed"; }
+  function reloadScene(id) { return fetch("/api/reload/" + id, { method: "POST" }); }
+  function reloadButton(r) {
+    return '<button class="mini primary" data-reload="' + r.id + '" title="Its configuration files changed since it started: start it again with the new configuration">&#8635; Reload</button>';
+  }
+  $("reloadAllBtn").addEventListener("click", function () {
+    ($("reloadAllBtn")._ids || []).forEach(reloadScene);
+    $("reloadAllBtn").style.display = "none";
   });
-  boardMenu.addEventListener("mousedown", function (e) { e.stopPropagation(); });
-  boardMenu.addEventListener("click", function (e) {
-    if (!e.target.closest || !e.target.closest("[data-reloadall]")) return;
-    var ids = boardMenu._ids || [];
-    hideBoardMenu();
-    ids.forEach(function (id) { fetch("/api/retry/" + id, { method: "POST" }); });
-  });
-  window.addEventListener("mousedown", hideBoardMenu);
-  window.addEventListener("blur", hideBoardMenu);
   /// The configuration files of the scene changed since it was started (see WebUiOutput.SetSceneConfigChange): the text of its tooltip
   function configChangeText(r) {
     return r.configChange === "changed"
-      ? "Its configuration files changed on disk since it was started: Retry (once it's done) to use the new configuration"
+      ? "Its configuration files changed since it started: ↻ Reload (once it's done) to use the new configuration"
       : r.configChange;
   }
   function nameHtml(r) {
@@ -1123,12 +1132,17 @@
       if (action.indexOf("timing:") === 0)
         button = '<button class="mini primary" data-useraction="' + esc(action) + '" data-root="' + r.id + '" title="' + esc(actionWorker.reason || "") + '">&#9998; Review</button>';
       // (a value of the configuration of the step to set: its Config tab, the editor on the value)
-      // (configall: a value of the whole configuration, ex. the source of an alias, a step without box in the Flow)
+      // (configall: a value of the whole configuration, ex. the choice made by a choice, a step without box in the Flow)
       else if (action.indexOf("config:") === 0 || action.indexOf("configall:") === 0)
         button = '<button class="mini primary" data-useraction="' + esc(action) + '" data-root="' + r.id + '" data-node="' + actionWorker.id + '" title="' + esc(actionWorker.reason || "") + '">&#9881; Set value</button>';
+      // (a choice to make: a popup with its choices)
+      else if (action.indexOf("choice:") === 0)
+        button = '<button class="mini primary" data-useraction="' + esc(action) + '" data-root="' + r.id + '" data-reason="' + esc(actionWorker.reason || "") + '" title="' + esc(actionWorker.reason || "") + '">&#9671; Choose</button>';
       // (an API key to enter: saved in the .private.config)
       else if (action.indexOf("privatekey:") === 0)
         button = '<button class="mini primary" data-useraction="' + esc(action) + '" data-root="' + r.id + '" data-reason="' + esc(actionWorker.reason || "") + '" title="' + esc(actionWorker.reason || "") + '">&#128273; ' + (action.indexOf(",") >= 0 ? "Enter a key" : "Enter key") + '</button>';
+      // (its configuration changed since: maybe already what it waits for, ex. a choice made: 'Reload' first, the action after)
+      if (canReload(r)) button = reloadButton(r) + button.replace('class="mini primary"', 'class="mini"');
       return {
         key: r.id, cls: "run" + sel, title: sceneTip(r),
         html: '<div class="rh"><span class="sd needs"></span>' + nameHtml(r) + errors + button +
@@ -1143,7 +1157,7 @@
       var worker = kids(r).filter(isActive).filter(function (k) { return !k.background; })[0];
       return {
         key: r.id, cls: "run" + sel, title: sceneTip(r),
-        html: '<div class="rh"><span class="sd ' + x.st + '"></span>' + nameHtml(r) + errors +
+        html: '<div class="rh"><span class="sd ' + x.st + '"></span>' + nameHtml(r) + errors + (canReload(r) ? reloadButton(r) : "") +
           '<span class="wk">' + esc(worker ? worker.name : "") + '</span>' + elapsedSpan(r) + '</div>' + lines
       };
     }
@@ -1157,10 +1171,8 @@
     } else if (x.st === "failed") {
       var failed = kids(r).filter(function (k) { return k.state === "Failed"; })[0];
       if (failed) extra = '<span class="tx" title="' + esc(failed.name + (failed.reason ? ": " + failed.reason : "")) + '">' + esc(failed.name) + '</span>';
-    } else if (x.st === "config") {
-      extra = '<span class="tx" title="' + esc(configChangeText(r)) + '">' + (r.configChange === "changed" ? "was " + esc(LABELS[baseSceneState(r)]) : "can't be read") + '</span>';
     }
-    return { key: r.id, tag: "span", cls: "tile" + sel, title: sceneTip(r), html: nameHtml(r) + extra + errors };
+    return { key: r.id, tag: "span", cls: "tile" + sel, title: sceneTip(r), html: nameHtml(r) + extra + errors + (canReload(r) ? reloadButton(r) : "") };
   }
   function renderBoard(scenes) {
     ensureSections();
@@ -1364,12 +1376,12 @@
   // (built by the server from the configuration of the scene; the states come from the task tree)
   // (output files hidden by default; a new key: the choices saved with the old defaults are not used)
   // (the output files shown by default: a new user, nothing saved in the browser yet)
-  var flowOpts = { files: true, disabled: false };
+  var flowOpts = { files: true, disabled: false, choices: true };
   try { var savedFlow = JSON.parse(localStorage.getItem("fstFlowOpts2") || "null"); if (savedFlow) for (var fk in flowOpts) if (typeof savedFlow[fk] === "boolean") flowOpts[fk] = savedFlow[fk]; } catch (e) { }
   var flowFocus = null, flowFocusDir = "up", flowZoom = 1, flowLastKey = null;
   var flowCounts = {};   // (the number of items of each track: "track:x" -> { n, done })   // (focus: "up" = what it needs, "down" = what uses it)
   // (transcriptions and translations: the same icon, timed items with text; the tooltip of the box says which one)
-  var FLOW_ICONS = { video: "🎬", audio: "♪", track: "💬", file: "📄", sources: "?" };
+  var FLOW_ICONS = { video: "🎬", audio: "♪", track: "💬", file: "📄", sources: "?", choice: "" };
 
   // The state of a worker of the graph (from its task in the tree)
   function flowWorkerStatus(w) {
@@ -1387,15 +1399,28 @@
   function buildFlowGraph(flow) {
     var nodes = {}, edges = [];
     var visible = {};
+    var dataByKey = {}; flow.data.forEach(function (d) { dataByKey[d.key] = d; });
+    // The choices (◇): the tracks of their choices, in the order of the choices, and the workers that produce them (shown with 'Choices',
+    // even when they are disabled; kept together under the diamond by layoutFlow)
+    var choiceGroups = [], memberWorkers = {};
+    flow.data.forEach(function (d) {
+      if (d.kind !== "choice") return;
+      var tracks = flow.edges.filter(function (e) { return e.to === d.key && dataByKey[e.from]; }).map(function (e) { return e.from; });
+      tracks.sort(function (a, b) { return (d.steps || []).indexOf(dataByKey[a].name) - (d.steps || []).indexOf(dataByKey[b].name); });
+      var workers = tracks.map(function (t) { var pe = flow.edges.filter(function (e) { return e.to === t && !dataByKey[e.from]; })[0]; return pe ? pe.from : null; });
+      choiceGroups.push({ choice: d.key, tracks: tracks, workers: workers.filter(function (w) { return !!w; }) });
+      if (flowOpts.choices) workers.forEach(function (w) { if (w) memberWorkers[w] = true; });
+    });
     flow.workers.forEach(function (w) {
-      if (!w.enabled && !flowOpts.disabled) return;
+      if (!w.enabled && !flowOpts.disabled && !memberWorkers[w.key]) return;
       visible[w.key] = w;
       nodes[w.key] = { key: w.key, type: "worker", w: w, order: w.order, status: flowWorkerStatus(w) };
     });
-    var dataByKey = {}; flow.data.forEach(function (d) { dataByKey[d.key] = d; });
-    var prod = {}, cons = {}, hasHiddenProducer = {};
+    var prod = {}, cons = {}, hasHiddenProducer = {}, choiceIn = {};
     flow.edges.forEach(function (e) {
-      if (visible[e.from] && dataByKey[e.to]) (prod[e.to] = prod[e.to] || []).push({ w: e.from, role: e.role });
+      // (a track (or the diamond of another choice) => the diamond of a choice: 'off' when it's not in the choice made)
+      if (dataByKey[e.from] && dataByKey[e.to]) (choiceIn[e.to] = choiceIn[e.to] || []).push({ d: e.from, role: e.role, off: !!e.off });
+      else if (visible[e.from] && dataByKey[e.to]) (prod[e.to] = prod[e.to] || []).push({ w: e.from, role: e.role });
       else if (dataByKey[e.to] && !dataByKey[e.from]) hasHiddenProducer[e.to] = true;   // (produced by a disabled worker, not shown)
       else if (dataByKey[e.from] && visible[e.to]) (cons[e.from] = cons[e.from] || []).push({ w: e.to, role: e.role });
     });
@@ -1405,12 +1430,38 @@
       return { key: d.key, type: "data", d: d, avail: avail };
     };
     flow.data.forEach(function (d) {
+      if (d.kind === "choice") return;   // (after the tracks it chooses from, see below)
       var p = prod[d.key] || [], c = cons[d.key] || [];
       if (!p.length && !c.length) return;
       if (!p.length && hasHiddenProducer[d.key]) return;   // (only produced by hidden disabled workers: hidden too, with its arrows)
       if (d.kind === "file" && p.length && !flowOpts.files) return;   // (an output file, hidden)
       nodes[d.key] = dataNode(d, p);
       p.forEach(function (pp) { edges.push({ from: pp.w, to: d.key, label: pp.role }); });
+      c.forEach(function (cc) { edges.push({ from: d.key, to: cc.w, label: cc.role }); });
+    });
+    // The choices: a diamond, from the tracks of its choices that are shown (the others: their step is disabled, hidden), to the steps that
+    // use it. Available: the track chosen is available; nothing chosen yet: 'none'
+    flow.data.forEach(function (d) {
+      if (d.kind !== "choice") return;
+      var ins = (choiceIn[d.key] || []).filter(function (x) { return !!nodes[x.d]; }), c = cons[d.key] || [];
+      if (!ins.length && !c.length) return;
+      // (the track of the choice made: its Step, 'chosen'; its AlsoRuns: 'runs with it')
+      var chosen = ins.filter(function (x) { return x.role === "chosen"; })[0];
+      if (!flowOpts.choices) {
+        // (no diamond: the steps after it are linked to the track chosen (through the other choices it uses), with the name it gives)
+        var trackKey = null, seen = {};
+        for (var k = d.key; k && !seen[k]; ) {
+          seen[k] = true;
+          var x = (choiceIn[k] || []).filter(function (y) { return y.role === "chosen"; })[0];
+          k = x ? x.d : null;
+          if (k && dataByKey[k] && dataByKey[k].kind !== "choice") { trackKey = k; break; }
+        }
+        // (the label already says the name, see SceneFlowGraph: "timings (as 'speech-transcription')")
+        if (trackKey && nodes[trackKey]) c.forEach(function (cc) { edges.push({ from: trackKey, to: cc.w, label: cc.role }); });
+        return;
+      }
+      nodes[d.key] = { key: d.key, type: "data", d: d, avail: d.selected == null ? "none" : chosen ? nodes[chosen.d].avail : "no" };
+      ins.forEach(function (x) { edges.push({ from: x.d, to: d.key, label: x.role, off: x.off }); });
       c.forEach(function (cc) { edges.push({ from: d.key, to: cc.w, label: cc.role }); });
     });
     // (a step whose result has a box (its track, its audio, its file): the box of the step shows only what it does, its type)
@@ -1422,10 +1473,10 @@
     var merged = {};
     edges.forEach(function (e) {
       var k = e.from + ">" + e.to;
-      if (!merged[k]) merged[k] = { from: e.from, to: e.to, labels: [] };
+      if (!merged[k]) merged[k] = { from: e.from, to: e.to, labels: [], off: !!e.off };
       if (e.label && merged[k].labels.indexOf(e.label) < 0) merged[k].labels.push(e.label);
     });
-    return { nodes: nodes, edges: Object.keys(merged).map(function (k) { return merged[k]; }) };
+    return { nodes: nodes, edges: Object.keys(merged).map(function (k) { return merged[k]; }), groups: flowOpts.choices ? choiceGroups : [] };
   }
 
   /// The name of a box of the Flow graph, on at most 'maxLines' lines of at most 'max' characters: cut before the id of a step ("Quick
@@ -1455,6 +1506,7 @@
   /// A step: what it does, its type (ex. "TranscriberAudioFullAI"); its id only when what it produces has no box (ex. an output, the
   /// files hidden): otherwise what it produces is just below (its name is in the tooltip)
   function flowNodeLines(n) {
+    if (n.type !== "worker" && n.d.kind === "choice") return flowLabelLines(n.d.output || n.d.label || n.d.name, 20, 2);
     if (n.type !== "worker") return flowLabelLines((FLOW_ICONS[n.d.kind] || "") + " " + n.d.name, 24, 2);
     var label = n.ownDataShown ? n.w.type : n.w.type + " '" + (n.w.id || "") + "'";
     return flowLabelLines(label, 30, 3);
@@ -1473,11 +1525,16 @@
     g.edges.forEach(function (e) { (preds[e.to] = preds[e.to] || []).push(e.from); (succs[e.from] = succs[e.from] || []).push(e.to); });
     var layer = {};
     var isWorker = function (k) { return g.nodes[k].type === "worker"; };
+    // (a data after other data: a choice after the tracks it chooses from; 'visiting': never in a loop)
+    var visiting = {};
     function dataLayer(k) {
       if (layer[k] != null) return layer[k];
-      var ps = (preds[k] || []).filter(function (p) { return layer[p] != null; });
-      if (!ps.length) return null;
-      layer[k] = Math.max.apply(null, ps.map(function (p) { return layer[p]; })) + 1;
+      if (visiting[k]) return null;
+      visiting[k] = true;
+      var ls = (preds[k] || []).map(function (p) { return isWorker(p) ? layer[p] : dataLayer(p); }).filter(function (l) { return l != null; });
+      delete visiting[k];
+      if (!ls.length) return null;
+      layer[k] = Math.max.apply(null, ls) + 1;
       return layer[k];
     }
     var workers = Object.keys(g.nodes).filter(isWorker).sort(function (a, b) { return g.nodes[a].order - g.nodes[b].order; });
@@ -1533,11 +1590,26 @@
     }
     // A last pass from the top: the final order follows the boxes above (what the eye follows)
     for (var l3 = 1; l3 < cols.length; l3++) { sortRow(cols[l3], preds, succs); setPos(); }
+    // The choices (◇): their workers side by side, their tracks too (in the order of the choices), where the first of them was
+    var groups = (g.groups || []).map(function (gr) {
+      return { choice: gr.choice, tracks: gr.tracks.filter(function (k) { return !!g.nodes[k]; }), workers: gr.workers.filter(function (k) { return !!g.nodes[k]; }) };
+    }).filter(function (gr) { return !!g.nodes[gr.choice]; });
+    var together = function (keys) {
+      if (keys.length < 2 || keys.some(function (k) { return layer[k] !== layer[keys[0]]; })) return;
+      var row = cols[layer[keys[0]]];
+      var at = Math.min.apply(null, keys.map(function (k) { return row.indexOf(k); }));
+      var rest = row.filter(function (k) { return keys.indexOf(k) < 0; });
+      at = Math.min(at, rest.length);
+      cols[layer[keys[0]]] = rest.slice(0, at).concat(keys, rest.slice(at));
+    };
+    groups.forEach(function (gr) { together(gr.workers); together(gr.tracks); });
+    setPos();
 
     // Coordinates: top to bottom (a level = a row, its nodes side by side, centered); vertical scrolling is more natural in the pane
     // (a name on 2 lines: a box 14 px higher)
     var size = function (k) {
       var extra = (flowNodeLines(g.nodes[k]).length - 1) * 14;
+      if (g.nodes[k].type === "data" && g.nodes[k].d.kind === "choice") return { w: 180, h: 44 + extra };   // (a diamond: its text in the middle)
       return isWorker(k) ? { w: 190, h: 32 + extra } : { w: 150, h: 22 + extra };
     };
     var GAP_X = 16, GAP_Y = 44;
@@ -1554,6 +1626,31 @@
       });
       y += rowH[ri] + GAP_Y;
     });
+    // A box put at a place (its center): the other boxes of its row moved aside if needed (in the same order)
+    var centerAt = function (k, center) {
+      var b = boxes[k], row = cols[b.layer], i = row.indexOf(k);
+      b.x = center - b.w / 2;
+      for (var r = i + 1; r < row.length; r++) { var p = boxes[row[r - 1]], c = boxes[row[r]]; c.x = Math.max(c.x, p.x + p.w + GAP_X); }
+      for (var l4 = i - 1; l4 >= 0; l4--) { var n2 = boxes[row[l4 + 1]], c2 = boxes[row[l4]]; c2.x = Math.min(c2.x, n2.x - c2.w - GAP_X); }
+    };
+    // The choices: each track under its worker, the diamond centered under the tracks
+    groups.forEach(function (gr) {
+      gr.tracks.forEach(function (t) {
+        var w = (preds[t] || []).filter(function (p) { return gr.workers.indexOf(p) >= 0 && boxes[p]; })[0];
+        if (w && boxes[t]) centerAt(t, boxes[w].x + boxes[w].w / 2);
+      });
+      var ts = gr.tracks.map(function (k) { return boxes[k]; }).filter(function (x) { return !!x; });
+      if (!boxes[gr.choice] || !ts.length) return;
+      var left = Math.min.apply(null, ts.map(function (t) { return t.x; })), right = Math.max.apply(null, ts.map(function (t) { return t.x + t.w; }));
+      centerAt(gr.choice, (left + right) / 2);
+    });
+    // (moved aside: maybe past the edges, everything shifted / the width adjusted)
+    var keysAll = Object.keys(boxes);
+    if (groups.length && keysAll.length) {
+      var minX = Math.min.apply(null, keysAll.map(function (k) { return boxes[k].x; }));
+      if (minX < 16) keysAll.forEach(function (k) { boxes[k].x += 16 - minX; });
+      W = Math.max(W, Math.max.apply(null, keysAll.map(function (k) { return boxes[k].x + boxes[k].w; })) + 16);
+    }
     return { boxes: boxes, width: W, height: y - GAP_Y + 12, preds: preds, succs: succs };
   }
 
@@ -1570,7 +1667,7 @@
   function flowSubGraph(g, key, dir) {
     var set = flowRelated(key, g.edges, dir), nodes = {};
     Object.keys(g.nodes).forEach(function (k) { if (set[k]) nodes[k] = g.nodes[k]; });
-    return { nodes: nodes, edges: g.edges.filter(function (e) { return set[e.from] && set[e.to]; }) };
+    return { nodes: nodes, edges: g.edges.filter(function (e) { return set[e.from] && set[e.to]; }), groups: g.groups };
   }
 
   function flowSvg(g, lay) {
@@ -1598,6 +1695,11 @@
       Object.keys(byNode).forEach(function (k) {
         var es = byNode[k].sort(function (x, y) { return centerX(x[other]) - centerX(y[other]); });
         var bx = lay.boxes[k], margin = Math.min(24, bx.w / 6);
+        // (a diamond: all its arrows at its top / bottom tip)
+        if (g.nodes[k] && g.nodes[k].type === "data" && g.nodes[k].d.kind === "choice") {
+          es.forEach(function (e) { ports[e.from + ">" + e.to] = bx.x + bx.w / 2; });
+          return;
+        }
         es.forEach(function (e, i) {
           ports[e.from + ">" + e.to] = es.length === 1 ? bx.x + bx.w / 2 : bx.x + margin + (bx.w - 2 * margin) * i / (es.length - 1);
         });
@@ -1637,7 +1739,7 @@
         from: e.from, to: e.to,
         text: (e.labels.length ? e.labels.join(", ") + "  ·  " : "") + nodeName(e.from) + " → " + nodeName(e.to) + (back ? "  (from a worker later in the configuration)" : "")
       };
-      parts.push('<path d="' + d + '" class="fedge' + (back ? " back" : "") + (dim ? " dim" : "") + '"' + ends + ' marker-end="url(#farr)"/>');
+      parts.push('<path d="' + d + '" class="fedge' + (back ? " back" : "") + (e.off ? " off" : "") + (dim ? " dim" : "") + '"' + ends + ' marker-end="url(#farr)"/>');
       // (an invisible wider line over the arrow: easier to point at with the mouse; drawn after all the arrows)
       hits.push('<path d="' + d + '" class="fhit"' + ends + '/>');
       if (e.labels.length) {
@@ -1670,6 +1772,23 @@
         parts.push('<g class="fnode fw st-' + st.cls + (dim ? " dim" : "") + (flowFocus === k ? " focus" : "") + '" data-fkey="' + k + '">' +
           '<title>' + esc(tip) + '</title><rect x="' + b.x + '" y="' + b.y + '" width="' + b.w + '" height="' + b.h + '" rx="6"/>' +
           flowNodeText(b, flowNodeLines(n)) + costBadge + '</g>');
+      } else if (n.d.kind === "choice") {
+        // A choice (Choice): a diamond (UML decision), the name it gives (or its id) in the middle
+        var cd = n.d, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+        var copts = cd.options || [], cchosen = copts.filter(function (o) { return o.id === cd.selected; })[0];
+        var chosenSteps = cchosen ? cchosen.steps || [] : [];
+        var notRun = (cd.steps || []).filter(function (s) { return chosenSteps.indexOf(s) < 0; });
+        var csug = copts.filter(function (o) { return o.id === cd.suggested; })[0];
+        var ctip = "Choice '" + cd.name + "'" + (cd.output ? " (gives '" + cd.output + "')" : "") + ": " + (!cchosen
+          ? "nothing chosen yet, one of:" + copts.map(function (o) { return "\n  " + o.label + (o === csug ? " ★ suggested" : "") + (o.details ? ": " + o.details : ""); }).join("")
+          : "'" + cchosen.label + "' is chosen: " + chosenSteps.join(", ") + " run" + (cchosen.settings && cchosen.settings.length ? ", with its settings for " + cchosen.settings.join(", ") : "") +
+            (notRun.length ? "; not run: " + notRun.join(", ") : "")) +
+          "\n" + (cd.output ? "The steps after it use '" + cd.output + "': the track of the step chosen. " : "") + "To choose another one: click, then the tab 'Config'.";
+        var clines = flowNodeLines(n), clineH = 13, cy0 = cy + 4 - (clines.length - 1) * clineH / 2;
+        parts.push('<g class="fnode fd int k-choice av-' + n.avail + (dim ? " dim" : "") + (flowFocus === k ? " focus" : "") + '" data-fkey="' + k + '">' +
+          '<title>' + esc(ctip) + '</title>' +
+          '<polygon points="' + cx + ',' + b.y + ' ' + (b.x + b.w) + ',' + cy + ' ' + cx + ',' + (b.y + b.h) + ' ' + b.x + ',' + cy + '"/>' +
+          '<text text-anchor="middle">' + clines.map(function (l, i) { return '<tspan x="' + cx + '" y="' + (cy0 + i * clineH) + '">' + esc(l) + '</tspan>'; }).join("") + '</text></g>');
       } else {
         var dd = n.d;
         var dtip = dd.kind + ": " + dd.name + (n.avail === "input" ? "\n(an input of the scene: produced by no worker)" : n.avail === "yes" ? "\n(available)" : "\n(not produced yet)") +
@@ -2030,7 +2149,8 @@
   /// show: "all", "overrides" (written in an override file / a shortcut) or "user" (written in a .override.user.config)
   /// rows: the values shown (path -> where they are), edit: the value being changed, notice: the result of the last change
   var flowConfig = { sceneId: null, key: null, data: null, dataId: 0, loading: false, open: {}, search: "", defaults: true, show: "all", rows: {}, edit: null, notice: null };
-  function isConfigKey(key) { return /^w\d+$/.test(key || "") || key === CFG_ALL; }
+  // (a choice: its configuration, see SceneConfigView.FindRunningWorker)
+  function isConfigKey(key) { return /^w\d+$/.test(key || "") || /^choice:/.test(key || "") || key === CFG_ALL; }
   // (no box selected in the graph: the whole configuration of the scene, all its steps, read-only; see SceneConfigView.WholeConfigKey)
   var CFG_ALL = "all";
   function inspHasBox() { return !!flowInspect.key && flowInspect.sceneId === selectedId; }
@@ -2105,6 +2225,7 @@
   function cfgTitle(n) {
     var lines = flowConfig.docs ? [] : cfgDocLines(n);
     if (lines.length) lines.push("");
+    if (n.note) lines.push(n.note, "");
     if (n.d) lines.push("Written in no file: the default value of the code.");
     else if (n.lv) {
       var s = cfgSource(n.lv);
@@ -2179,8 +2300,12 @@
       Object.keys(c._lvs).forEach(function (l) { levels[l] = true; });
       return shown;
     });
+    // (the object itself replaced by a file, ex. 'Engine': another '$ref': an override, its level with the ones inside)
+    var replaced = !!(n.h && n.h.length) && cfgPassesOptions(n);
+    if (replaced && n.lv) levels[n.lv] = true;
     n._lvs = levels;
     if (n._kids.length) return true;
+    if (replaced && selfMatch) return true;
     // (an empty container, or all its content hidden: shown only without a filter, if the options allow it)
     return !cfgOnlySome() && cfgPassesOptions(n) && selfMatch && (n.c.length === 0 || (!filter && flowConfig.defaults));
   }
@@ -2190,15 +2315,25 @@
   }
   /// ctx: where the row is (segs: the names from the step; ref: the shared object it's in; arrAny / arrSinceRef: a list on the way)
   function cfgRows(n, path, depth, expandAll, out, ctx) {
-    var isContainer = !!n.c, open = expandAll || !!flowConfig.open[path];
+    var isContainer = !!n.c;
+    // A prompt (AIPrompt): one row, its text as the AI receives it (its Text, with its Transforms: see SceneConfigView.AddPromptInfo);
+    // ✎ edits that text (saved as changes), ⇄ another prompt, ↶ your edits (otherwise your override of the prompt); ▸ (only when
+    // clicked, not opened by a filter): its changes, one line each (see cfgPromptChanges)
+    var pt = isContainer && n.ty === "AIPrompt" ? n.c.filter(function (c) { return c.n === "Text" && !c.c; })[0] || null : null;
+    var ptChanges = pt ? cfgPromptChanges(n) : null;
+    var open = pt ? !!flowConfig.open[path] && ptChanges.length > 0 : expandAll || !!flowConfig.open[path];
     var cls = "cfrow" + (isContainer ? " cont" : "") + (n.d ? " def" : "") + (n.u ? " unused" : "");
     var isLong = !isContainer && n.v != null && (n.v.length > 60 || n.v.indexOf("\n") >= 0);
     if (isLong) cls += " long" + (flowConfig.open[path] ? " open" : "");
+    var ptPath = pt ? path + "/" + pt.n : null;
+    var ptRevert = pt ? cfgRevertInfo(pt) : null;
+    // (its level: the one of your edits, otherwise the one of the prompt when a file replaced it, otherwise the one of its text)
+    var rowLevel = !pt ? n.lv : ptRevert ? pt.lv : (n.h && n.h.length ? n.lv : pt.lv);
     // (the level just before the name: indented with it)
     var html = '<div class="' + cls + '" data-cfpath="' + esc(path) + '" title="' + esc(cfgTitle(n)) + '">' +
       '<span class="cfind" style="width:' + (depth * 14) + 'px"></span>' +
-      '<span class="cftog">' + (isContainer && n.c.length ? (open ? "▾" : "▸") : "") + '</span>' +
-      cfgBadge(n.lv, n.d, "", cfgAdded(n)) +
+      '<span class="cftog">' + (isContainer && (pt ? ptChanges.length : n.c.length) ? (open ? "▾" : "▸") : "") + '</span>' +
+      cfgBadge(rowLevel, n.d, "", cfgAdded(pt && rowLevel === pt.lv ? pt : n)) +
       '<span class="cfname">' + esc(n.n) + '</span>' +
       (!flowConfig.docs && (n.doc || n.tdoc) ? '<span class="cfdocmark">ⓘ</span>' : '');
     if (isContainer) {
@@ -2208,7 +2343,11 @@
       if (n.id) meta.push('<span class="cfref">defines \'' + esc(n.id) + '\'</span>');
       if (n.k === "arr") meta.push(n.c.length + " item(s)");
       html += '<span class="cfmeta">' + meta.join(" · ") + '</span>';
-      if (!open) {
+      if (pt) {
+        html += '<span class="cfval vt-str">"' + esc((pt.v || "").replace(/\r?\n/g, " ⏎ ")) + '"</span>';
+        if (pt.note) html += '<span class="cfnote">' + esc(pt.note) + '</span>';
+      }
+      else if (!open) {
         // (closed: the levels written inside, to see where the changes are)
         var inside = cfgSortLevels(n._lvs);
         if (inside.length) html += '<span class="cflvs">' + inside.map(function (l) { return cfgBadge(l, false); }).join("") + '</span>';
@@ -2216,6 +2355,8 @@
     } else {
       var shown = n.vt === "str" && !(isLong && flowConfig.open[path]) ? n.v.replace(/\r?\n/g, " ⏎ ") : n.v;
       html += '<span class="cfval vt-' + esc(n.vt || "str") + '">' + (n.vt === "str" ? '"' + esc(shown) + '"' : esc(shown)) + '</span>';
+      // (what the value doesn't say, ex. the 'Enabled' of a step decided by a choice)
+      if (n.note) html += '<span class="cfnote">' + esc(n.note) + '</span>';
     }
     if (n.u) html += '<span class="cfunused">not used</span>';
     if (n.h && n.h.length) {
@@ -2228,40 +2369,90 @@
     // .override.user.config), unless it's in a list (a list is replaced as a whole)
     // (the whole configuration of the scene: a value is written in its 'parent', the step / shared object it's in, or at the root;
     // an item of 'Workers' / 'SharedObjects' itself can't be replaced; nor the key of an item, ex. the 'Id' of a step: n.key)
+    // (a prompt: its text, like its 'Text' row in the details, see cfgPromptTextInfo)
+    var ptInfo = pt ? cfgPromptTextInfo(n, pt, ctx) : null;
+    if (ptInfo) {
+      flowConfig.rows[ptPath] = ptInfo;
+      if (ptInfo.stepOk || ptInfo.sharedOk)
+        html += '<button class="mini cfeditbtn" data-cfedit="' + esc(ptPath) + '" title="Change the text of the prompt (saved as changes of the prompt, in a .override.user.config)">✎</button>';
+    }
     if ((!isContainer || n.oc) && !ctx.isItem && !n.key) {
       var info = { node: n, segs: ctx.segs, ref: ctx.ref, stepOk: !ctx.arrAny, sharedOk: !!ctx.ref && !ctx.arrSinceRef, parent: ctx.parent };
       flowConfig.rows[path] = info;
       if (info.stepOk || info.sharedOk)
-        html += '<button class="mini cfeditbtn" data-cfedit="' + esc(path) + '" title="' + (n.u ? "Remove it from a .override.user.config" : n.oc ? "Choose another object: a shared object, or a new one (written in a .override.user.config)" : "Change this value (written in a .override.user.config)") + '">✎</button>';
+        html += '<button class="mini cfeditbtn" data-cfedit="' + esc(path) + '" title="' + (n.u ? "Remove it from a .override.user.config" : n.oc ? "Choose another object: a shared object, or a new one (written in a .override.user.config)" : "Change this value (written in a .override.user.config)") + '">' + (pt ? "⇄" : "✎") + '</button>';
       // (written in a .override.user.config: ↶ removes it from there, back to the value of the level before)
-      var revert = cfgRevertInfo(n);
+      // (a prompt: your edits of its text first)
+      var revert = ptRevert && ptInfo && (ptInfo.stepOk || ptInfo.sharedOk) ? null : cfgRevertInfo(n);
       if (revert && (info.stepOk || info.sharedOk))
         html += '<button class="mini cfeditbtn" data-cfrevert="' + esc(path) + '" title="' + esc(revert) + '">↶</button>';
     }
+    if (ptRevert && ptInfo && (ptInfo.stepOk || ptInfo.sharedOk))
+      html += '<button class="mini cfeditbtn" data-cfrevert="' + esc(ptPath) + '" title="' + esc(ptRevert) + '">↶</button>';
     out.push(html + '</div>');
     // ('Docs': its documentation under it, aligned with its name)
     if (flowConfig.docs) { var docRow = cfgDocRow(n, depth * 14 + 56, false); if (docRow) out.push(docRow); }
     if (flowConfig.edit && flowConfig.edit.path === path && flowConfig.rows[path]) out.push(cfgEditorHtml(path, flowConfig.rows[path], depth));
+    // (the text of a prompt edited from its row, its details closed: the editor under the row; open: under its 'Text' row)
+    else if (ptInfo && flowConfig.edit && flowConfig.edit.path === ptPath) out.push(cfgEditorHtml(ptPath, ptInfo, depth));
+    // (a prompt: its changes, one line each, instead of its Text / Transforms)
+    if (pt) {
+      if (open) ptChanges.forEach(function (c) {
+        out.push('<div class="cfrow cfptchange"><span class="cfind" style="width:' + ((depth + 1) * 14) + 'px"></span><span class="cftog"></span>' +
+          cfgBadge(c.lv, false) + '<span class="cfname">' + esc(c.name) + '</span><span class="cfmeta">' + esc(c.kind) + '</span>' +
+          (c.old != null ? '<span class="cfval vt-str">"' + esc(c.old) + '"</span><span class="cfptarrow">→</span>' : '') +
+          '<span class="cfval vt-str">"' + esc(c.text) + '"</span></div>');
+      });
+      return;
+    }
     // (the whole configuration: the items of 'Workers' / 'SharedObjects' are the 'parents' of their values, like a step in its own view)
     var isParentList = cfgIsWhole() && ctx.segs.length === 1 && n.k === "arr" && (n.n === "Workers" || n.n === "SharedObjects");
     if (isContainer && open) n._kids.forEach(function (c) {
       cfgRows(c, path + "/" + c.n, depth + 1, expandAll, out, isParentList
         ? { segs: ctx.segs.concat([c.n]), ref: null, arrAny: false, arrSinceRef: false, isItem: true, parent: c.n }
         : {
+          // (a list merged by key (n.lk, ex. the Choices of a choice, by their Id): its items found by their key, their values can be
+          // changed; the item itself can't be replaced)
           segs: ctx.segs.concat([c.n]),
           ref: n.ref || ctx.ref,
-          arrAny: ctx.arrAny || n.k === "arr",
-          arrSinceRef: n.ref ? n.k === "arr" : (ctx.arrSinceRef || n.k === "arr"),
+          arrAny: ctx.arrAny || (n.k === "arr" && !n.lk),
+          arrSinceRef: n.ref ? (n.k === "arr" && !n.lk) : (ctx.arrSinceRef || (n.k === "arr" && !n.lk)),
+          isItem: n.k === "arr" && !!n.lk,
           parent: ctx.parent
         });
     });
   }
 
+  /// The changes of a prompt (its Transforms, see AIPrompt), in their order: { name, lv (where it comes from: a file, a choice), kind, text
+  /// (a short excerpt) }; the ones removed (null) left out
+  function cfgPromptChanges(n) {
+    var transforms = (n.c || []).filter(function (c) { return c.n === "Transforms"; })[0];
+    var child = function (x, name) { return (x.c || []).filter(function (c) { return c.n === name; })[0]; };
+    var short = function (s) { s = (s || "").replace(/\r?\n/g, " ⏎ "); return s.length > 80 ? s.slice(0, 80) + "…" : s; };
+    return ((transforms && transforms.c) || []).map(function (t) {
+      var op = ["Append", "Prepend", "Replace"].map(function (k) { return child(t, k); }).filter(function (x) { return x && x.vt !== "null"; })[0];
+      if (!op) return null;
+      // (a Replace: its old and new texts, shown apart, see cfgRows)
+      return op.c
+        ? { name: t.n, lv: t.lv, kind: op.n, old: short((child(op, "Old") || {}).v), text: short((child(op, "New") || {}).v) }
+        : { name: t.n, lv: t.lv, kind: op.n, text: short(op.v) };
+    }).filter(function (c) { return !!c; });
+  }
+  /// The 'Text' row of a prompt, for its own row (see cfgRows): where it's written, like the children of the prompt (its ctx); null: it
+  /// can't be changed (the key of an item, a list on the way)
+  function cfgPromptTextInfo(n, pt, ctx) {
+    var ref = n.ref || ctx.ref;
+    var arrAny = ctx.arrAny, arrSinceRef = n.ref ? false : ctx.arrSinceRef;
+    var segs = ctx.segs.concat([pt.n]);
+    if (pt.key) return null;
+    return { node: pt, segs: segs, ref: ref, stepOk: !arrAny, sharedOk: !!ref && !arrSinceRef, parent: ctx.parent };
+  }
+
   // ---- Changing a value: written in a .override.user.config (the other files are replaced by a new version) ----
   function cfgDepth(level) { var d = parseInt(level, 10); return isNaN(d) ? 999 : d; }
   /// The .override.user.config of the scene (from the main folder to the folder of the scene), with where they apply
-  function cfgUserLevels() {
-    var list = ((flowConfig.data && flowConfig.data.sources) || []).filter(function (s) { return s.kind === "user"; });
+  function cfgUserLevels(sources) {
+    var list = (sources || (flowConfig.data && flowConfig.data.sources) || []).filter(function (s) { return s.kind === "user"; });
     return list.map(function (s, i) {
       var where = !s.folder ? "the main folder: all the scenes" : i === list.length - 1 ? "'" + s.folder + "': the scenes in this folder (this scene's folder)" : "'" + s.folder + "': the scenes in this folder";
       return { level: s.level, label: s.level + " — " + where + (s.exists ? "" : " (created)"), depth: cfgDepth(s.level) };
@@ -2307,7 +2498,8 @@
         return '<option value="ref:' + esc(s.id) + '"' + (e.obj === "ref:" + s.id ? " selected" : "") + '>' + esc(s.id) + (s.id === n.ref ? " (now)" : "") + ' — ' + esc(s.type) + (s.lv ? ", " + esc(s.lv) : "") + '</option>';
       }).join("") + '</optgroup>' : '') +
       (ch.types.length ? '<option value="#new"' + (e.obj === "#new" ? " selected" : "") + '>New object…</option>' : '') +
-      '<option value="#null"' + (e.obj === "#null" ? " selected" : "") + '>null (no object)</option></select></div>';
+      // (a setting that can't be null, see Node.NotNull: no 'null')
+      (n.nn && e.obj !== "#null" ? '' : '<option value="#null"' + (e.obj === "#null" ? " selected" : "") + '>null (no object)</option>') + '</select></div>';
     if (e.obj === "#new") {
       var copies = ch.shared.filter(function (s) { return s.type === e.newType; });
       h += '<div class="cfedrow"><span class="cfedlbl">Type</span><select data-cfnewtype>' + ch.types.map(function (t) {
@@ -2365,6 +2557,8 @@
       var disabled = e.isNull ? " disabled" : "";
       if (n.t === "bool" || n.t === "enum") {
         var opts = n.t === "bool" ? ["true", "false"] : (n.opts || []);
+        // (a value that is not one of the choices, ex. a hint still to replace '[TOREPLACE-...]': shown as it is, not replaced silently)
+        if (n.t === "enum" && e.value && opts.indexOf(e.value) < 0) opts = [e.value].concat(opts);
         input = '<select data-cfval' + disabled + '>' + opts.map(function (o) { return '<option' + (o === e.value ? " selected" : "") + '>' + esc(o) + '</option>'; }).join("") + '</select>';
       } else if (e.value.indexOf("\n") >= 0 || e.value.length > 80) {
         input = '<textarea data-cfval rows="10" spellcheck="false"' + disabled + '>' + esc(e.value) + '</textarea>';
@@ -2421,6 +2615,189 @@
       })
       .catch(function (ex) { if (flowConfig.edit === e) { e.busy = false; e.error = "Can't save: " + ex; renderInspector(); } });
   }
+  /// A choice (◇, a Choice): its Selected (the choice made) as one button per choice (its DisplayName), and the file it's written in
+  /// (the same file the editor would propose, see cfgOpenEditor)
+  /// A choice (◇, a Choice), read from its configuration (d: the answer of /api/flowconfig for its key): its Selected node, the choices
+  /// (id, label: DisplayName, step), the one made (null: nothing chosen yet), the one suggested, the .override.user.config files (levels) and
+  /// the one to write in (the file that already has Selected when it's one of them, otherwise at least the workflow folder, see cfgOpenEditor)
+  function cfgChoiceInfo(d) {
+    if (!d || !d.tree) return null;
+    var child = function (n, name) { return (n.c || []).filter(function (c) { return c.n === name; })[0]; };
+    var val = function (n, name) { var x = child(n, name); return x && x.vt !== "null" ? x.v : null; };
+    var src = child(d.tree, "Selected");
+    if (!src || !src.opts) return null;
+    var list = child(d.tree, "Choices"), options = [];
+    ((list && list.c) || []).forEach(function (item) {
+      if (val(item, "Id")) options.push({ id: val(item, "Id"), label: val(item, "DisplayName") || val(item, "Id"), details: val(item, "Details"), step: val(item, "Step") });
+    });
+    var same = function (a, b) { return (a || "").toLowerCase() === (b || "").toLowerCase(); };
+    var levels = cfgUserLevels(d.sources);
+    var curDepth = src.d || !src.lv ? 0 : cfgDepth(src.lv);
+    var level = levels.length ? (levels.filter(function (l) { return l.depth >= Math.max(curDepth, 1); })[0] || levels[levels.length - 1]).level : null;
+    // (SaveIn "Scene": the file of the folder of the scene)
+    if (levels.length && val(d.tree, "SaveIn") === "Scene") level = levels[levels.length - 1].level;
+    var srcFile = src.lv && (d.sources || []).filter(function (s) { return s.level === src.lv; })[0];
+    if (srcFile && srcFile.kind === "user") level = src.lv;
+    return {
+      src: src, options: options, levels: levels, level: level, output: val(d.tree, "OutputId"),
+      label: val(d.tree, "DisplayName") || val(d.tree, "OutputId") || val(d.tree, "Id"),
+      selected: options.filter(function (o) { return same(o.id, src.v); })[0] || null,
+      suggested: options.filter(function (o) { return same(o.id, val(d.tree, "Suggested")); })[0] || null
+    };
+  }
+  /// The buttons of the choices (the one made: ◉, the one suggested: ★). pick: buttons to pick one (the popup, saved later): 'picked' is
+  /// shown as chosen, all can be clicked; extra: more attributes of each button
+  function cfgChoiceButtons(ci, attr, pick, picked, extra) {
+    return ci.options.map(function (o) {
+      var cur = pick ? picked === o.id : ci.selected === o, sug = ci.suggested === o;
+      var tip = "'" + o.id + "'" + (o.step ? ": " + o.step : "") + (sug ? "\n★ Suggested" : "") + (cur ? "\nChosen" : pick ? "" : "\nChoose it: Selected = '" + o.id + "', written in the file chosen below");
+      return '<button class="mini' + (cur || (!pick && !ci.selected && sug) ? " primary" : "") + '" ' + (extra || "") + attr + '="' + esc(o.id) + '"' + (cur && !pick ? " disabled" : "") + ' title="' + esc(tip) + '">' +
+        (cur ? "◉ " : "○ ") + esc(o.label) + (sug ? ' <span class="cfsug">★ suggested</span>' : "") +
+        (o.details ? '<span class="chdet">' + esc(o.details) + '</span>' : "") + '</button>';
+    }).join("");
+  }
+  function cfgChoiceLevelSelect(ci, level, attr) {
+    return '<select ' + attr + '>' + ci.levels.map(function (l) {
+      return '<option value="' + esc(l.level) + '"' + (l.level === level ? " selected" : "") + '>' + esc(l.label) + '</option>';
+    }).join("") + '</select>';
+  }
+  function cfgChoiceHtml(key, d) {
+    // (no box selected, the whole configuration: all the enabled choices of the scene, see cfgAllChoices)
+    if (key === CFG_ALL) return cfgAllChoices(d).map(function (x) { return cfgChoiceBlock(x.ci, x.id); }).join("");
+    if (!/^choice:/.test(key || "")) return "";
+    var ci = cfgChoiceInfo(d);
+    return ci ? cfgChoiceBlock(ci, key.substring("choice:".length)) : "";
+  }
+  /// The block of a choice: its name, a button per choice, the file to write in (its own level kept, by choice: flowConfig.chooseLevels)
+  function cfgChoiceBlock(ci, choiceId) {
+    if (!ci.levels.length) return "";
+    var kept = (flowConfig.chooseLevels || {})[choiceId];
+    var level = kept && ci.levels.some(function (l) { return l.level === kept; }) ? kept : ci.level;
+    var attr = 'data-cfchoice="' + esc(choiceId) + '" ';
+    return '<div class="cfchoice"><div title="' + esc("Only the steps of the choice made run. The settings of each choice: in 'Choices' of the choice (its diamond).") + '">' +
+      '<b>◇ ' + esc(ci.label) + '</b>' + (ci.selected ? "" : ' <span class="cfsug">nothing chosen yet</span>') + '</div>' +
+      '<div class="cfchoicebtns">' + cfgChoiceButtons(ci, "data-cfchoose", false, null, attr) + '</div>' +
+      '<div class="cfedrow"><span class="cfedlbl">Written in</span>' + cfgChoiceLevelSelect(ci, level, attr + "data-cfchooselevel") + '</div></div>';
+  }
+  /// The enabled choices in the whole configuration (d: the answer for CFG_ALL): { id, ci } each (see cfgChoiceInfo, on the node of the choice)
+  function cfgAllChoices(d) {
+    if (!d || !d.tree) return [];
+    var workers = (d.tree.c || []).filter(function (n) { return n.n === "Workers"; })[0];
+    var val = function (n, name) { var x = (n.c || []).filter(function (c) { return c.n === name; })[0]; return x && x.vt !== "null" ? x.v : null; };
+    return ((workers && workers.c) || [])
+      .filter(function (w) { return val(w, "Enabled") === "true"; })
+      .map(function (w) { return { id: val(w, "Id"), ci: cfgChoiceInfo({ tree: w, sources: d.sources }) }; })
+      .filter(function (x) { return x.id && x.ci; });
+  }
+  /// 'Choose' of a scene that needs you (choices to make, see NeedsUserException.ChoiceActionPrefix: "choice:<id>,<id>..."): a popup with
+  /// all the choices of the scene with nothing chosen; the ones picked are saved (Selected, in the file chosen for each), then the scene
+  /// starts again (it reads its configuration again)
+  function askChoice(root, choiceIds, reason) {
+    var old = $("chDialog");
+    if (old) old.remove();
+    var ids = choiceIds.split(",").filter(function (s) { return s; }), items = [];
+    var dlg = document.createElement("div");
+    dlg.id = "chDialog"; dlg.className = "pkdlg";
+    dlg.innerHTML = '<div class="pkbox"><div class="pkt">◇ ' + esc(sceneName(root)) + '</div><div class="pkr">Reading the configuration...</div></div>';
+    document.body.appendChild(dlg);
+    var close = function () { dlg.remove(); };
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) close(); });
+    document.addEventListener("keydown", function esc1(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc1); } });
+    var draw = function (error) {
+      var picked = items.filter(function (it) { return it.picked; }).length;
+      dlg.innerHTML = '<div class="pkbox"><div class="pkt">◇ ' + esc(sceneName(root)) + '</div>' +
+        (reason ? '<div class="pkr">' + esc(reason) + '</div>' : '') +
+        items.map(function (it, i) {
+          return '<div class="chsec"><div class="pkr"><b>' + esc(it.ci.label) + '</b></div>' +
+            '<div class="cfchoicebtns chbtns">' + cfgChoiceButtons(it.ci, "data-chchoose", true, it.picked, 'data-chi="' + i + '" ') + '</div>' +
+            '<div class="cfedrow"><span class="pkr">Saved in</span> ' + cfgChoiceLevelSelect(it.ci, it.level, 'data-chlevel="' + i + '"') + '</div></div>';
+        }).join("") +
+        '<div class="pkbtns"><span id="chErr" class="pkerr">' + esc(error || "") + '</span>' +
+        '<button class="mini primary" id="chSave"' + (picked ? "" : " disabled") + '>Save</button><button class="mini" id="chCancel">Cancel</button></div></div>';
+      $("chCancel").onclick = close;
+      dlg.querySelectorAll("[data-chlevel]").forEach(function (s) { s.onchange = function () { items[+s.getAttribute("data-chlevel")].level = s.value; }; });
+      dlg.querySelectorAll("[data-chchoose]").forEach(function (b) {
+        b.onclick = function () { items[+b.getAttribute("data-chi")].picked = b.getAttribute("data-chchoose"); draw(null); };
+      });
+      $("chSave").onclick = function () {
+        dlg.querySelectorAll("button").forEach(function (x) { x.disabled = true; });
+        var todo = items.filter(function (it) { return it.picked; });
+        var next = function (k) {
+          if (k >= todo.length) {
+            // (the scene reads its configuration again: reloaded, also when it's still doing other steps (ended at its next safe point))
+            reloadScene(root.id);
+            close();
+            return;
+          }
+          var it = todo[k];
+          fetch("/api/flowconfig/" + root.id, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ key: "choice:" + it.id, path: ["Selected"], level: it.level, value: it.picked, isNull: false, remove: false, shared: false })
+          })
+            .then(function (r) { return r.ok ? r.json() : r.text().then(function (t) { return { error: t || ("HTTP " + r.status) }; }); })
+            .then(function (res) {
+              if (res.error) { draw("'" + it.ci.label + "': " + res.error); return; }
+              it.saved = true;
+              next(k + 1);
+            })
+            .catch(function (ex) { draw("Can't save it: " + ex); });
+        };
+        next(0);
+      };
+    };
+    Promise.all(ids.map(function (id) {
+      return fetch("/api/flowconfig/" + root.id + "?key=" + encodeURIComponent("choice:" + id))
+        .then(function (r) { return r.json(); })
+        .then(function (d) { return { id: id, d: d, ci: cfgChoiceInfo(d) }; });
+    }))
+      .then(function (list) {
+        var errors = [];
+        list.forEach(function (x) {
+          if (x.d.error || !x.ci) errors.push(x.d.error || "'" + x.id + "' is not in the configuration of the scene.");
+          else if (!x.ci.levels.length) errors.push("No .override.user.config to write '" + x.id + "' in.");
+          else items.push({ id: x.id, ci: x.ci, level: x.ci.level, picked: null });
+        });
+        if (!items.length) { dlg.querySelector(".pkr").textContent = errors.join(" ") || "Nothing to choose."; return; }
+        draw(errors.join(" "));
+      })
+      .catch(function (ex) { dlg.querySelector(".pkr").textContent = "Can't read the configuration: " + ex; });
+  }
+  /// A choice clicked (see cfgChoiceHtml): its Selected written like with the editor (✎ then Save)
+  /// (saved directly, not through the row of Selected: that row is not shown with some filters, ex. 'User overrides only' when nothing
+  ///  is chosen yet); then the scene is reloaded, like with the popup (see askChoice)
+  function cfgChoose(option, choiceId) {
+    var d = flowConfig.data, whole = cfgIsWhole();
+    var found = whole ? cfgAllChoices(d).filter(function (x) { return x.id === choiceId; })[0] : null;
+    var ci = whole ? found && found.ci : cfgChoiceInfo(d);
+    if (!ci || flowConfig.choosing) return;
+    var sel = Array.prototype.filter.call($("flowPanel").querySelectorAll("[data-cfchooselevel]"), function (s) { return s.getAttribute("data-cfchoice") === choiceId; })[0];
+    var level = sel && sel.value ? sel.value : ci.level;
+    var sceneId = flowConfig.sceneId, key = flowConfig.key, choiceKey = "choice:" + choiceId;
+    flowConfig.edit = null;
+    flowConfig.choosing = true;
+    flowConfig.notice = { text: "Saving...", warn: false };
+    renderInspector();
+    var done = function (notice, config) {
+      flowConfig.choosing = false;
+      if (flowConfig.sceneId !== sceneId || flowConfig.key !== key) return;
+      flowConfig.notice = notice;
+      if (config) { flowConfig.data = config; flowConfig.dataId++; }
+      renderInspector();
+    };
+    fetch("/api/flowconfig/" + sceneId, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key: choiceKey, path: ["Selected"], level: level, value: option, isNull: false, remove: false, shared: false })
+    })
+      .then(function (r) { return r.ok ? r.json() : r.text().then(function (t) { return { error: t || ("HTTP " + r.status) }; }); })
+      .then(function (res) {
+        if (res.error) { done({ text: res.error, warn: true }, null); return; }
+        // (the whole configuration: read again (the answer is the configuration of the choice only))
+        done({ text: "Saved in " + level + " (" + res.file + ")." + (res.warning ? " " + res.warning : ""), warn: !!res.warning }, whole ? null : res.config);
+        if (whole) loadFlowConfig(true);
+        reloadScene(sceneId);
+      })
+      .catch(function (ex) { done({ text: "Can't save it: " + ex, warn: true }, null); });
+  }
   function renderConfig(body) {
     var target = cfgTarget();
     var d = flowConfig.sceneId === target.sceneId && flowConfig.key === target.key ? flowConfig.data : null;
@@ -2443,6 +2820,7 @@
     if (target.key === CFG_ALL) html += '<div class="finote cfok">No box selected: the whole configuration of the scene (all its steps, its shared objects...). A value changed here is written in the step or the shared object it\'s in, otherwise at the root.</div>';
     if (flowConfig.notice) html += '<div class="finote ' + (flowConfig.notice.warn ? "" : "cfok") + '">' + esc(flowConfig.notice.text) + '</div>';
     if (d.changed) html += '<div class="finote">The configuration files changed since this scene started: it still uses the values it read then (Retry: it reads them again). Shown: the files as they are now.</div>';
+    html += cfgChoiceHtml(target.key, d);
     if (d.sources && d.sources.length) {
       html += '<details class="cfsrc"' + (flowConfig.sourcesOpen ? " open" : "") + '><summary>Levels (the files read, from the main configuration to the folder of the scene)</summary>' +
         d.sources.map(function (s) {
@@ -2508,6 +2886,7 @@
       '<div class="fpbar">' +
         '<label title="The files written / read by the workers (srt, asig, ...)"><input type="checkbox" data-fopt="files"> Output files</label>' +
         '<label title="The workers that are disabled in the configuration of this scene"><input type="checkbox" data-fopt="disabled"> Disabled workers</label>' +
+        '<label title="The choices (◇, a Choice): the diamond, with all its choices (also the ones not chosen, even without \'Disabled workers\'). Off: the steps after it are linked to the step chosen"><input type="checkbox" data-fopt="choices"> Choices</label>' +
         '<span class="spacer"></span>' +
         '<button class="mini" data-fzoom="-" title="Zoom out">&minus;</button><button class="mini" data-fzoom="fit" title="Fit the width">Fit</button><button class="mini" data-fzoom="+" title="Zoom in">+</button>' +
       '</div>' +
@@ -2724,12 +3103,10 @@
     var r = isFlowMode() ? inspRestartScene() : null;
     b.style.display = r ? "" : "none";
     if (!r) return;
-    var running = !terminal[r.state];
-    b.disabled = running || restartAskedFor === r.id;
+    b.disabled = restartAskedFor === r.id;
     b.title = restartAskedFor === r.id ? "Starting again..."
-      : running ? "The configuration files changed since this scene started, but it's still running: it can be started again once it's done (or stopped)."
-      : "The configuration files changed since this scene started (it still uses the values it read then): start it again, it reads them again.\n\n" +
-        "What is already done is not done again; the step that waited for a value runs with the new one. A step that already ran keeps what it produced (to do it again: 'Redo this step', in its Items tab).";
+      : "The configuration files changed since this scene started (it still uses the values it read then): start it again, it reads them again " +
+        "(running / on hold: at its next safe point). To do a step again: 'Redo this step', in its Items tab.";
   }
 
   function renderInspector() {
@@ -3120,6 +3497,14 @@
   });
   $("board").addEventListener("click", function (e) {
     if (onCancelClick(e)) return;
+    // '↻ Reload': started again with its new configuration (like Retry)
+    var reload = e.target.closest ? e.target.closest("[data-reload]") : null;
+    if (reload) {
+      e.stopPropagation();
+      reload.disabled = true;
+      reloadScene(reload.getAttribute("data-reload"));
+      return;
+    }
     // ('Review': opens the Review editor on that review)
     var action = e.target.closest ? e.target.closest("[data-useraction]") : null;
     if (action) {
@@ -3136,6 +3521,7 @@
         pendingConfigAction = { rootId: root.id, whole: true, path: what.substring("configall:".length), key: null };
         select(root.id, true);
       }
+      else if (root && what.indexOf("choice:") === 0) askChoice(root, what.substring("choice:".length), action.getAttribute("data-reason"));
       else if (what.indexOf("privatekey:") === 0) askPrivateKey(what.substring("privatekey:".length), action.getAttribute("data-reason"));
       return;
     }
@@ -3241,9 +3627,9 @@
     // 'Restart with the new configuration' (see updateRestartButton)
     if (e.target.closest && e.target.closest("#fiRestart")) {
       var rr = inspRestartScene();
-      if (!rr || !terminal[rr.state]) return;
+      if (!rr) return;
       restartAskedFor = rr.id; updateRestartButton();
-      fetch("/api/retry/" + rr.id, { method: "POST" })
+      reloadScene(rr.id)
         .then(function (res) { if (!res.ok) { restartAskedFor = null; updateRestartButton(); } })
         .catch(function () { restartAskedFor = null; updateRestartButton(); });
       return;
@@ -3260,6 +3646,9 @@
       fetch("/api/redostep/" + flowInspect.sceneId + "?key=" + encodeURIComponent(flowInspect.key), { method: "POST" });
       return;
     }
+    // 'Config' tab of a choice (◇): the step that runs, chosen with a click
+    var chooseBtn = e.target.closest && e.target.closest("[data-cfchoose]");
+    if (chooseBtn) { cfgChoose(chooseBtn.getAttribute("data-cfchoose"), chooseBtn.getAttribute("data-cfchoice")); return; }
     // 'Config' tab: a value changed (✎, then Save / Remove / Cancel)
     var cfbtn = e.target.closest && e.target.closest("[data-cfedit], [data-cfrevert], [data-cfsave], [data-cfremove], [data-cfcancel]");
     if (cfbtn) {
@@ -3568,6 +3957,7 @@
   });
   $("flowPanel").addEventListener("change", function (e) {
     var ed = flowConfig.edit, t = e.target;
+    if (t.hasAttribute && t.hasAttribute("data-cfchooselevel")) { (flowConfig.chooseLevels = flowConfig.chooseLevels || {})[t.getAttribute("data-cfchoice")] = t.value; return; }
     if (ed && t.closest && t.closest(".cfeditor")) {
       if (t.hasAttribute("data-cfval")) ed.value = t.value;
       else if (t.hasAttribute("data-cfnull")) { ed.isNull = t.checked; renderInspector(); }

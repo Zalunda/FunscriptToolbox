@@ -302,6 +302,28 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// <summary>The id of the first-level node (scene) that the user asked to start again, or null.</summary>
         public int? ConsumeRetryRequest() => r_retryRequests.TryDequeue(out var id) ? id : (int?)null;
 
+        // ---- 'Reload' of one scene (its configuration changed): started again whatever its state (a scene that runs / is on hold first
+        // ends at its next safe point) ----
+
+        private readonly System.Collections.Concurrent.ConcurrentQueue<int> r_reloadRequests = new System.Collections.Concurrent.ConcurrentQueue<int>();
+
+        internal bool RequestReload(int rootNodeId)
+        {
+            lock (this.Gate)
+            {
+                if (IsClosing)
+                    return false;
+                if (!m_nodesById.TryGetValue(rootNodeId, out var node) || node.Parent != null || !m_roots.Contains(node))
+                    return false;
+            }
+            r_reloadRequests.Enqueue(rootNodeId);
+            r_requestReceived.Set();
+            return true;
+        }
+
+        /// <summary>The id of the first-level node (scene) that the user asked to reload, or null.</summary>
+        public int? ConsumeReloadRequest() => r_reloadRequests.TryDequeue(out var id) ? id : (int?)null;
+
         // ---- 'Redo this step' (the Flow inspector, on a step): what it produced is kept under another id, then the scene is started again ----
 
         private readonly System.Collections.Concurrent.ConcurrentQueue<(int SceneId, string WorkerKey)> r_redoStepRequests = new System.Collections.Concurrent.ConcurrentQueue<(int, string)>();
@@ -1171,6 +1193,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     meta = Info?.Metadata,
                     priority = Info?.PriorityText,
                     inactive = Info?.IsInactive == true,
+                    // (days since its .wipsubtitles was saved, before this run; null: none)
+                    workAgeDays = Info?.WorkLastSavedUtc is DateTime saved ? (DateTime.UtcNow - saved).TotalDays : (double?)null,
                     configError = Info?.ConfigError,
                     configChange = ConfigChange
                 };

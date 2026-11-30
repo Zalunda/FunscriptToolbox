@@ -391,8 +391,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         public class TranscriptioToIgnorePattern
         {
             [ConfigDoc("The name of the pattern (shown in the warning, ex. \"MaybePointless:Kimochii\").")]
+            [JsonProperty(Required = Required.DisallowNull)]
             public string Name { get; set; }
             [ConfigDoc("A regular expression on the text as it is (not case sensitive). It should take its own trailing spaces / punctuation (ex. \"[、。\\\\s…!！]*\"), so that the patterns can follow each other.")]
+            [JsonProperty(Required = Required.DisallowNull)]
             public string Pattern { get; set; }
             private Regex _regex;
 

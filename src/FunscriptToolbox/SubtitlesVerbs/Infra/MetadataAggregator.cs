@@ -12,12 +12,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         {
         }
 
-        [ConfigDoc("The id of the step whose subtitles give the timings (usually \"timings\"): one node per subtitle of this source; the metadata of the Sources are attached to these nodes.")]
+        [ConfigDoc("The id of the step whose subtitles give the timings (usually \"timings\"): one node per subtitle of this source; the metadata of the Sources are attached to these nodes. " +
+            "null: only for a step that doesn't use it (ex. TransformClone, that only uses MergeRules).")]
         [JsonProperty(Order = 1)]
         public string TimingsSource { get; set; }
         [ConfigDoc("The ids of the steps whose metadata are attached to each node, separated by ',' (ex. \"<id 1>,<id 2>\"). " +
             "A subtitle of a source that overlaps a node gives its metadata to that node. An id that no step has is an error.\n" +
-            "When two sources have the same metadata, the last one in the list wins.")]
+            "When two sources have the same metadata, the last one in the list wins. null: none (only the metadata of TimingsSource).")]
         [JsonProperty(Order = 2)]
         public string Sources { get; set; }
         [ConfigDoc("Renames (or removes, with null) metadata of the sources before they're merged: { \"<metadata>\": \"<new name>\" } for every source, " +
@@ -85,7 +86,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             if (source.Contains("*"))
                 throw new InvalidOperationException(
                     $"'Sources': '{source}': the wildcard '*' is not supported anymore. List the ids of the steps, separated by ','.");
-            var known = context.Config.Workers.Any(w => (w is TrackProducer || w is TrackAlias) && IsSourceMatch(source, w.Id));
+            var known = context.Config.Workers.Any(w => w is TrackProducer && IsSourceMatch(source, w.Id))
+                || Choice.FindByOutputId(context.Config, source) != null;
             if (!known)
                 throw new InvalidOperationException(
                     $"'Sources': no step has the id '{source}' (a typo, or a step that was removed / renamed?).");
@@ -101,9 +103,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         }
 
         /// <summary>
-        /// The sources, and the aliases used to reach them (alias id, id of its source): a rule can match an alias
-        /// (see <see cref="TrackAlias"/>), the source of the alias is then used (once, even if it's also matched by its own id).
-        /// The data saved in the .wipsubtitles under the name of an alias (ex. from when it was a clone) is ignored.
+        /// The sources, and the names of a choice used to reach them (OutputId, id of the track of the choice made): a rule can match the
+        /// OutputId of a choice (see <see cref="Choice"/>), that track is then used (once, even if it's also matched by its own id).
+        /// The data saved in the .wipsubtitles under such a name (ex. from when it was a clone) is ignored.
         /// </summary>
         private static (TimedItemWithMetadataCollection[], string[], List<(string alias, string target)>) GetRawSourcesAndAliases(
             SubtitleGeneratorContext context,
@@ -116,8 +118,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             if (additionalSource != null)
                 metadataProviders.Add(additionalSource);
 
-            var aliases = TrackAlias.GetAliases(context.Config);
-            var aliasIds = new HashSet<string>(aliases.Select(a => a.Id));
+            // (the names given by the choices (OutputId): like an alias of the track of the choice made)
+            var aliasIds = new HashSet<string>(Choice.GetChoices(context.Config).Select(c => c.OutputId).Where(o => o != null));
 
             foreach (var rule in sources ?? Array.Empty<string>())
             {
@@ -137,19 +139,19 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
                 metadataProviders.AddRange(context.WIP.Tracks.Where(t => IsSourceMatch(rule, t.Id) && !aliasIds.Contains(t.Id)));
 
-                // The aliases: their source
-                foreach (var alias in aliases.Where(a => IsSourceMatch(rule, a.Id)))
+                // The name given by a choice: the track of the choice made
+                foreach (var alias in aliasIds.Where(a => IsSourceMatch(rule, a)))
                 {
-                    var targetId = context.ResolveSourceId(alias.Id);
-                    var target = context.FindSource(alias.Id);
-                    if (target?.IsFinished != true)
-                    {
-                        reasons.Add($"'{alias.Id}' (alias of '{targetId}') is not done yet.");
-                    }
+                    var targetId = context.ResolveSourceId(alias);
+                    var target = context.FindSource(alias);
+                    if (Choice.FindByOutputId(context.Config, alias)?.NeedsChoice == true)
+                        reasons.Add($"Nothing is chosen yet for '{alias}'.");
+                    else if (target?.IsFinished != true)
+                        reasons.Add($"'{alias}' ('{targetId}', the choice made) is not done yet.");
                     if (target != null)
                     {
                         metadataProviders.Add(target);
-                        aliasesUsed.Add((alias.Id, targetId));
+                        aliasesUsed.Add((alias, targetId));
                     }
                 }
             }

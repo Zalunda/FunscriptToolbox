@@ -60,17 +60,17 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             return match ?? (reviews.Count == 1 ? reviews[0] : null);
         }
 
-        /// <summary>The id of the step that produces a track (an alias: its source, see TrackAlias).</summary>
+        /// <summary>The id of the step that produces a track (the name given by a choice: the Step of the choice made, see Choice).</summary>
         private static string ResolveAlias(SubtitleGeneratorConfig config, string id)
         {
-            for (var depth = 0; id != null && depth < 10; depth++)
+            try
             {
-                var alias = (config?.Workers ?? Array.Empty<SubtitleWorker>()).OfType<TrackAlias>().FirstOrDefault(a => a.Enabled && a.Id == id);
-                if (alias == null)
-                    return id;
-                id = alias.SourceId;
+                return id == null ? null : Choice.Resolve(config, id);
             }
-            return id;
+            catch (InvalidOperationException)
+            {
+                return null;   // (the choices loop: no preparer / review found)
+            }
         }
 
         /// <summary>Why the analysis is not complete yet (null: it is): the transcription not finished, the review not done.</summary>

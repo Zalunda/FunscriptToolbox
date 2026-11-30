@@ -19,6 +19,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         public const string File = "file";
         /// <summary>(input only) Track(s) given by their ids, separated by ',' (resolved by the graph).</summary>
         public const string Sources = "sources";
+        /// <summary>(graph only) A choice (Choice), by its id: a diamond between its choices and the steps that use it.</summary>
+        public const string Choice = "choice";
     }
 
     /// <summary>One data used / produced by a worker.</summary>
@@ -89,10 +91,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
     {
         /// <summary>
         /// The workers of the graph: the key of a worker ("w3") is its index in this array.
-        /// (not the aliases: the steps that use one are linked to its source, see Build)
+        /// (not the choices: a diamond each, "choice:&lt;id&gt;", see Build)
         /// </summary>
         internal static SubtitleWorker[] GetWorkers(SubtitleGeneratorConfig config) =>
-            (config?.Workers ?? Array.Empty<SubtitleWorker>()).Where(w => w != null && !(w is TrackAlias)).ToArray();
+            (config?.Workers ?? Array.Empty<SubtitleWorker>()).Where(w => w != null && !(w is Choice)).ToArray();
 
         public static object Build(SubtitleGeneratorConfig config, Func<SubtitleWorker, ITaskNode> getWorkerNode)
         {
@@ -109,14 +111,6 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 foreach (var output in flow.Outputs.Where(o => o.Kind == DataKind.Track))
                     producedIds.Add((output.Kind, output.Id));
 
-            // The enabled aliases: their source (null: they loop)
-            var aliasTargets = new Dictionary<string, string>();
-            foreach (var alias in TrackAlias.GetAliases(config))
-            {
-                try { aliasTargets[alias.Id] = TrackAlias.Resolve(config, alias.Id); }
-                catch (InvalidOperationException) { aliasTargets[alias.Id] = null; }
-            }
-
             string DataKey(string kind, string id) => $"{kind}:{id}";
             void AddData(string kind, string id)
             {
@@ -124,6 +118,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 if (!dataItems.ContainsKey(key))
                     dataItems[key] = new { key, kind, name = id };
             }
+
+            // The choices (enabled): a diamond each; the steps that use the name a choice gives (OutputId) are linked to its diamond
+            var choices = Choice.GetChoices(config);
 
             for (var index = 0; index < workers.Length; index++)
             {
@@ -160,23 +157,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                             AddData(kind, id);
                             keys.Add(DataKey(kind, id));
                         }
-                        // An alias that matches: its source (once, even if it's also matched by its own id)
-                        foreach (var alias in aliasTargets.Where(a => MetadataAggregator.IsSourceMatch(input.Id, a.Key)))
+                        // The name given by a choice (OutputId): its diamond (once, even if it's also matched by its own id)
+                        foreach (var choice in choices.Where(c => c.OutputId != null && MetadataAggregator.IsSourceMatch(input.Id, c.OutputId)))
                         {
-                            var target = producedIds.Distinct().FirstOrDefault(p => p.id == alias.Value);
-                            if (target.id == null)
+                            var choiceKey = DataKey(DataKind.Choice, choice.Id);
+                            if (!keys.Contains(choiceKey))
                             {
-                                // (its source is not produced in this configuration, or the aliases loop: shown as is)
-                                AddData(DataKind.Sources, alias.Key);
-                                keys.Add(DataKey(DataKind.Sources, alias.Key));
-                                continue;
-                            }
-                            var targetKey = DataKey(target.kind, target.id);
-                            AddData(target.kind, target.id);
-                            if (!keys.Contains(targetKey))
-                            {
-                                keys.Add(targetKey);
-                                viaAlias[targetKey] = alias.Key;
+                                keys.Add(choiceKey);
+                                viaAlias[choiceKey] = choice.OutputId;
                             }
                         }
                         if (keys.Count == 0)
@@ -199,6 +187,62 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                             : input.Role;
                         edges.Add(new { from = key, to = workerKey, role });
                     }
+                }
+            }
+
+            // The diamonds: an arrow from the track of each step of its choices (or from the diamond of another choice, when a Step is its
+            // OutputId). The steps of the choice made: solid (its Step: 'chosen', AlsoRuns: 'runs with it'); the others: 'off', dashed.
+            // (a choice after the ones it uses: the page builds them in this order)
+            var ordered = new List<Choice>();
+            for (var pass = 0; pass < choices.Length && ordered.Count < choices.Length; pass++)
+            {
+                foreach (var choice in choices.Where(c => !ordered.Contains(c)))
+                {
+                    var usesOther = choice.AllSteps.Select(s => Choice.FindByOutputId(config, s)).Any(o => o != null && o != choice && !ordered.Contains(o));
+                    if (!usesOther || pass == choices.Length - 1)
+                        ordered.Add(choice);
+                }
+            }
+            foreach (var choice in ordered)
+            {
+                var choiceKey = DataKey(DataKind.Choice, choice.Id);
+                var chosen = choice.ChosenOption;
+                dataItems[choiceKey] = new
+                {
+                    key = choiceKey,
+                    kind = DataKind.Choice,
+                    name = choice.Id,
+                    label = choice.ShownName,
+                    output = choice.OutputId,
+                    selected = chosen?.Id,
+                    suggested = choice.Suggested,
+                    options = (choice.Choices ?? Array.Empty<ChoiceOption>()).Where(c => c != null)
+                        .Select(c => new { id = c.Id, label = Choice.Label(c), details = c.Details, steps = c.GetSteps().ToArray(), settings = c.Settings?.Keys.ToArray() })
+                        .ToArray(),
+                    steps = choice.AllSteps
+                };
+                foreach (var step in choice.AllSteps)
+                {
+                    var other = Choice.FindByOutputId(config, step);
+                    string from;
+                    if (other != null)
+                        from = DataKey(DataKind.Choice, other.Id);
+                    else if (producedIds.Contains((DataKind.Track, step)))
+                    {
+                        AddData(DataKind.Track, step);
+                        from = DataKey(DataKind.Track, step);
+                    }
+                    else
+                        continue;
+                    var inChoice = chosen != null && chosen.GetSteps().Contains(step, StringComparer.Ordinal);
+                    var role = !inChoice ? null : step == chosen.Step ? "chosen" : "runs with it";
+                    edges.Add(new { from, to = choiceKey, role, off = !inChoice });
+                }
+                // (the other steps whose settings the choice changes (its Settings, a shared object they use): an arrow to them, 'settings')
+                for (var index = 0; index < workers.Length; index++)
+                {
+                    if (choice.TouchedSteps.Contains(workers[index].Id) && !choice.AllSteps.Contains(workers[index].Id, StringComparer.Ordinal))
+                        edges.Add(new { from = choiceKey, to = $"w{index}", role = "settings" });
                 }
             }
 
@@ -293,6 +337,24 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     {
                         title = $"audio '{id}'",
                         note = audio?.IsFinished == true ? $"Audio extraction, duration: {audio.PcmAudio?.Duration:hh\\:mm\\:ss\\.fff} (no items)." : "Not extracted yet.",
+                        sections = Array.Empty<object>()
+                    };
+                case DataKind.Choice:
+                    var choice = Choice.GetChoices(config).FirstOrDefault(c => c.Id == id);
+                    var chosenOption = choice?.ChosenOption;
+                    var otherOptions = (choice?.Choices ?? Array.Empty<ChoiceOption>()).Where(c => c != null && c != chosenOption).Select(c => $"'{Choice.Label(c)}'");
+                    return new
+                    {
+                        title = $"choice '{id}'",
+                        note = choice == null
+                            ? "Not a choice of this configuration (anymore)."
+                            : (chosenOption == null
+                                ? "Nothing chosen yet (Selected: '" + choice.Selected + "'): one of " + string.Join(", ", otherOptions) + "."
+                                : $"'{Choice.Label(chosenOption)}' is chosen: {string.Join(", ", chosenOption.GetSteps())} run" +
+                                  (chosenOption.Settings?.Count > 0 ? $", with its settings for {string.Join(", ", chosenOption.Settings.Keys)}" : "") + ". " +
+                                  (otherOptions.Any() ? $"The other choices: {string.Join(", ", otherOptions)}. " : ""))
+                              + (choice?.OutputId != null ? $" The steps after it use '{choice.OutputId}': the track of the step chosen." : " (no OutputId: the steps after it use the ids of the steps)") +
+                              " To choose another one: tab 'Config'.",
                         sections = Array.Empty<object>()
                     };
                 default:

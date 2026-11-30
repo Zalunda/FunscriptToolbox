@@ -36,6 +36,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// </summary>
         public bool IsInactive { get; set; }
 
+        /// <summary>
+        /// When its .wipsubtitles was last saved, before this run (null: none yet). A scene where nothing was done in this run is
+        /// 'untouched' only when it's old (see the page), otherwise 'finished'.
+        /// </summary>
+        public DateTime? WorkLastSavedUtc { get; set; }
+
         /// <summary>The priority of the scene on the shared resources (0 = the highest, see SubtitleGeneratorGlobalSharedSettings.ScenePriorities).</summary>
         public int PriorityLevel { get; set; }
 

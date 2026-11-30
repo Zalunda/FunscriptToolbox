@@ -7,6 +7,7 @@ using Newtonsoft.Json.Converters;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -42,9 +43,43 @@ namespace FunscriptToolbox.SubtitlesVerbs
         });
         public const string Extension = ".wipsubtitles";
 
+        /// <summary>The file compressed (Global.CompressWorkInProgressFile): the same JSON (indented), in gzip.</summary>
+        public const string CompressedExtension = Extension + ".gz";
+
+        /// <summary>'&lt;scene&gt;.wipsubtitles' for '&lt;scene&gt;.wipsubtitles.gz' (the path the scene is known by, whatever its format).</summary>
+        private static string ToPlainPath(string path)
+            => path.EndsWith(CompressedExtension, StringComparison.OrdinalIgnoreCase) ? path.Substring(0, path.Length - 3) : path;
+
+        public static bool IsCompressedFile(string path) => path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// The file of a scene ('&lt;scene&gt;.wipsubtitles' given): '&lt;scene&gt;.wipsubtitles' or '&lt;scene&gt;.wipsubtitles.gz'; both: the most
+        /// recent one (the other is moved to the backup folder at the next save); none: null.
+        /// </summary>
+        public static string FindFile(string fullpath)
+        {
+            var plain = ToPlainPath(fullpath);
+            var compressed = plain + ".gz";
+            var plainExists = File.Exists(plain);
+            var compressedExists = File.Exists(compressed);
+            if (plainExists && compressedExists)
+                return File.GetLastWriteTimeUtc(compressed) >= File.GetLastWriteTimeUtc(plain) ? compressed : plain;
+            return compressedExists ? compressed : plainExists ? plain : null;
+        }
+
+        /// <summary>The text of a .wipsubtitles (compressed or not; it can be written by the scene at the same time).</summary>
+        public static string ReadText(string path)
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = IsCompressedFile(path) ? new GZipStream(file, CompressionMode.Decompress) : (Stream)file;
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return reader.ReadToEnd();
+        }
+
+        /// <param name="fullpath">'&lt;scene&gt;.wipsubtitles' or '&lt;scene&gt;.wipsubtitles.gz' (see FindFile).</param>
         public static WorkInProgressSubtitles FromFile(string fullpath)
         {
-            var fileContent = File.ReadAllText(fullpath);
+            var fileContent = ReadText(fullpath);
             if (fileContent.IndexOf("\"FormatVersion\": \"1.", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 throw new Exception($"File format for '{Path.GetFileName(fullpath)}' has changed. You need to delete or rename the file and start from the start.");
@@ -54,7 +89,9 @@ namespace FunscriptToolbox.SubtitlesVerbs
             {
                 using var jsonReader = new JsonTextReader(new StringReader(fileContent));
                 var content = rs_serializer.Deserialize<WorkInProgressSubtitles>(jsonReader);
-                content.SetPaths(fullpath);
+                content.SetPaths(ToPlainPath(fullpath));
+                // (saved in the same format until the configuration says otherwise, see SetCompression)
+                content.IsCompressed = IsCompressedFile(fullpath);
 
                 // (one list now: an id can't be used twice, ex. a transcription and a translation with the same id in a 2.x file)
                 var duplicates = content.Tracks.GroupBy(t => t.Id).Where(g => g.Count() > 1).Select(g => g.Key).ToArray();
@@ -122,6 +159,20 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 $"{Path.GetFileName(BaseFilePath)}{BACKUP_FOLDER_SUFFIX}");
         }
 
+        /// <summary>Saved as '&lt;scene&gt;.wipsubtitles.gz' (see Global.CompressWorkInProgressFile).</summary>
+        [JsonIgnore]
+        public bool IsCompressed { get; private set; }
+
+        /// <summary>
+        /// The format of the next saves (Global.CompressWorkInProgressFile): compressed ('.wipsubtitles.gz', gzip 'Fastest') or not
+        /// ('.wipsubtitles'). The file in the other format is moved to the backup folder at the next save.
+        /// </summary>
+        public void SetCompression(bool compress)
+        {
+            this.IsCompressed = compress;
+        }
+
+        /// <summary>'&lt;scene&gt;.wipsubtitles', whatever the format of the file (see IsCompressed).</summary>
         [JsonIgnore]
         public string OriginalFilePath { get; private set; }
         [JsonIgnore]
@@ -257,13 +308,19 @@ namespace FunscriptToolbox.SubtitlesVerbs
             }
         }
 
-        /// <summary>Thread safe: the saves (and the changes made with <see cref="ExecuteLocked"/>) wait for each other.</summary>
+        /// <summary>
+        /// Thread safe: the saves (and the changes made with <see cref="ExecuteLocked"/>) wait for each other. Always indented, compressed
+        /// or not (see IsCompressed: 'filepath' is then '&lt;...&gt;.wipsubtitles', '.gz' added).
+        /// </summary>
         public void Save(string filepath = null)
         {
             lock (r_saveLock)
             {
-                var path = filepath ?? OriginalFilePath;
-                using (var writer = new StreamWriter(path + ".temp", false, Encoding.UTF8))
+                var plainPath = ToPlainPath(filepath ?? OriginalFilePath);
+                var path = this.IsCompressed ? plainPath + ".gz" : plainPath;
+                using (var file = new FileStream(path + ".temp", FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
+                using (var stream = this.IsCompressed ? new GZipStream(file, CompressionLevel.Fastest) : (Stream)file)
+                using (var writer = new StreamWriter(stream, Encoding.UTF8, 1 << 16))
                 {
                     rs_serializer.Serialize(writer, this);
                 }
@@ -277,6 +334,26 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 {
                     Thread.Sleep(TimeSpan.FromSeconds(2));
                     File.Move(path + ".temp", path, overwrite: true);
+                }
+
+                // (the file in the other format: an older version (the compression was changed), moved to the backup folder: never two
+                // versions of the scene next to each other; if it can't be moved, the most recent one is loaded anyway, see FindFile)
+                var otherPath = this.IsCompressed ? plainPath : plainPath + ".gz";
+                if (File.Exists(otherPath))
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(this.BackupFolder);
+                        var otherName = Path.GetFileName(otherPath);
+                        var extension = IsCompressedFile(otherPath) ? CompressedExtension : Extension;
+                        File.Move(otherPath, Path.Combine(
+                            this.BackupFolder,
+                            $"{otherName.Substring(0, otherName.Length - extension.Length)}-{DateTime.Now:yyyyMMddHHmmss}{extension}"));
+                    }
+                    catch
+                    {
+                        // (tried again at the next save)
+                    }
                 }
             }
         }

@@ -12,7 +12,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
     {
         [ConfigDoc("Additional ffmpeg parameters for the extraction (ex. a filter: \"-af \\\"loudnorm\\\"\"). Empty: the audio as it is.",
             Advice = "Keep this one as it is (the original audio) and make a filtered version with an AudioExtractorFromPcm: the steps can then use one or the other.")]
-        [JsonProperty(Order = 10)]
+        [JsonProperty(Order = 10, Required = Required.DisallowNull)]
         public string FfmpegParameters { get; set; } = "";
 
         [ConfigDoc("Also saved as a file next to each part of the scene, with this suffix (ex. \".wav\": the extension decides the format). null: not saved.")]

@@ -88,60 +88,9 @@ namespace FunscriptToolbox.Properties {
         ///      &quot;Enabled&quot;: true,
         ///      &quot;MaxChunkDuration&quot;: &quot;00:0 [rest of string was truncated]&quot;;.
         /// </summary>
-        /// <summary>
-        ///   Looks up a localized string similar to {
-        ///  &quot;SharedObjects&quot;: [
-        ///    {
-        ///      &quot;$id&quot;: &quot;TranscriberAudioSingleVADRefinerSystemPromptForG4&quot;,
-        ///      &quot;TextAfter&quot;: &quot;Note: This is not a VR scene so the camera might move around more.&quot;,
-        ///    },
-        ///  ],
-        ///  &quot;Workers&quot;: [
-        ///    {
-        ///      &quot;Id&quot;: &quot;singlevad-ai-refined&quot;,
-        ///      &quot;Options&quot;: {
-        ///        &quot;BinaryDataExtractors&quot;: [
-        ///          {
-        ///            &quot;OutputFieldName&quot;: &quot;Screenshot&quot;,
-        ///            &quot;FfmpegFilter&quot;: &quot;drawtext=fontfile=&apos;C\\:/Windows/Fonts/Arial.ttf&apos;:text=&apos;[STARTTIME]&apos;:fontsize=20:fontcolor=white:x=10:y=10:box=1:boxcolor=black:boxborderw=5&quot;,
-        ///            &quot;KeepTemporaryFiles&quot;: true
-        ///          }
-        ///        ]
-        ///      }
-        ///    }
-        ///  ]
-        ///}.
-        /// </summary>
-        internal static string @__FSTB_SubtitleGenerator_ManualHQWorkflow_G4_2D_override {
-            get {
-                return ResourceManager.GetString("__FSTB_SubtitleGenerator_ManualHQWorkflow_G4_2D_override", resourceCulture);
-            }
-        }
-        
         internal static string @__FSTB_SubtitleGenerator_AutomaticHQWorkflow_override {
             get {
                 return ResourceManager.GetString("__FSTB_SubtitleGenerator_AutomaticHQWorkflow_override", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to {
-        ///  &quot;SharedObjects&quot;: [
-        ///    {
-        ///      &quot;$id&quot;: &quot;TranscriberAudioFullSystemPromptForG4&quot;,
-        ///      &quot;TextAfter&quot;: &quot;
-        ///=_______________________________________
-        ///
-        ///# MULTI-SPEAKER &amp; OVERLAPPING DIALOGUE ADDENDUM
-        ///
-        ///### Multi-Speaker Segmentation &amp; Anti-Bundling Mandate
-        ///When multiple speakers talk in a scene, keep timestamps strictly sequential (`EndTime` of segment $N \le$ `StartTime` of segment $N+1$) and follow these strict rules to prevent lazy bundling:
-        ///
-        ///1. **Sequential Turn-Taking Where Each Speaker&apos;s Line is  [rest of string was truncated]&quot;;.
-        /// </summary>
-        internal static string @__FSTB_SubtitleGenerator_ManualHQWorkflow_G4_MultiSpeakers_override {
-            get {
-                return ResourceManager.GetString("__FSTB_SubtitleGenerator_ManualHQWorkflow_G4_MultiSpeakers_override", resourceCulture);
             }
         }
         
@@ -374,6 +323,18 @@ namespace FunscriptToolbox.Properties {
         internal static string TranscriberAudioFullSystemPromptForG4 {
             get {
                 return ResourceManager.GetString("TranscriberAudioFullSystemPromptForG4", resourceCulture);
+            }
+        }
+
+        internal static string TranscriberAudioFullSystemPromptForG4MultiSpeakers {
+            get {
+                return ResourceManager.GetString("TranscriberAudioFullSystemPromptForG4MultiSpeakers", resourceCulture);
+            }
+        }
+
+        internal static string TranscriberAudioSingleVADRefinerSystemPromptForG4MultiSpeakers {
+            get {
+                return ResourceManager.GetString("TranscriberAudioSingleVADRefinerSystemPromptForG4MultiSpeakers", resourceCulture);
             }
         }
         
