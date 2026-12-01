@@ -15,6 +15,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
     {
         public override string ToolName { get; } = "OpenAI-API";
 
+        // (the list of the models (OpenAI, Poe...): free; the key as 'Bearer', like the requests)
+        internal override HttpRequestMessage CreateKeyCheckRequest(string key)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, new Uri(BaseUri, "models"));
+            request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key);
+            request.Headers.TryAddWithoutValidation("Accept", "application/json");
+            return request;
+        }
+
         [ConfigDoc("Receives the answer while it's written (streaming) instead of all at once at the end.",
             Advice = "If the provider fails with streaming (ex. it didn't work with OpenAI), set it to false.")]
         [JsonProperty(Order = 30)]

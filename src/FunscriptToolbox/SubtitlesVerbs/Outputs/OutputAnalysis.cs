@@ -219,11 +219,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Outputs
                 using var process = Process.Start(new ProcessStartInfo("git", arguments)
                 {
                     WorkingDirectory = AppContext.BaseDirectory,
+                    // (its own input, closed: not the console of the application, see TitleCardDetector)
+                    RedirectStandardInput = true,
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
                     CreateNoWindow = true
                 });
+                process.StandardInput.Close();
                 var output = process.StandardOutput.ReadToEndAsync();
                 if (!process.WaitForExit(3000) || process.ExitCode != 0)
                     return null;

@@ -400,24 +400,24 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
             var parts = new AIRequestPartCollection();
             var sb = new StringBuilder();
-            sb.AppendLine("  {");
+            sb.AppendLine("{");
             if (ShouldBeIncluded("StartTime", contextNumber))
             {
-                sb.AppendLine($"    \"StartTime\": \"{item.StartTime:hh\\:mm\\:ss\\.fff}\",");
+                sb.AppendLine($" \"StartTime\":\"{item.StartTime:hh\\:mm\\:ss\\.fff}\",");
             }
             if (ShouldBeIncluded("EndTime", contextNumber) && (r_options.FieldsToInclude & NodeFields.EndTime) != 0)
             {
-                sb.AppendLine($"    \"EndTime\": \"{item.EndTime:hh\\:mm\\:ss\\.fff}\",");
+                sb.AppendLine($" \"EndTime\":\"{item.EndTime:hh\\:mm\\:ss\\.fff}\",");
             }
             if (ShouldBeIncluded("Duration", contextNumber) && (r_options.FieldsToInclude & NodeFields.Duration) != 0)
             {
-                sb.AppendLine($"    \"Duration\": \"{item.Duration:hh\\:mm\\:ss\\.fff}\",");
+                sb.AppendLine($" \"Duration\":\"{item.Duration:hh\\:mm\\:ss\\.fff}\",");
             }
             foreach (var metadata in new MetadataCollection(overrides ?? item.Metadata))
             {
                 if (ShouldBeIncluded(metadata.Key, contextNumber))
                 {
-                    sb.AppendLine($"    {JsonConvert.ToString(metadata.Key)}: {JsonConvert.ToString(metadata.Value)},");
+                    sb.AppendLine($" {JsonConvert.ToString(metadata.Key)}:{JsonConvert.ToString(metadata.Value)},");
                 }
             }
             if (binaryDataExtractors != null)
@@ -426,14 +426,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 sb.Clear();
                 foreach (var binaryItem in binaryDataExtractors.GetNamedContentListForItem(section, item, item.StartTime.ToString(@"hh\:mm\:ss\.fff")))
                 {
-                    sb.Append($"    \"{binaryItem.Key}\": ");
+                    sb.Append($" \"{binaryItem.Key}\":");
                     parts.AddText(section, sb.ToString(), binaryItem.Value.FirstOrDefault()?.AssociatedDataType ?? BinaryDataType.Image);
                     sb.Clear();
                     parts.AddRange(binaryItem.Value);
                     sb.AppendLine();
                 }
             }
-            sb.AppendLine("  },");
+            sb.AppendLine("},");
             parts.AddText(section, sb.ToString());
             sb.Clear();
 
@@ -456,12 +456,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 .OrderBy(n => n.time))
             {
                 var sb = new StringBuilder();
-                sb.AppendLine("  {");
-                sb.AppendLine($"    \"StartTime FOR CONTEXT ONLY\": \"{node.time:hh\\:mm\\:ss\\.fff}\",");
+                sb.AppendLine("{");
+                sb.AppendLine($" \"StartTime FOR CONTEXT ONLY\":\"{node.time:hh\\:mm\\:ss\\.fff}\",");
                 BinaryDataType? lastDataType = null;
                 foreach (var binaryItem in node.binaryItems)
                 {
-                    sb.Append($"    \"{binaryItem.name}\": ");
+                    sb.Append($" \"{binaryItem.name}\":");
                     yield return new AIRequestPartText(section, sb.ToString(), binaryItem.dataType);
                     sb.Clear();
                     foreach (var cl in binaryItem.contentList)
@@ -474,7 +474,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
                     lastDataType = binaryItem.dataType;
                 }
-                sb.AppendLine("  },");
+                sb.AppendLine("},");
                 yield return new AIRequestPartText(section, sb.ToString(), lastDataType);
             }
         }

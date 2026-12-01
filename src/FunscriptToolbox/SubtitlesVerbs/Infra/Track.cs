@@ -14,8 +14,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         [JsonProperty(Order = 10)]
         public Language Language { get; }
 
-        [JsonProperty(Order = 11)]
-        public bool HasStoppedOnFirstExecution { get; set; } = false;
+        /// <summary>
+        /// The scene already paused before the step of this track (see TrackProducer.PauseOnFirstExecution): the next time, the step is
+        /// done. (its name in the .wipsubtitles: the one of the old 'StopOnFirstExecution', the files written before are read the same)
+        /// </summary>
+        [JsonProperty("HasStoppedOnFirstExecution", Order = 11)]
+        public bool HasPausedOnFirstExecution { get; set; } = false;
 
         /// <summary>
         /// What the step keeps between its runs (ex. the answers of the AI not used yet, the review of the user). Saved with its type

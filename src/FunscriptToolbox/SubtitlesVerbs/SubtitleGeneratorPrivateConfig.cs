@@ -99,9 +99,9 @@ namespace FunscriptToolbox.SubtitlesVerbs
             var fileName = Path.GetFileName(r_filepath);
             return new NeedsUserException(
                 itemNames.Count == 1
-                    ? $"The API key '{itemNames[0]}' is needed (in '{fileName}'): enter it in the web UI (button of the scene), or in that file, then Retry."
+                    ? $"The API key '{itemNames[0]}' is needed (in '{fileName}'): enter it in the web UI (button of the scene), or in that file, then Continue."
                     : $"One of the API keys {string.Join(", ", itemNames.Select(name => $"'{name}'"))} is needed (at least one; the engines are tried in this order; in '{fileName}'): " +
-                      "enter it in the web UI (button of the scene), or in that file, then Retry.",
+                      "enter it in the web UI (button of the scene), or in that file, then Continue.",
                 NeedsUserException.PrivateKeyActionPrefix + string.Join(",", itemNames));
         }
 

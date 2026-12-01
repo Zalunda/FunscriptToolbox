@@ -311,7 +311,18 @@ namespace FunscriptToolbox.SubtitlesVerbs
             var globalShared = SubtitleGeneratorConfigLoader.LoadGlobalShared(r_options.ConfigPath);
             var locks = new SharedLocks(globalShared?.MaxConcurrent);
             // (as a server: no 'Close' in the page, only 'Pause all')
-            var webOutput = new WebUiOutput(locks) { IsServer = r_options.IsServer, SetPrivateValue = privateConfig.SetValue };
+            var setup = new Infra.SetupAssistant(r_options.ConfigPath, privateConfig);
+            var webOutput = new WebUiOutput(locks)
+            {
+                IsServer = r_options.IsServer,
+                SetPrivateValue = privateConfig.SetValue,
+                GetSetupInfo = setup.GetInfo,
+                TestKey = setup.TestKey,
+                UseWhisperPath = setup.UseWhisperPath,
+                CheckWhisper = setup.CheckWhisper,
+                DownloadWhisper = setup.DownloadWhisper,
+                ConfigFiles = new Infra.ConfigFileFixer(r_options.ConfigPath)
+            };
             IUserOutput output = webOutput;
             var webServer = new WebUiServer(webOutput, m_uiPort.Value, m_uiHost);
             webServer.Start();
@@ -357,6 +368,17 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     // (read before the scene starts: the date of the last run that saved it)
                     var wipFile = WorkInProgressSubtitles.FindFile(Path.ChangeExtension(videoSequence.ContainerFullPath, WorkInProgressSubtitles.Extension));
                     info.WorkLastSavedUtc = wipFile != null ? File.GetLastWriteTimeUtc(wipFile) : (DateTime?)null;
+                    info.Folder = Path.GetDirectoryName(Path.GetFullPath(videoSequence.ContainerFullPath));
+                    // (the first folder under the main one, when it's a workflow folder)
+                    var workflow = Path.GetRelativePath(ConfigRootFolder, info.Folder).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
+                    info.Workflow = workflow != "." && workflow != ".." && File.Exists(Path.Combine(ConfigRootFolder, workflow, OverrideConfigFileName)) ? workflow : null;
+                    info.Results = FindResults(videoSequence, config);
+                    // (the stages in plain words, from the steps that run: see SubtitleWorker.Stage)
+                    info.Stages = (config?.Workers ?? Array.Empty<Infra.SubtitleWorker>())
+                        .Where(w => w.Enabled && w.IsTask && !string.IsNullOrWhiteSpace(w.Stage))
+                        .GroupBy(w => w.Stage.Trim(), StringComparer.OrdinalIgnoreCase)
+                        .Select(g => new SceneStage { Name = g.Key, Steps = g.Select(w => w.DisplayName).ToArray() })
+                        .ToArray();
                     // (its priority on the shared resources, from its metadata: the rules of 'GlobalShared', the same for all the scenes)
                     ApplyScenePriority(info, globalShared?.ScenePriorities);
                     if (info.ConfigError != null && reportedConfigErrors.Add(info.ConfigError))
@@ -415,6 +437,8 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         }
                         finally
                         {
+                            // (the subtitles made for the user, now on disk: 'Your subtitles' in the page)
+                            try { info.Results = FindResults(videoSequence, config); } catch (Exception) { }
                             sequenceNode.Dispose();
                         }
                     })
@@ -552,6 +576,35 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 };
                 configWatcher.EnableRaisingEvents = true;
 
+                // The folders created in a workflow folder (a folder that has a .override.config) while the application runs: shown in the
+                // page ('Next step': once its files are copied there, '↻ Rescan'), until a scene is found in it. Only watched: nothing is
+                // started, moved or written by the application. (ex. 'New folder' then renamed: the new name; the old one is gone)
+                var newFolders = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+                void OnFolderCreated(string fullPath)
+                {
+                    try
+                    {
+                        if (fullPath == null || !Directory.Exists(fullPath)
+                            || fullPath.IndexOf(WorkInProgressSubtitles.BACKUP_FOLDER_SUFFIX, StringComparison.OrdinalIgnoreCase) >= 0)
+                            return;
+                        var parent = Path.GetDirectoryName(Path.GetFullPath(fullPath));
+                        if (parent != null && File.Exists(Path.Combine(parent, OverrideConfigFileName)))
+                        {
+                            newFolders[Path.GetFullPath(fullPath)] = 0;
+                            webOutput.RequestWakeUp();
+                        }
+                    }
+                    catch (Exception) { }
+                }
+                using var folderWatcher = new FileSystemWatcher(configRootFolder)
+                {
+                    IncludeSubdirectories = true,
+                    NotifyFilter = NotifyFilters.DirectoryName
+                };
+                folderWatcher.Created += (_, e) => OnFolderCreated(e.FullPath);
+                folderWatcher.Renamed += (_, e) => OnFolderCreated(e.FullPath);
+                folderWatcher.EnableRaisingEvents = true;
+
                 void CheckConfigChanges(string[] folders)
                 {
                     // (the scenes of a folder: the same configuration files, read once)
@@ -594,17 +647,17 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             var newPlace = FindNewPlace(scene);
                             if (newPlace == null)
                             {
-                                output.WriteError($"Retry: '{GetDisplayName(scene.Sequence)}' is not there anymore ({scene.Sequence.ContainerFullPath}), and it was not found in another folder (or more than once). Use 'Rescan' to list the scenes on disk.");
+                                output.WriteError($"Continue: '{GetDisplayName(scene.Sequence)}' is not there anymore ({scene.Sequence.ContainerFullPath}), and it was not found in another folder (or more than once). Use 'Rescan' to list the scenes on disk.");
                                 return;
                             }
-                            output.WriteInfo($"Retry: '{GetDisplayName(scene.Sequence)}' was moved to '{GetDisplayName(newPlace.Value.Sequence)}'.", null, false);
+                            output.WriteInfo($"Continue: '{GetDisplayName(scene.Sequence)}' was moved to '{GetDisplayName(newPlace.Value.Sequence)}'.", null, false);
                             StartScene(newPlace.Value.Sequence, newPlace.Value.Config, scene);
                         }
                         else
                             StartScene(scene.Sequence, TryLoadConfig(scene.Sequence), scene);
                         output.WriteInfo(scene.Thread == null
-                            ? $"Retry: '{GetDisplayName(scene.Sequence)}' is still inactive (no enabled worker in its configuration)."
-                            : $"Retry: '{GetDisplayName(scene.Sequence)}' started again.", null, false);
+                            ? $"Continue: '{GetDisplayName(scene.Sequence)}' is still inactive (no enabled worker in its configuration)."
+                            : $"Continue: '{GetDisplayName(scene.Sequence)}' started again.", null, false);
                     }
                     catch (Exception ex)
                     {
@@ -672,6 +725,14 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             rs_log.Error("Can't check the scenes after a change of the configuration files.", ex);
                         }
                     }
+
+                    // (the folders created in a workflow folder since the start, without a scene yet: 'Next step' of the page, see newFolders)
+                    foreach (var folder in newFolders.Keys)
+                    {
+                        if (!Directory.Exists(folder) || scenes.Any(s => Path.GetFullPath(s.Sequence.ContainerFullPath).StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
+                            newFolders.TryRemove(folder, out _);
+                    }
+                    webOutput.SetNewFolders(newFolders.Keys.OrderBy(f => f, StringComparer.OrdinalIgnoreCase).Select(RelativeToRoot).ToArray());
 
                     // (closing: nothing new is started, even what was asked just before)
                     if (webOutput.ConsumeRescanRequest() && !webOutput.IsClosing)
@@ -763,7 +824,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             continue; // (already replaced: ex. two clicks; or closing: nothing new is started)
                         if (scene.Thread?.IsAlive == true)
                         {
-                            output.WriteInfo($"Retry: '{GetDisplayName(scene.Sequence)}' is still running, it was not started again.", null, false);
+                            output.WriteInfo($"Continue: '{GetDisplayName(scene.Sequence)}' is still running, it was not started again.", null, false);
                             continue;
                         }
                         RetryScene(scene);
@@ -918,6 +979,37 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 .OrderBy(vs => vs.ContainerFullPath)
                 .Select(vs => (Sequence: vs, Config: TryLoadConfig(vs)))
                 .ToList();
+        }
+
+        /// <summary>The folder of the main configuration (the workflows are its sub-folders).</summary>
+        private string ConfigRootFolder => Path.GetDirectoryName(Path.GetFullPath(r_options.ConfigPath));
+
+        /// <summary>The name of the file that makes a folder a workflow (ex. '--FSTB-SubtitleGenerator.override.config').</summary>
+        private string OverrideConfigFileName => Path.GetFileNameWithoutExtension(r_options.ConfigPath) + ".override.config";
+
+        /// <summary>A folder, relative to the folder of the main configuration.</summary>
+        private string RelativeToRoot(string folder) => Path.GetRelativePath(ConfigRootFolder, folder);
+
+        /// <summary>
+        /// The subtitles made for the user that exist for a scene (the file names): the files of its enabled OutputSrt with IsResult, next to
+        /// its video / .vseq (the whole scene) or next to each part.
+        /// </summary>
+        private static string[] FindResults(VideoSequence videoSequence, SubtitleGeneratorConfig config)
+        {
+            var suffixes = (config?.Workers ?? Array.Empty<Infra.SubtitleWorker>()).OfType<Outputs.OutputSrt>()
+                .Where(o => o.Enabled && o.IsResult && !string.IsNullOrEmpty(o.FileSuffix))
+                .Select(o => o.FileSuffix)
+                .ToArray();
+            if (suffixes.Length == 0)
+                return Array.Empty<string>();
+            var bases = new[] { videoSequence.ContainerFullPath }.Concat(videoSequence.VideoFullPaths ?? Array.Empty<string>())
+                .Select(p => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(p)), Path.GetFileNameWithoutExtension(p)))
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+            return bases.SelectMany(b => suffixes.Select(s => b + s))
+                .Where(File.Exists)
+                .Select(Path.GetFileName)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
         }
 
         private static string GetDisplayName(VideoSequence videoSequence)
@@ -1086,7 +1178,8 @@ namespace FunscriptToolbox.SubtitlesVerbs
 
                 context.ChangeCurrentFile(null, null);
 
-                context.RunStep("Load the .wipsubtitles and the configuration", _ =>
+                var isConfigBroken = false;
+                context.RunStep("Load the .wipsubtitles and the configuration", loadNode =>
                 {
                     // (compressed or not, see Global.CompressWorkInProgressFile)
                     var existingWipsub = WorkInProgressSubtitles.FindFile(wipsubFullpath);
@@ -1095,9 +1188,26 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         : new WorkInProgressSubtitles(wipsubFullpath, videoSequence.VideoFullPaths);
                     wipsub.FinalizeLoad();
 
-                    var config = preloadedConfig ?? SubtitleGeneratorConfigLoader.LoadHierarchically(
+                    SubtitleGeneratorConfig config;
+                    try
+                    {
+                        config = preloadedConfig ?? SubtitleGeneratorConfigLoader.LoadHierarchically(
                                             r_options.ConfigPath,
                                             videoSequence.ContainerFullPath);
+                    }
+                    catch (Exception ex)
+                    {
+                        // (its configuration can't be read: not an error of the scene, 'needs you': '🛠 Fix configuration' in the page opens
+                        //  the file (the one of the error when it's known, at its line); the scene ends here, Continue starts it again)
+                        var fileError = ex as ConfigFileException ?? ex.InnerException as ConfigFileException;
+                        var file = fileError?.FilePath == null ? string.Empty : Path.GetRelativePath(ConfigRootFolder, Path.GetFullPath(fileError.FilePath));
+                        context.WriteInfo($"Its configuration can't be read: {ex.Message}", ConsoleColor.Yellow);
+                        loadNode.SetState(TaskState.Blocked, ex.Message);
+                        loadNode.SetUserAction($"{Infra.NeedsUserException.ConfigFixActionPrefix}{file}|{fileError?.Line}");
+                        context.AddUserTodo($"Fix its configuration: {ex.Message}");
+                        isConfigBroken = true;
+                        return;
+                    }
                     wipsub.SetBackupParentFolder(config.Global?.BackupParentFolder);
                     wipsub.SetCompression(config.Global?.CompressWorkInProgressFile ?? false);
 
@@ -1136,6 +1246,8 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         }
                     }
                 });
+                if (isConfigBroken)
+                    return;
 
                 if (context.Config.Workers != null)
                 {

@@ -19,8 +19,18 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         /// <summary>An API key to enter (its name in the .private.config, ex. "APIKeyGemini"; several, separated by ',': at least one).</summary>
         public const string PrivateKeyActionPrefix = "privatekey:";
 
-        /// <summary>A choice to make (the Id of the Choice): the web UI asks it in a popup (its choices, the one suggested), then restarts the scene.</summary>
+        /// <summary>
+        /// Choices to make: "&lt;ids of the choices saved in the workflow&gt;|&lt;ids of the ones saved in the scene&gt;" (see Choice.SaveIn, ids
+        /// separated by ','): the web UI asks the ones of the workflow first ('Configure workflow'), then the ones of the scene ('Describe
+        /// scene'), in a popup (their choices, the one suggested), then restarts the scene.
+        /// </summary>
         public const string ChoiceActionPrefix = "choice:";
+
+        /// <summary>
+        /// The configuration of the scene can't be read: "&lt;the file, relative to the main folder (empty: not known, ex. an error in the merged
+        /// configuration)&gt;|&lt;its line (empty: not known)&gt;". The web UI opens the file in an editor ('Fix configuration').
+        /// </summary>
+        public const string ConfigFixActionPrefix = "configfix:";
 
         /// <summary>What the web UI offers (see ITaskNode.SetUserAction): ConfigActionPrefix / ConfigAllActionPrefix + path, PrivateKeyActionPrefix + names, or ChoiceActionPrefix + id.</summary>
         public string UserAction { get; }

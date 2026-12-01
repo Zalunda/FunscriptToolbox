@@ -21,6 +21,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Outputs
         [ConfigDoc("The end of the name of the file written next to the video (ex. \".final-ai.srt\" => '<video>.final-ai.srt'; \".srt\" => '<video>.srt', used by the players).")]
         [JsonProperty(Order = 5, Required = Required.Always)]
         public string FileSuffix { get; set; }
+
+        [ConfigDoc("The subtitles made for you (ex. the final translation, not a file for a review or for debugging): shown as 'Your subtitles' on the " +
+            "scene in the web UI when it's done, with a button to open its folder.")]
+        [JsonProperty(Order = 6)]
+        public bool IsResult { get; set; } = false;
         [ConfigDoc("Writes the file only when all the sources are finished (false: written with what is there, and written again later).")]
         [JsonProperty(Order = 10)]
         public bool WaitForFinished { get; set; } = false;

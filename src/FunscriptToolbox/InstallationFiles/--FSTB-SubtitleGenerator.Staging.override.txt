@@ -1,11 +1,8 @@
 ﻿{
+  "Description": "Free, a quick draft: Whisper on your computer transcribes, Google Translate translates.",
   "Workers": [
     {
       "Id": "audio",
-      "Enabled": true
-    },
-    {
-      "Id": "audio-clean-waveform",
       "Enabled": true
     },
     {
@@ -13,9 +10,8 @@
       "Enabled": true
     },
     {
-      "Id": "speech-transcription-choice",
-      "Enabled": true,
-      "Selected": "whisper"
+      "Id": "transcription-from-whisper",
+      "Enabled": true
     },
     {
       "Id": "quick-translation-of-whisper-using-google",
@@ -30,11 +26,6 @@
     {
       "Id": "quick-translation-srt",
       "Enabled": true
-    },
-    {
-      "Id": "transcription-choice",
-      "Enabled": true,
-      "Selected": "speech"
     }
   ]
 }

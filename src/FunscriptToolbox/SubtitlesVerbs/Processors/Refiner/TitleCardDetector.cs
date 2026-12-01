@@ -97,12 +97,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
 
             var psi = new ProcessStartInfo(_ffmpegPath)
             {
+                // (its own input, closed, and -nostdin: ffmpeg reads its input for keys ('q'...); the one of the application (which waits
+                //  for ENTER, see WebUiServer.StartConsoleExitListener), inherited, blocked it at its start: 0 %, nothing read, forever)
+                RedirectStandardInput = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
-            var args = new List<string> { "-hide_banner", "-loglevel", "error" };
+            var args = new List<string> { "-hide_banner", "-nostdin", "-loglevel", "error" };
             if (startAt > TimeSpan.Zero)
             {
                 args.Add("-ss");
@@ -116,6 +119,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
                 psi.ArgumentList.Add(a);
 
             using var proc = Process.Start(psi)!;
+            proc.StandardInput.Close();
             var errTask = proc.StandardError.ReadToEndAsync(); // prevents pipe deadlock
 
             var raw = new List<TitleCardSegment>();

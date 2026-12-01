@@ -267,12 +267,39 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             }
         }
 
+        /// <summary>
+        /// The request comes from the page of the application, not from another site open in the browser (the server writes files, starts
+        /// processes...): listening on localhost, the host asked must be this machine (a name of another site that points to 127.0.0.1 is
+        /// refused); a POST sent by a page (it has an 'Origin') must come from the same address. (a tool without 'Origin', ex. curl: accepted)
+        /// </summary>
+        private bool IsFromThisPage(HttpListenerContext context, string method)
+        {
+            var host = context.Request.Url.Host;
+            if (!IsReachableFromNetwork
+                && !string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) && host != "127.0.0.1" && host != "[::1]" && host != "::1")
+                return false;
+            if (method != "POST")
+                return true;
+            var origin = context.Request.Headers["Origin"];
+            if (string.IsNullOrEmpty(origin))
+                return true;
+            return Uri.TryCreate(origin, UriKind.Absolute, out var originUri)
+                && string.Equals(originUri.Authority, context.Request.Url.Authority, StringComparison.OrdinalIgnoreCase);
+        }
+
         private void Handle(HttpListenerContext context)
         {
             try
             {
                 var path = context.Request.Url.AbsolutePath;
                 var method = context.Request.HttpMethod;
+
+                // (only this page: a request sent by another site open in the browser is refused, see IsFromThisPage)
+                if (!IsFromThisPage(context, method))
+                {
+                    WriteResponse(context, 403, "text/plain", "Refused: this request doesn't come from the page of the application.");
+                    return;
+                }
 
                 if (method == "GET" && (path == "/" || path == "/index.html"))
                 {
@@ -457,6 +484,70 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                         WriteResponse(context, 200, "text/plain", "OK");
                     }
                     catch (Exception ex) { WriteResponse(context, 500, "text/plain", $"Can't save it: {ex.Message}"); }
+                }
+                else if (method == "POST" && path.StartsWith("/api/openfolder/"))
+                {
+                    // 'Open folder' of a scene: its folder, known by the scene (the page only gives its id)
+                    var ok = int.TryParse(path.Substring("/api/openfolder/".Length), out var nodeId) && r_output.OpenSceneFolder(nodeId);
+                    WriteResponse(context, ok ? 200 : 404, "text/plain", ok ? "OK" : "Unknown scene, or its folder doesn't exist anymore.");
+                }
+                else if (path.StartsWith("/api/configfiles/") || path.StartsWith("/api/configfile/"))
+                {
+                    // 'Fix configuration' of a scene: /api/configfiles/<scene node id> (its files), GET /api/configfile/<id>?index=<n> (one of
+                    // them), POST /api/configfile/<id> { index, text } (written once it can be read). The files come from the scene, never
+                    // from the page (it only gives their number in the list); never the '.private.config'.
+                    var isList = path.StartsWith("/api/configfiles/");
+                    var folder = int.TryParse(path.Substring(isList ? "/api/configfiles/".Length : "/api/configfile/".Length), out var sceneId)
+                        ? r_output.GetSceneFolder(sceneId) : null;
+                    if (folder == null || r_output.ConfigFiles == null) { WriteResponse(context, 404, "text/plain", "Unknown scene."); return; }
+                    if (isList && method == "GET")
+                        WriteJson(context, r_output.ConfigFiles.List(folder));
+                    else if (!isList && method == "GET")
+                    {
+                        var file = int.TryParse(context.Request.QueryString["index"], out var index) ? r_output.ConfigFiles.Read(folder, index) : null;
+                        if (file == null) { WriteResponse(context, 404, "text/plain", "Unknown file."); return; }
+                        WriteJson(context, file);
+                    }
+                    else if (!isList && method == "POST")
+                    {
+                        var body = JObject.Parse(ReadBody(context));
+                        WriteJson(context, r_output.ConfigFiles.Write(folder, (int?)body["index"] ?? -1, (string)body["text"]));
+                    }
+                    else
+                        WriteResponse(context, 405, "text/plain", "Not allowed.");
+                }
+                else if (method == "POST" && path == "/api/setup/whispercheck")
+                {
+                    // The Whisper configured: found, and it starts (a few seconds)
+                    if (r_output.CheckWhisper == null) { WriteResponse(context, 404, "text/plain", "Not possible here."); return; }
+                    WriteJson(context, r_output.CheckWhisper());
+                }
+                else if (method == "POST" && path == "/api/setup/whisperdownload")
+                {
+                    // 'Download' of Whisper: started in the background (its progress: /api/setup)
+                    if (r_output.DownloadWhisper == null) { WriteResponse(context, 404, "text/plain", "Not possible here."); return; }
+                    WriteJson(context, r_output.DownloadWhisper());
+                }
+                else if (method == "GET" && path == "/api/setup")
+                {
+                    // 'Getting started': the workflows, the keys they use (present or not, never their values), Whisper
+                    var info = r_output.GetSetupInfo?.Invoke();
+                    if (info == null) { WriteResponse(context, 404, "text/plain", "Not possible here."); return; }
+                    WriteJson(context, info);
+                }
+                else if (method == "POST" && path == "/api/setup/testkey")
+                {
+                    // body { name, value } (value empty: the key saved): a free request to the provider
+                    if (r_output.TestKey == null) { WriteResponse(context, 404, "text/plain", "Not possible here."); return; }
+                    var body = JObject.Parse(ReadBody(context));
+                    WriteJson(context, r_output.TestKey((string)body["name"], (string)body["value"]));
+                }
+                else if (method == "POST" && path == "/api/setup/whisper")
+                {
+                    // body { path }: written in the .override.user.config of the main folder
+                    if (r_output.UseWhisperPath == null) { WriteResponse(context, 404, "text/plain", "Not possible here."); return; }
+                    var body = JObject.Parse(ReadBody(context));
+                    WriteJson(context, r_output.UseWhisperPath((string)body["path"]));
                 }
                 else if (method == "POST" && path.StartsWith("/api/redostep/"))
                 {

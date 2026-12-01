@@ -5,6 +5,8 @@
         None,
         QuotasUsed,
         ServiceUnavailable,
-        Other
+        Other,
+        /// <summary>The API key is refused (not valid, revoked, not for this provider): the user is asked for it again ('needs you').</summary>
+        KeyRefused
     }
 }

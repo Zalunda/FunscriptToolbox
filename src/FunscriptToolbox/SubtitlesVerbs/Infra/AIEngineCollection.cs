@@ -119,6 +119,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                                 retryDelay = ServiceUnavailableRetryDelay;
                             }
                             break;
+                        case AIEngineErrorType.KeyRefused:
+                            // (its key is refused: the next engine (another key) is tried; none works: the user is asked for this key)
+                            break;
                         default:
                             throw;
                     }
@@ -148,6 +151,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             if (exceptions.Count == 1)
             {
                 throw exceptions[0];
+            }
+            // (a key refused among the errors: that one, the user can fix it, see AIEngineAPIException.AsKeyRefused)
+            var keyRefused = exceptions.OfType<AIEngineAPIException>().FirstOrDefault(e => e.ErrorType == AIEngineErrorType.KeyRefused);
+            if (keyRefused != null)
+            {
+                throw keyRefused;
             }
 
             var allEnginesFailed = new AggregateException(

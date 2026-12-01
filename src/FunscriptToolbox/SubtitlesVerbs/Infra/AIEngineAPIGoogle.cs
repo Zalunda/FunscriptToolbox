@@ -22,6 +22,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         private const string PROHIBITED_CONTENT = "PROHIBITED_CONTENT";
         public override string ToolName { get; } = "Google-API";
 
+        // (the list of the models: free; the key in 'x-goog-api-key', like the transcription model)
+        internal override HttpRequestMessage CreateKeyCheckRequest(string key)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, new Uri(BaseUri, "models?pageSize=1"));
+            request.Headers.TryAddWithoutValidation("x-goog-api-key", key);
+            return request;
+        }
+
         [ConfigDoc("Sends the requests to the batch queue of Google instead of waiting for each answer: cheaper (see UseBatchModeSaving), but the answers can take minutes (sometimes hours) to come back.",
             Advice = "true for the scenes that can wait (the default workflows). Set it to false to remove the wait time (but without the cost saving). Must be false for the transcription models (no batch).")]
         [JsonProperty(Order = 30)]

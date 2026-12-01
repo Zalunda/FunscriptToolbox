@@ -53,6 +53,50 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// <summary>Writes a value in the .private.config, for the scenes running too (set by the command that owns it). Null: not possible.</summary>
         public Action<string, string> SetPrivateValue { get; set; }
 
+        // ---- 'Getting started' (see SetupAssistant): null when not possible ----
+
+        /// <summary>The workflows, the API keys they use (present or not), Whisper.</summary>
+        public Func<object> GetSetupInfo { get; set; }
+
+        /// <summary>Tests an API key (name, value; value null: the saved one) with a free request of its provider.</summary>
+        public Func<string, string, object> TestKey { get; set; }
+
+        /// <summary>Uses this Whisper (the path of its .exe) for all the workflows.</summary>
+        public Func<string, object> UseWhisperPath { get; set; }
+
+        /// <summary>Checks the Whisper configured: its .exe found, and it starts.</summary>
+        public Func<object> CheckWhisper { get; set; }
+
+        /// <summary>Downloads Whisper (the program, its model) in the background; its progress: in GetSetupInfo.</summary>
+        public Func<object> DownloadWhisper { get; set; }
+
+        /// <summary>'Fix configuration' of a scene whose configuration can't be read: its configuration files (see ConfigFileFixer).</summary>
+        internal Infra.ConfigFileFixer ConfigFiles { get; set; }
+
+        /// <summary>The folder of a scene (its node in the page), from the scene, never from the page; null: unknown scene.</summary>
+        internal string GetSceneFolder(int rootNodeId)
+        {
+            lock (this.Gate)
+            {
+                return m_nodesById.TryGetValue(rootNodeId, out var node) && node.Parent == null ? node.Info?.Folder : null;
+            }
+        }
+
+        // ---- The folders created in a workflow folder, without a scene yet ('Next step' of the page: '↻ Rescan' once its files are copied) ----
+
+        private string[] m_newFolders = Array.Empty<string>();
+
+        public void SetNewFolders(string[] folders)
+        {
+            lock (this.Gate)
+            {
+                if (folders.SequenceEqual(m_newFolders))
+                    return;
+                m_newFolders = folders;
+                Touch();
+            }
+        }
+
         // ---- 'Rescan' (asked from the page, done by the main thread) ----
 
         private readonly ManualResetEventSlim r_requestReceived = new ManualResetEventSlim(false);
@@ -307,6 +351,30 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
 
         private readonly System.Collections.Concurrent.ConcurrentQueue<int> r_reloadRequests = new System.Collections.Concurrent.ConcurrentQueue<int>();
 
+        /// <summary>
+        /// Opens the folder of a scene in the file explorer (its first result selected, see RootNodeInfo.Results). The folder comes from the
+        /// scene, never from the page. False: unknown scene.
+        /// </summary>
+        internal bool OpenSceneFolder(int rootNodeId)
+        {
+            string folder, selected;
+            lock (this.Gate)
+            {
+                if (!m_nodesById.TryGetValue(rootNodeId, out var node) || node.Parent != null || node.Info?.Folder == null)
+                    return false;
+                folder = node.Info.Folder;
+                selected = node.Info.Results?.Select(r => System.IO.Path.Combine(folder, r)).FirstOrDefault(System.IO.File.Exists);
+            }
+            if (!System.IO.Directory.Exists(folder))
+                return false;
+            // (Windows: its window brought to the front, otherwise it opens behind the browser, see ExplorerWindow)
+            if (OperatingSystem.IsWindows())
+                ExplorerWindow.Open(folder, selected);
+            else
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder) { UseShellExecute = true });
+            return true;
+        }
+
         internal bool RequestReload(int rootNodeId)
         {
             lock (this.Gate)
@@ -541,6 +609,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     pausedAll = IsPausedAll,
                     pausedScenes = r_pausedScenes.ToArray(),
                     rescanning = IsRescanning,
+                    // (the folders created in a workflow folder, without a scene yet: 'Next step')
+                    newFolders = m_newFolders,
                     sceneReports = m_sceneReports,
                     // The errors that are not about a scene (ex. a configuration problem), shown in 'What went wrong'
                     generalErrors = m_general.GetErrorLines(),
@@ -607,7 +677,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             {
                 // (not a node anymore: the scene was started again, ex. 'Retry', the page still asks with the id of the old node)
                 if (!m_nodesById.TryGetValue(sceneNodeId, out var node))
-                    throw new InvalidOperationException("the scene was started again (Retry / Rescan): click on the box again in its graph.");
+                    throw new InvalidOperationException("the scene was started again (Continue / Rescan): click on the box again in its graph.");
                 provider = node.FlowImageProvider;
             }
             // (called without the gate: it can take a screenshot with ffmpeg, and wait for the ffmpeg lock of the video)
@@ -1195,6 +1265,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     inactive = Info?.IsInactive == true,
                     // (days since its .wipsubtitles was saved, before this run; null: none)
                     workAgeDays = Info?.WorkLastSavedUtc is DateTime saved ? (DateTime.UtcNow - saved).TotalDays : (double?)null,
+                    // (the subtitles made for the user, their file names: 'Your subtitles')
+                    results = Info?.Results?.Length > 0 ? Info.Results : null,
+                    // (its workflow folder, ex. 'Staging': 'Next step' guides each workflow until its first subtitles)
+                    workflow = Info?.Workflow,
+                    // (the stages of its work in plain words: their names and the names of their steps)
+                    stages = Info?.Stages?.Length > 0 ? Info.Stages.Select(s => new { name = s.Name, steps = s.Steps }).ToArray() : null,
                     configError = Info?.ConfigError,
                     configChange = ConfigChange
                 };

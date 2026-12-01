@@ -81,6 +81,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         [JsonProperty(Order = 21)]
         public bool PauseBeforeSavingResponse { get; set; } = false;
 
+        /// <summary>
+        /// A free request that checks an API key (ex. the list of the models of the provider), sent with the key the way this engine sends
+        /// it ('Getting started' of the web UI, see SetupAssistant.TestKey). null: the provider has no such request.
+        /// </summary>
+        internal virtual HttpRequestMessage CreateKeyCheckRequest(string key) => null;
+
+        /// <summary>BaseAddress, ending with '/' (the relative paths of the requests are added to it).</summary>
+        protected Uri BaseUri => new Uri(this.BaseAddress.EndsWith("/") ? this.BaseAddress : this.BaseAddress + "/");
+
         [JsonIgnore]
         public string EngineIdentifierWithoutModel => $"{BaseAddress}|{APIKeyName}";
         [JsonIgnore]

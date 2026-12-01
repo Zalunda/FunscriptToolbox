@@ -106,7 +106,13 @@ namespace FunscriptToolbox
             {
                 Directory.CreateDirectory(FFmpeg.ExecutablesPath);
                 Environment.CurrentDirectory = FFmpeg.ExecutablesPath;
+                // (the first run: ffmpeg is downloaded, it takes a moment: said, otherwise it looks stuck)
+                var isFirstDownload = !File.Exists(Path.Combine(FFmpeg.ExecutablesPath, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg"));
+                if (isFirstDownload)
+                    WriteInfo($"Downloading ffmpeg (needed to read the videos; only the first time, it can take a few minutes) into '{Path.GetFullPath(FFmpeg.ExecutablesPath)}'...");
                 await FFmpegDownloader.GetLatestVersion(FFmpegVersion.Official);
+                if (isFirstDownload)
+                    WriteInfo("ffmpeg downloaded.");
             }
             finally
             {

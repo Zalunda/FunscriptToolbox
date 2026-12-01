@@ -450,13 +450,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             }
 
             /// <summary>A '.override.user.config' written (with the comment lines at its top).</summary>
-            private static void WriteConfigFile(string filePath, JObject file)
-            {
-                var text = SubtitleGeneratorConfigLoader.ToHybridConfigText(file,
-                    "// Your own changes (see the comment at the top of the '.override.config'). Also written by the web UI ('Config' tab of a step):" + Environment.NewLine
-                    + "// the comments are not kept, the file before the last change is in '.bak'.");
-                File.WriteAllText(filePath, text, new System.Text.UTF8Encoding(true));
-            }
+            private static void WriteConfigFile(string filePath, JObject file) => SubtitleGeneratorConfigLoader.WriteUserConfigFile(filePath, file);
 
             /// <summary>
             /// The edits of a prompt ('my-edit-...' in its Transforms) removed from this place of the file (an empty Transforms too). Returns false

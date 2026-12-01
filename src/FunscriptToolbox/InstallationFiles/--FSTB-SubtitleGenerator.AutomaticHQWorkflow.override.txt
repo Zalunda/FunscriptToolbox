@@ -1,4 +1,5 @@
 ﻿{
+  "Description": "Like ManualHQWorkflow, without your review: the AI decides the timings. Less work for you, less precise.",
   "SharedObjects": [
     {
       "$id": "TranscriberAudioFullSystemPrompt",
@@ -504,12 +505,14 @@ _______________________________________="
     },
     {
       "Id": "annotated-timings-review-in-editor",
+      "Stage": "Transcription",
       "Enabled": true,
       "ReviewNeeded": false,
       "AddToFirstSubtitle": null
     },
     {
       "Id": "annotated-timings",
+      "Stage": "Transcription",
       "Enabled": true
     },
     {
@@ -520,6 +523,7 @@ _______________________________________="
       "$type": "TransformAI",
       "$insertAfter": "timings",
       "Id": "on-screen-texts",
+      "Stage": "Analysis",
       "Produces": "On-screen texts",
       "Enabled": true,
       "Engine": {
@@ -553,6 +557,7 @@ _______________________________________="
       "$type": "TransformAI",
       "$insertAfter": "timings",
       "Id": "analysis-and-transcription",
+      "Stage": "Analysis",
       "Produces": "Analysis & Transcription",
       "Enabled": true,
       "Engine": {
@@ -615,6 +620,7 @@ _______________________________________="
       "$type": "TransformAI",
       "$insertAfter": "timings",
       "Id": "translation-en",
+      "Stage": "Translation",
       "Produces": "Translation",
       "Language": "English",
       "Enabled": true,

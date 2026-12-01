@@ -1,4 +1,5 @@
 ﻿{
+  "Description": "The previous version of the manual workflow (Gemini 2.5 / 3): the AI transcribes, you review the timings, the AI translates.",
   "SharedObjects": [
     {
       "$id": "TranscriberAudioFullSystemPrompt",
@@ -532,6 +533,7 @@ _______________________________________="
       "$type": "TransformAI",
       "$insertAfter": "timings",
       "Id": "on-screen-texts",
+      "Stage": "Analysis",
       "Produces": "On-screen texts",
       "Enabled": true,
       "Engine": {
@@ -565,6 +567,7 @@ _______________________________________="
       "$type": "TransformAI",
       "$insertAfter": "timings",
       "Id": "analysis-and-transcription",
+      "Stage": "Analysis",
       "Produces": "Analysis & Transcription",
       "Enabled": true,
       "Engine": {
@@ -624,6 +627,7 @@ _______________________________________="
       "$type": "TransformAI",
       "$insertAfter": "timings",
       "Id": "translation-en",
+      "Stage": "Translation",
       "Produces": "Translation",
       "Language": "English",
       "Enabled": true,

@@ -74,90 +74,100 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
 
             var watch = Stopwatch.StartNew();
             var nbAdded = 0;
+            var failed = false;
             try
             {
-                var currentIndex = 1;
-                var sourceLanguage = transcription.Language?.ShortName ?? "auto";
-
-                // Local helper method to start a background HTTP request task
-                Task<(bool IsSuccess, string Text, string Error)> StartTask(TimedItemWithMetadata transcribedItem)
+                // (a step with its progress, shown in the page: the subtitles translated / all of them)
+                context.RunStep("Translating with Google Translate", progressNode =>
                 {
-                    return Task.Run(() =>
-                    {
-                        try
-                        {
-                            string apiUrl = $"https://translate.googleapis.com/translate_a/single" +
-                                "?client=gtx" +
-                                $"&sl={sourceLanguage}" +
-                                $"&tl={translation.Language.ShortName}" +
-                                $"&dt=t" +
-                                $"&q={Uri.EscapeDataString(transcribedItem.Metadata.Get(this.MetadataNeeded) ?? string.Empty)}";
+                    progressNode.SetProgress(nbAlreadyDone, transcription.Items.Count, "subtitles");
+                    var currentIndex = 1;
+                    var sourceLanguage = transcription.Language?.ShortName ?? "auto";
 
-                            var response = GetWithRetry(client, apiUrl);
-                            if (!response.IsSuccessStatusCode)
+                    // Local helper method to start a background HTTP request task
+                    Task<(bool IsSuccess, string Text, string Error)> StartTask(TimedItemWithMetadata transcribedItem)
+                    {
+                        return Task.Run(() =>
+                        {
+                            try
                             {
-                                return (false, (string)null, $"Error: {response.StatusCode} - {response.ReasonPhrase}");
+                                string apiUrl = $"https://translate.googleapis.com/translate_a/single" +
+                                    "?client=gtx" +
+                                    $"&sl={sourceLanguage}" +
+                                    $"&tl={translation.Language.ShortName}" +
+                                    $"&dt=t" +
+                                    $"&q={Uri.EscapeDataString(transcribedItem.Metadata.Get(this.MetadataNeeded) ?? string.Empty)}";
+
+                                var response = GetWithRetry(client, apiUrl);
+                                if (!response.IsSuccessStatusCode)
+                                {
+                                    return (false, (string)null, $"Error: {response.StatusCode} - {response.ReasonPhrase}");
+                                }
+
+                                string responseAsJson = response.Content.ReadAsStringAsync().Result;
+                                dynamic responseBody = JsonConvert.DeserializeObject(responseAsJson);
+                                var translatedText = (string)ExtractTranslatedText(responseBody);
+
+                                return (true, translatedText, (string)null);
                             }
+                            catch (Exception ex)
+                            {
+                                return (false, (string)null, $"Exception: {ex.Message}");
+                            }
+                        });
+                    }
 
-                            string responseAsJson = response.Content.ReadAsStringAsync().Result;
-                            dynamic responseBody = JsonConvert.DeserializeObject(responseAsJson);
-                            var translatedText = (string)ExtractTranslatedText(responseBody);
+                    // A queue to hold our running tasks in exact chronological order
+                    var runningTasks = new Queue<(TimedItemWithMetadata Item, Task<(bool IsSuccess, string Text, string Error)> Task)>();
 
-                            return (true, translatedText, (string)null);
-                        }
-                        catch (Exception ex)
+                    int missingIndex = 0;
+
+                    // 1. Fill the initial pipeline with up to 'maxConcurrency' tasks
+                    while (runningTasks.Count < this.MaxConcurrency && missingIndex < missingTranscriptions.Length)
+                    {
+                        var item = missingTranscriptions[missingIndex++];
+                        runningTasks.Enqueue((item, StartTask(item)));
+                    }
+
+                    // 2. Process tasks sequentially. As one finishes, enqueue a new one.
+                    while (runningTasks.Count > 0)
+                    {
+                        // Dequeue the oldest item to guarantee sequential, ordered writing
+                        var (transcribedItem, task) = runningTasks.Dequeue();
+
+                        // Block and wait ONLY for this specific oldest task to finish
+                        var result = task.Result;
+
+                        // If an error occurred, log it and stop.
+                        // The 'finally' block below guarantees previously succeeded items are saved!
+                        if (!result.IsSuccess)
                         {
-                            return (false, (string)null, $"Exception: {ex.Message}");
+                            context.WriteError(result.Error);
+                            failed = true;
+                            return;
                         }
-                    });
-                }
 
-                // A queue to hold our running tasks in exact chronological order
-                var runningTasks = new Queue<(TimedItemWithMetadata Item, Task<(bool IsSuccess, string Text, string Error)> Task)>();
+                        // Write the successful translation to our list
+                        translation.Items.Add(
+                            new TimedItemWithMetadata(
+                                transcribedItem.StartTime,
+                                transcribedItem.EndTime,
+                                MetadataCollection.CreateSimple(this.MetadataProduced, result.Text)));
 
-                int missingIndex = 0;
+                        nbAdded++;
+                        progressNode.SetProgress(nbAlreadyDone + nbAdded, transcription.Items.Count, "subtitles");
+                        context.DefaultUpdateHandler(ToolName, $"{nbAlreadyDone + currentIndex++}/{transcription.Items.Count}", result.Text);
 
-                // 1. Fill the initial pipeline with up to 'maxConcurrency' tasks
-                while (runningTasks.Count < this.MaxConcurrency && missingIndex < missingTranscriptions.Length)
-                {
-                    var item = missingTranscriptions[missingIndex++];
-                    runningTasks.Enqueue((item, StartTask(item)));
-                }
-
-                // 2. Process tasks sequentially. As one finishes, enqueue a new one.
-                while (runningTasks.Count > 0)
-                {
-                    // Dequeue the oldest item to guarantee sequential, ordered writing
-                    var (transcribedItem, task) = runningTasks.Dequeue();
-
-                    // Block and wait ONLY for this specific oldest task to finish
-                    var result = task.Result;
-
-                    // If an error occurred, log it and stop. 
-                    // The 'finally' block below guarantees previously succeeded items are saved!
-                    if (!result.IsSuccess)
-                    {
-                        context.WriteError(result.Error);
-                        return;
+                        // 3. Because we just finished one, start exactly ONE new task to replace it (if any are left)
+                        if (missingIndex < missingTranscriptions.Length)
+                        {
+                            var nextItem = missingTranscriptions[missingIndex++];
+                            runningTasks.Enqueue((nextItem, StartTask(nextItem)));
+                        }
                     }
-
-                    // Write the successful translation to our list
-                    translation.Items.Add(
-                        new TimedItemWithMetadata(
-                            transcribedItem.StartTime,
-                            transcribedItem.EndTime,
-                            MetadataCollection.CreateSimple(this.MetadataProduced, result.Text)));
-
-                    nbAdded++;
-                    context.DefaultUpdateHandler(ToolName, $"{nbAlreadyDone + currentIndex++}/{transcription.Items.Count}", result.Text);
-
-                    // 3. Because we just finished one, start exactly ONE new task to replace it (if any are left)
-                    if (missingIndex < missingTranscriptions.Length)
-                    {
-                        var nextItem = missingTranscriptions[missingIndex++];
-                        runningTasks.Enqueue((nextItem, StartTask(nextItem)));
-                    }
-                }
+                });
+                if (failed)
+                    return;
 
                 translation.MarkAsFinished();
             }

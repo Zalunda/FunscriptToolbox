@@ -214,11 +214,13 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     // Audio extraction
                     new AudioExtractorFromVideo()
                     {
-                        Id = "audio"
+                        Id = "audio",
+                        Stage = "Preparation"
                     },
                     new AudioExtractorFromPcm()
                     {
                         Id = "audio-clean-waveform",
+                        Stage = "Preparation",
                         SourceAudioId = "audio",
                         SaveAsFileSuffixe = ".wav",
                         FfmpegParameters = "-af \"highpass=f=300,lowpass=f=3500,loudnorm=I=-16:TP=-1\"" // <lowpass>,anlmdn,agate=threshold=0.04,<loudnorm>
@@ -226,6 +228,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new OutputAsig()
                     {
                         Id = "asig",
+                        Stage = "Preparation",
                         SourceAudioId = "audio",
                         FileSuffix = ".asig",
                         SaveFullFileToo = true
@@ -235,6 +238,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new OutputFastVideo()
                     {
                         Id = "fast-video",
+                        Stage = "Preparation",
                         FileSuffix = ".FAST.mp4",
                         FfmpegParameters = "-vf \"crop=iw/2:ih:0:0,scale=-2:512\" -af \"highpass=f=300,lowpass=f=3500,loudnorm=I=-16:TP=-1\" -ar 48000 -c:v libx264 -g 1 -c:a aac -b:a 128k -movflags +faststart"
                     },
@@ -267,6 +271,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new TranscriberAudioFull()
                     {
                         Id = "transcription-from-whisper",
+                        Stage = "Transcription",
                         SourceAudioId = "audio",
                         MetadataProduced = "VoiceText",
                         TranscriberTool = transcriberToolPurfviewWhisper,
@@ -274,6 +279,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new TransformGoogleTranslate()
                     {
                         Id = "quick-translation-of-whisper-using-google",
+                        Stage = "Translation",
                         SourceId = "transcription-from-whisper",
                         Language = Language.FromString("en"),
                         MetadataNeeded = "VoiceText",
@@ -306,12 +312,15 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new OutputSrt()
                     {
                         Id = "quick-translation-srt",
+                        Stage = "Subtitles",
                         FileSuffix = ".srt",
+                        IsResult = true,
                         TextSources = "quick-translation-of-whisper-using-google"
                     },
                     new TranscriberAudioFullAI()
                     {
                         Id = "transcription-from-ai",
+                        Stage = "Transcription",
                         SourceAudioId = "audio",
                         Engine = defaultEngine,
                         SystemPrompt = transcriberAudioFullSystemPromptForG4,
@@ -324,6 +333,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new TranscriberAudioFullAIGoogleTranscribe()
                     {
                         Id = "transcription-from-google-ai-transcribe",
+                        Stage = "Transcription",
                         SourceAudioId = "audio",
                         Engine = googleTranscribeEngine,
                         MetadataProduced = "VoiceText",
@@ -430,6 +440,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new TransformManualInputPreparer()
                     {
                         Id = "annotated-timings-proposal",
+                        Stage = "Transcription",
                         PrivateMetadataNames = "TimingTrace",
                         Metadatas = new MetadataAggregator()
                         {
@@ -527,9 +538,10 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new OutputSrt()
                     {
                         Id = "annotated-timings-proposal-srt",
+                        Stage = "Your review",
                         FileSuffix = ".manual-input.srt",
                         TextSources = "transcription",
-                        AddToFirstSubtitle = "[USER-REVISION-NEEDED] <= remove this line when revision is done\n{OngoingContext:The scene take place in...}\n{OngoingSpeakers:Woman}\nOther metadatas to use in the file:\n- GrabOnScreenText\n- VisualTraining (for visual-analyst)"
+                        AddToFirstSubtitle = "[USER-REVISION-NEEDED] <= remove this line when revision is done\n{OngoingContext:The scene takes place in...}\n{OngoingSpeakers:Woman}\nOther metadatas to use in the file:\n- GrabOnScreenText\n- VisualTraining (for visual-analyst)"
                     },
                     // The review of the manual-input file in the Review editor of the web UI (button 'Review' of the scene), instead of editing
                     // the file by hand (replaces 'annotated-timings-proposal-srt'). Kept in the .wipsubtitles; when the user clicks 'Review done',
@@ -537,6 +549,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new TransformReview()
                     {
                         Id = "annotated-timings-review-in-editor",
+                        Stage = "Your review",
                         FileSuffix = ".manual-input.srt",
                         // (the text of each source: its own metadata, ex. VoiceTextForManualReview for the preparer, with its review warnings.
                         // Several sources, ex. "annotated-timings-proposal,quick-translation-of-ai-using-google": each one is under a line with its name)
@@ -554,7 +567,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         },
                         // (the speakers are set with the 'Speakers' pass of the Review editor)
                         // (the other properties, ex. GrabOnScreenText, VisualTraining: added in the Properties tab of the Review editor)
-                        AddToFirstSubtitle = "{OngoingContext:The scene take place in...}",
+                        AddToFirstSubtitle = "{OngoingContext:The scene takes place in...}",
                         SpeakerMetadata = "Speaker",
                         OngoingSpeakersMetadata = "OngoingSpeakers"
                     },
@@ -579,7 +592,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             {
                                 Id = "outside",
                                 DisplayName = "Outside the application (ex. SubtitleEdit)",
-                                Details = "The '.manual-input.srt' is written right away: edit it, remove its [USER-REVISION-NEEDED] line when done, then Retry the scene.",
+                                Details = "The '.manual-input.srt' is written right away: edit it, remove its [USER-REVISION-NEEDED] line when done, then Continue the scene.",
                                 Step = "annotated-timings-proposal-srt"
                             }
                         }
@@ -587,6 +600,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new InputImportMetadatas()
                     {
                         Id = "annotated-timings",
+                        Stage = "Your review",
                         FileSuffix = ".manual-input.srt",
                         CanBeUpdated = true,
                         ProcessOnlyWhenStringIsRemoved = "[USER-REVISION-NEEDED]",
@@ -608,6 +622,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new TransformAI()
                     {
                         Id = "analysis-and-translation-en",
+                        Stage = "Translation",
                         Language = Language.FromString("en"),
                         Engine = defaultEngine,
                         ExportMetadataSrt = true,
@@ -675,6 +690,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new TransformSubtitleConformer()
                     {
                         Id = "final-subtitles-en",
+                        Stage = "Subtitles",
                         Language = Language.FromString("en"),
                         MetadataSpeaker = "Speaker",
                         Metadatas = new MetadataAggregator()
@@ -710,8 +726,10 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new OutputSrt()
                     {
                         Id = "final-subtitles-en-srt",
+                        Stage = "Subtitles",
                         TextSources = "final-subtitles-en",
                         FileSuffix = ".final-ai.srt",
+                        IsResult = true,
                         ExpandSubtileDuration = TimeSpan.FromSeconds(0.3),
                         MinimumSubtitleDuration = TimeSpan.FromSeconds(1.0),
                         SaveFullFileToo = true

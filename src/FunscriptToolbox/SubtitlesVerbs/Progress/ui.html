@@ -168,6 +168,8 @@
   /* the details of a choice (its cost, its quality): small, under its name */
   .cfchoicebtns .chdet { display: block; font-size: 11px; font-weight: normal; opacity: .75; margin-top: 2px; line-height: 1.3; }
   .cfsug { color: var(--warn); font-weight: 600; margin-left: 4px; }
+  /* (where the choice made applies: All workflows / Workflow / Scene, see cfgChoiceWhere) */
+  .cfwhere { font-size: 11px; font-weight: 600; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 0 6px; margin-left: 6px; }
   .pkdlg select[data-chlevel] { max-width: 100%; }
   #flowPanel .cfnote { color: var(--accent); margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #flowPanel .cfmeta .cfref { color: var(--wait); }
@@ -219,6 +221,8 @@
   .pkdlg input { font: 12px Consolas, "Cascadia Mono", monospace; padding: 4px 6px; border-radius: 4px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
   .pkdlg .pkbtns { display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
   .pkdlg .pkerr { color: var(--err); flex: 1; font-size: 12px; }
+  /* (a key accepted by its provider, see 'Test') */
+  .pkdlg .pkr.nsok { color: var(--ok); }
   #flowPanel .finote.cferr { color: var(--err); }
   #flowPanel .cflvs .cflv { min-width: 0; font-size: 9px; line-height: 13px; }
 
@@ -347,6 +351,35 @@
 
   /* ---- Scene board (scenes grouped by state) ---- */
   #board { flex: none; max-height: 48vh; overflow: auto; padding: 6px 16px 2px; border-bottom: 1px solid var(--border); background: var(--panel); }
+  /* a text box (ex. 'Your review' of the Review editor, see showReviewGuide) */
+  .gs { font-size: 13px; line-height: 1.5; }
+  .gs .gst { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+  .gs .gsnote { color: var(--muted); font-size: 12px; }
+  .pkdlg .pkbox.gsbox { width: min(760px, 94vw); max-height: 88vh; overflow: auto; }
+  /* 'Next step' (see renderNextStep): what to do now; the button to click highlighted */
+  #nextStep { border: 1px solid var(--accent); border-radius: 8px; padding: 6px 10px; margin: 2px 0 10px; max-width: 1100px; font-size: 13px; line-height: 1.5; }
+  #nextStep .nshead { display: flex; align-items: center; gap: 6px; color: var(--accent); }
+  #nextStep .nsrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 3px 0; }
+  #nextStep code { font: 12px Consolas, "Cascadia Mono", monospace; word-break: break-all; }
+  #nextStep .nsnote { color: var(--muted); font-size: 12px; }
+  #nextStep input[type=text] { font: 12px Consolas, "Cascadia Mono", monospace; padding: 2px 6px; border-radius: 4px; border: 1px solid var(--border); background: var(--bg); color: var(--text); width: 320px; max-width: 100%; }
+  #nextStep a, .pkdlg a { color: var(--accent); }
+  .nsok { color: var(--ok); }
+  .nsbad { color: var(--err); }
+  .pkdlg .pktest { display: flex; gap: 6px; align-items: center; }
+  .pkdlg .pktest input { flex: 1; }
+  @keyframes nspulse { 0%, 100% { box-shadow: 0 0 0 2px var(--accent); } 50% { box-shadow: 0 0 0 5px transparent; } }
+  .nshl { animation: nspulse 1.6s ease-in-out infinite; border-radius: 4px; }
+  /* the stages of a scene in plain words (see stagesLine) */
+  .stgs { font-size: 11px; color: var(--muted); padding: 0 0 1px 18px; }
+  .stgs .stg.done { color: var(--ok); }
+  .stgs .stg.now, .stgs .stg.run, .stgs .stg.needs { color: var(--text); font-weight: 600; }
+  /* (a step of it runs: the dot blinks, blue; waits for the user: the color of 'Needs you') */
+  .stgs .stg.run .stgdot { color: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+  .stgs .stg.needs .stgdot { color: var(--warn); }
+  .stgs .stgsep { margin: 0 5px; }
+  .gs ol.tegd { margin: 6px 0; padding-left: 22px; }
+  .gs ol.tegd li { margin: 3px 0; }
   #boardEmpty { font-size: 13px; line-height: 1.5; padding: 4px 0 8px; max-width: 900px; }
   #boardEmpty .bet { font-weight: 600; }
   #boardEmpty ol { margin: 4px 0 6px; padding-left: 22px; }
@@ -360,6 +393,9 @@
   .tile.sel { background: var(--row-sel); }
   .tile .tn { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
   .tile .tx { color: var(--muted); overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+  /* the subtitles made for you (a scene done) */
+  .tile .tx.tres { color: var(--ok); }
+  .tile button.mini { padding: 0 4px; }
   .tile button[data-reload] { margin: 2px 0 2px 4px; padding: 0 6px; font-size: 11px; }
   .runs { display: flex; flex-direction: column; gap: 2px; }
   .run { padding: 3px 6px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; }
@@ -691,7 +727,7 @@
       <span id="pausedText" class="closing" style="display:none"></span>
     </span>
     <span id="closingBox" style="display:none">
-      <span id="closingText" class="closing" title="Each scene pauses at its next safe point (between two steps / AI requests: what was received is saved). Nothing new is started meanwhile (Rescan and Retry are disabled)."></span>
+      <span id="closingText" class="closing" title="Each scene pauses at its next safe point (between two steps / AI requests: what was received is saved). Nothing new is started meanwhile (Rescan and Continue are disabled)."></span>
       <button id="cancelCloseBtn" class="mini" title="Leave the closing mode: the paused scenes continue">Don't close</button>
       <button id="forceCloseBtn" class="mini danger" title="Close right away: what the running scenes are doing is lost (what is already saved is kept)">Force close now</button>
     </span>
@@ -700,6 +736,8 @@
     <button id="wrongBtn" class="mini" style="display:none" title="The errors of all the scenes">&#9888; What went wrong</button>
     <button id="nextBtn" class="mini" style="display:none" title="What you need to do: the blocked scenes (and what they wait for), and the tasks asked by the workers">&#10140; What's next</button>
     <div class="spacer"></div>
+    <!-- (the guide for a new user gone ('×', or after the first subtitles): shown again, see renderNextStep) -->
+    <button id="guideBtn" class="mini" style="display:none" title="Show the guide again: the 'Next step' section, and the help of the Review editor">&#128129; Guide</button>
   </div>
   <!-- 2nd line: search, states, locks -->
   <div class="hrow">
@@ -739,6 +777,8 @@
     <span id="teWork" class="te-locks" style="display:none" title="Time of work of the user on this review (counted while the editor is used: visible, with the focus, not idle; saved with the review)"></span>
     <span id="teStatus" class="te-status"></span>
     <div class="spacer"></div>
+    <!-- (at the right, like '💁 Guide' in the top bar of the main page) -->
+    <button class="mini" id="teGuideBtn" title="What to do in a review: the session, the gaps, the warnings, the speakers, Review done">&#128129; Guide</button>
     <button class="mini" id="teCloseBtn">&#10005; Close</button>
   </div>
   <div class="te-mid" id="teMid">
@@ -796,7 +836,7 @@
     failed: "Ended with an error",
     finished: "All the enabled workers ran or were already done: something was done in this run, or in the last " + UNTOUCHED_AFTER_DAYS + " days",
     untouched: "Nothing done in this run nor in the last " + UNTOUCHED_AFTER_DAYS + " days: all the workers were already done",
-    inactive: "No enabled worker in its configuration: nothing is done for it (enable workers in the configuration of its folder, then Retry or Rescan)"
+    inactive: "No enabled worker in its configuration: nothing is done for it (enable workers in the configuration of its folder, then Continue or Rescan)"
   };
   var filters = {}; STATES.forEach(function (s) { filters[s] = true; });
   var search = "";
@@ -916,7 +956,8 @@
     if (anyDesc(r, function (k) { return k.state === "Cancelled"; }, true)) return "stopped";
     if (r.errors > 0) return "failed";
     // (blocked, waiting for something the user does in the page, ex. a review in the Timing editor)
-    if (direct.some(function (k) { return k.kind === "Worker" && k.state === "Blocked" && k.userAction; })) return "needs";
+    // (also a step that is not a worker: ex. the loading of a configuration that can't be read, 'Fix configuration')
+    if (direct.some(function (k) { return k.state === "Blocked" && k.userAction; })) return "needs";
     if (direct.some(function (k) { return k.kind === "Worker" && k.state === "Blocked"; })) return "blocked";
     // Untouched: no worker really did something (all already done, or only refreshed because of 'CanBeUpdated'), and the scene was
     // last saved more than UNTOUCHED_AFTER_DAYS ago (a scene worked on recently stays 'finished')
@@ -987,7 +1028,7 @@
         after = '<span class="tag stopping" title="The worker stops once the response of this request is received and saved">stops after this request</span>';
       else if (n.canPauseAfter && root && isHeld(root))
         after = '<span class="tag stopping" title="The scene is on hold (\'Pause scene\'): it pauses once the response of this request is received and saved">pauses after this request</span>' +
-          '<button class="mini" data-scenepause="0" data-root="' + root.id + '" title="The scene continues after this request (same as \'Resume scene\')">Undo</button>';
+          '<button class="mini" data-scenepause="0" data-root="' + root.id + '" title="The scene continues after this request (same as \'Resume scene\')">Unpause</button>';
       else if (n.canPauseAfter && root)
         after = '<button class="mini" data-scenepause="1" data-root="' + root.id + '" title="Same as \'Pause scene\': this request finishes (its response is saved), then the scene pauses. Saved in its .wipsubtitles. \'Resume scene\' continues from there, nothing is wasted.">Pause after this request</button>';
       // A choice of the user, besides 'Stop' (ex. 'No more title cards': the rest is skipped, the work continues without it)
@@ -1090,16 +1131,13 @@
       sec.innerHTML = '<h2 title="' + esc(TIPS[s]) + '"><span class="sd ' + s + '"></span><span class="h"></span></h2><div class="' + (s === "running" || s === "needs" ? "runs" : "tiles") + '"></div>';
       board.appendChild(sec);
     });
-    // (no scene found: the first steps, for a new user)
+    // (no scene found)
     var empty = document.createElement("div"); empty.id = "boardEmpty"; empty.style.display = "none";
-    empty.innerHTML = '<div class="bet">No scene found yet. To start:</div><ol>' +
-      '<li>Choose a workflow: one of the folders next to <code>--FSTB-CreateSubtitles.bat</code>:<ul>' +
-        '<li><code>ManualHQWorkflow-G4</code> / <code>ManualHQWorkflow</code>: the subtitles made by an AI. Only needs an API key (asked when it\'s needed), nothing else to install.</li>' +
-        '<li><code>Staging</code>: free, but needs Subtitle Edit and its Whisper installed on your computer.</li></ul></li>' +
-      '<li>In it, create a folder for your scene and put its video in it (<code>.mp4</code>; a scene in several parts: put all the parts in that folder).</li>' +
-      '<li>Click <b>&#8635; Rescan</b> (top): the scene appears here and starts. When it needs something from you (a value to set, an API key), ' +
-        'it\'s in <b>needs you</b>, with a button.</li></ol>';
+    empty.innerHTML = 'No scene yet: a folder for it in a workflow folder, its video in it, then <b>&#8635; Rescan</b>.';
     board.appendChild(empty);
+    // ('Next step': what to do now, see renderNextStep)
+    var next = document.createElement("div"); next.id = "nextStep"; next.style.display = "none";
+    board.insertBefore(next, board.firstChild);
   }
   // A scene whose configuration files changed since it started (⚙): '↻ Reload' on it (first), '↻ Reload all' in the top bar. Started again
   // with the new configuration; a scene that runs / is on hold first ends at its next safe point (still on hold after)
@@ -1122,11 +1160,29 @@
     return '<span class="tn">' + esc(sceneName(r)) + '</span>' + (r.configError ? '<span class="cfgerr" title="' + esc(r.configError) + '">!</span>' : "") +
       (r.configChange ? '<span class="cfgchg" title="' + esc(configChangeText(r)) + '">&#9881;</span>' : "");
   }
+  /// The stages of the work of a scene in plain words (see RootNodeInfo.Stages): done (✓, all its steps done), run (● blinking, one of
+  /// its steps runs), needs (●, one of its steps waits for the user), now (●, partly done), to come. Empty: none. (the steps of a scene
+  /// are all listed from its start, done or not: what counts is their state)
+  function stagesLine(r) {
+    if (!r.stages || r.stages.length < 2) return "";
+    var tasks = kids(r).filter(function (k) { return k.kind === "Worker"; });
+    var done = function (k) { return k.state === "Succeeded" || k.state === "Skipped"; };
+    var waitsForUser = function (k) { return k.state === "WaitingForUser" || (k.state === "Blocked" && !!k.userAction); };
+    var parts = r.stages.map(function (s) {
+      var mine = tasks.filter(function (k) { return s.steps.indexOf(k.name) >= 0; });
+      var st = mine.length === s.steps.length && mine.every(done) ? "done"
+        : mine.some(function (k) { return k.state === "Running" || k.state === "WaitingForLock"; }) ? "run"
+        : mine.some(waitsForUser) ? "needs"
+        : mine.some(done) ? "now" : "next";
+      return '<span class="stg ' + st + '">' + (st === "done" ? "&#10003; " : st === "next" ? "" : '<span class="stgdot">&#9679;</span> ') + esc(s.name) + '</span>';
+    });
+    return '<div class="stgs">' + parts.join('<span class="stgsep">&rsaquo;</span>') + '</div>';
+  }
   function sceneItem(x) {
     var r = x.root, sel = selectedId != null && rootOf(state.byId[selectedId]) === r ? " sel" : "";
     var errors = r.errors ? '<span class="badge" title="errors in this scene">' + r.errors + '</span>' : "";
     // (a worker waits for something to do in the page: a button for it)
-    var actionWorker = kids(r).filter(function (k) { return k.kind === "Worker" && k.state === "Blocked" && k.userAction; })[0];
+    var actionWorker = kids(r).filter(function (k) { return k.state === "Blocked" && k.userAction; })[0];
     if (x.st === "needs" && actionWorker) {
       var action = actionWorker.userAction, button = "";
       if (action.indexOf("timing:") === 0)
@@ -1135,18 +1191,23 @@
       // (configall: a value of the whole configuration, ex. the choice made by a choice, a step without box in the Flow)
       else if (action.indexOf("config:") === 0 || action.indexOf("configall:") === 0)
         button = '<button class="mini primary" data-useraction="' + esc(action) + '" data-root="' + r.id + '" data-node="' + actionWorker.id + '" title="' + esc(actionWorker.reason || "") + '">&#9881; Set value</button>';
-      // (a choice to make: a popup with its choices)
+      // (choices to make: the ones of the workflow first, alone ('Configure workflow'), then the ones of the scene ('Describe scene'),
+      //  see chParse)
       else if (action.indexOf("choice:") === 0)
-        button = '<button class="mini primary" data-useraction="' + esc(action) + '" data-root="' + r.id + '" data-reason="' + esc(actionWorker.reason || "") + '" title="' + esc(actionWorker.reason || "") + '">&#9671; Choose</button>';
+        button = '<button class="mini primary" data-useraction="' + esc(action) + '" data-root="' + r.id + '" title="' + esc(actionWorker.reason || "") + '">' +
+          (chParse(action).kind === "workflow" ? "&#128736; Configure workflow" : "&#9671; Describe scene") + '</button>';
       // (an API key to enter: saved in the .private.config)
       else if (action.indexOf("privatekey:") === 0)
         button = '<button class="mini primary" data-useraction="' + esc(action) + '" data-root="' + r.id + '" data-reason="' + esc(actionWorker.reason || "") + '" title="' + esc(actionWorker.reason || "") + '">&#128273; ' + (action.indexOf(",") >= 0 ? "Enter a key" : "Enter key") + '</button>';
+      // (its configuration can't be read: the file in an editor, see openConfigFix)
+      else if (action.indexOf("configfix:") === 0)
+        button = '<button class="mini primary" data-useraction="' + esc(action) + '" data-root="' + r.id + '" title="' + esc(actionWorker.reason || "") + '">&#128736; Fix configuration</button>';
       // (its configuration changed since: maybe already what it waits for, ex. a choice made: 'Reload' first, the action after)
       if (canReload(r)) button = reloadButton(r) + button.replace('class="mini primary"', 'class="mini"');
       return {
         key: r.id, cls: "run" + sel, title: sceneTip(r),
         html: '<div class="rh"><span class="sd needs"></span>' + nameHtml(r) + errors + button +
-          '<span class="wk">' + esc(actionWorker.name) + '</span></div>'
+          '<span class="wk">' + esc(actionWorker.name) + '</span></div>' + stagesLine(r)
       };
     }
     if (x.st === "running" || x.st === "needs") {
@@ -1158,7 +1219,7 @@
       return {
         key: r.id, cls: "run" + sel, title: sceneTip(r),
         html: '<div class="rh"><span class="sd ' + x.st + '"></span>' + nameHtml(r) + errors + (canReload(r) ? reloadButton(r) : "") +
-          '<span class="wk">' + esc(worker ? worker.name : "") + '</span>' + elapsedSpan(r) + '</div>' + lines
+          '<span class="wk">' + esc(worker ? worker.name : "") + '</span>' + elapsedSpan(r) + '</div>' + stagesLine(r) + lines
       };
     }
     var extra = "";
@@ -1172,6 +1233,10 @@
       var failed = kids(r).filter(function (k) { return k.state === "Failed"; })[0];
       if (failed) extra = '<span class="tx" title="' + esc(failed.name + (failed.reason ? ": " + failed.reason : "")) + '">' + esc(failed.name) + '</span>';
     }
+    // (done: the subtitles made for you, see RootNodeInfo.Results; '📂 Open folder' is in the details of the scene, not here: a click
+    //  on a scene selects it)
+    if (r.results && (x.st === "finished" || x.st === "untouched"))
+      extra += '<span class="tx tres" title="' + esc("Your subtitles: " + r.results.join(", ")) + '">' + esc(r.results.join(", ")) + '</span>';
     return { key: r.id, tag: "span", cls: "tile" + sel, title: sceneTip(r), html: nameHtml(r) + extra + errors + (canReload(r) ? reloadButton(r) : "") };
   }
   function renderBoard(scenes) {
@@ -1186,7 +1251,290 @@
     });
     // (not while the folders are read: the scenes may be on their way)
     $("boardEmpty").style.display = scenes.length === 0 && !state.rescanning ? "" : "none";
+    renderNextStep(scenes);
   }
+
+  // ---- 'Next step': what the user has to do now, with help for it (until the first subtitles of each workflow; after, only a folder
+  //      just created) ----
+  // (it follows what he does: a folder created in a workflow, '↻ Rescan', the choices, the API key, Whisper, the review; the button
+  //  to click is highlighted. Nothing is done for him: the folders are only watched, see VerbSubtitlesCreate newFolders)
+  var ns = { setup: null, sig: null, typed: "", msg: null, check: null, hidden: false, scenes: [] };
+  // (doneWf: the workflows whose first subtitles were seen (their folder names), read once: a scene of these is not guided anymore,
+  //  ex. after a first Staging scene, the first one with an AI API is still guided (its key, its review). Saved: 'fstGuideDone')
+  ns.doneWf = [];
+  try { ns.hidden = localStorage.getItem("fstNextStepHidden") === "1"; ns.doneWf = JSON.parse(localStorage.getItem("fstGuideDone") || "[]"); } catch (e) { }
+  /// The workflow folder of a scene (its folder name, see RootNodeInfo.Workflow), "" when it's in none
+  function nsWorkflowOf(r) { return r.workflow || ""; }
+  function nsIsDone(r) {
+    var wf = nsWorkflowOf(r).toLowerCase();
+    return ns.doneWf.some(function (d) { return d.toLowerCase() === wf; });
+  }
+  // (where to get a key: the names of the main configuration)
+  var NS_KEYS = {
+    APIKeyGemini: ["Google Gemini", "https://aistudio.google.com/app/apikey"],
+    APIKeyPoe: ["Poe", "https://poe.com/api_keys"],
+    APIKeyOpenAI: ["OpenAI", "https://platform.openai.com/api-keys"],
+    APIKeyAnthropic: ["Anthropic", "https://console.anthropic.com/settings/keys"]
+  };
+  function nsLoad() {
+    fetch("/api/setup").then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      ns.setup = d; ns.sig = null; renderNextStep(ns.scenes);
+      // (Whisper downloading: its progress, read again)
+      clearTimeout(ns.dlTimer);
+      if (d && d.whisper && d.whisper.download && d.whisper.download.running) ns.dlTimer = setTimeout(nsLoad, 1500);
+    }).catch(function () { });
+  }
+  function nsKeyLabel(name) { return NS_KEYS[name] ? NS_KEYS[name][0] : name; }
+  /// The key groups of a workflow (one of each is enough), without the ones another group covers
+  function nsKeyGroups(w) {
+    var groups = (w && w.keys) || [];
+    return groups.filter(function (g) {
+      return !groups.some(function (o) { return o !== g && o.length < g.length && o.every(function (n) { return g.indexOf(n) >= 0; }); });
+    });
+  }
+  /// What a workflow needs, in words (no state)
+  function nsNeeds(w) {
+    var needs = nsKeyGroups(w).map(function (names) { return "a " + names.map(nsKeyLabel).join(" or ") + " API key"; });
+    if (w.whisper) needs.push("Whisper (free, on your computer)");
+    return needs.length ? "Needs " + needs.join(", ") + "." : "";
+  }
+  /// What a scene does now, in words: { stage (its name, or null), text } from the step that runs (its class: 'TranscriberAudioFull',
+  /// ...), null: no step runs
+  var NS_DOING = {
+    AudioExtractorFromVideo: "it extracts the audio of the video",
+    AudioExtractorFromPcm: "it prepares a clean copy of the audio",
+    OutputAsig: "it makes the audio signature of the video (to sync the subtitles with another version of it)",
+    OutputFastVideo: "it makes a light copy of the video, for the Review editor",
+    TranscriberAudioFull: "Whisper transcribes what is said, on this computer",
+    TranscriberAudioFullAI: "an AI transcribes what is said",
+    TranscriberAudioFullAIGoogleTranscribe: "Google Transcribe transcribes what is said",
+    TransformManualInputPreparer: "it prepares the transcription for your review (timings adjusted to the audio, title cards found)",
+    TransformGoogleTranslate: "Google Translate translates the subtitles",
+    TransformAI: "an AI works on the subtitles",
+    TransformSubtitleConformer: "it puts the subtitles in their final form",
+    OutputSrt: "it writes the subtitle files"
+  };
+  var NS_STAGE_DOING = {
+    preparation: "it prepares the scene (its audio, the files it needs)",
+    transcription: "it transcribes what is said",
+    analysis: "an AI looks at the scene (the audio, the images) to understand it",
+    translation: "it translates the subtitles",
+    subtitles: "it writes the subtitles"
+  };
+  function nsDoing(r) {
+    var workers = kids(r).filter(function (k) { return k.kind === "Worker" && (k.state === "Running" || k.state === "WaitingForLock"); });
+    var w = workers.filter(function (k) { return !k.background; })[0] || workers[0];
+    if (!w) return null;
+    var stage = (r.stages || []).filter(function (s) { return s.steps.indexOf(w.name) >= 0; })[0];
+    var cls = (w.name || "").split(" ")[0];
+    // (an AI step in the Analysis / Translation stage: said by its stage)
+    var byStage = stage && NS_STAGE_DOING[stage.name.toLowerCase()];
+    var text = cls === "TransformAI" && byStage ? byStage : NS_DOING[cls] || byStage || "it works on it";
+    return { stage: stage ? stage.name : null, text: text };
+  }
+  function nsMsg(m) { return m ? ' <span class="' + (m.ok === true ? "nsok" : m.ok === false ? "nsbad" : "nsnote") + '">' + esc(m.text) + '</span>' : ''; }
+  /// Whisper: the one configured (Check: it starts), the ones found (Use it), otherwise how to install it, or its path
+  function nsWhisperHtml() {
+    var w = ns.setup && ns.setup.whisper;
+    if (!w) return "";
+    // ('Download': going on (its progress), or how the last one ended)
+    var dl = w.download;
+    if (dl && dl.running)
+      return '<div class="nsrow">' + esc(dl.text) + (dl.percent != null ? ' <b>' + dl.percent + '%</b>' : '') + '</div>';
+    var dlHtml = dl ? '<div class="nsrow">' + nsMsg({ ok: dl.ok, text: dl.text }) + '</div>' : '';
+    var dlButton = function (label) {
+      return '<button class="mini primary" data-nswdl title="' + esc("In " + w.downloadFolder + (w.model ? ", with its model " + w.model : "") +
+        ". Faster-Whisper-XXL from github.com/Purfview, its model from huggingface.co. Stopped: 'Download' again continues where it stopped.") + '">' + label + '</button>';
+    };
+    var html = w.exists
+      ? '<div class="nsrow">Found in: <code>' + esc(w.path) + '</code></div>' +
+        // (the result of 'Check' next to it: 'Testing…', then ✓ / ✗; only for this path)
+        // (it works: no 'Check' anymore)
+        '<div class="nsrow">Configured:' + (ns.check && ns.check.path === w.path && ns.check.ok === true ? '' :
+          '<button class="mini primary" data-nswcheck title="Starts it (a few seconds; the first start after an install can take a few minutes), and looks for its model">Check</button>') +
+        (ns.check && ns.check.path === w.path ? nsMsg(ns.check) : '') + '</div>' +
+        (w.hasModel ? '' : '<div class="nsrow">Its model <b>' + esc(w.model) + '</b> is missing.' + dlButton("Download it") + '<span class="nsnote">about 3 GB</span></div>')
+      : (w.path ? '<div class="nsrow nsnote">Not found: <code>' + esc(w.path) + '</code></div>' : '') +
+        (w.downloadFolder && !(w.found || []).length
+          ? '<div class="nsrow">' + dlButton("Download Whisper") + '<span class="nsnote">about 4.5 GB to download, 7.5 GB on disk, in <code>' + esc(w.downloadFolder) + '</code></span></div>'
+          : '') +
+        (w.found || []).map(function (p) {
+          return '<div class="nsrow">Found: <code>' + esc(p) + '</code><button class="mini primary" data-nswuse="' + esc(p) + '" title="Written in the .override.user.config of the main folder (for all the workflows)">Use it</button></div>';
+        }).join("") +
+        ((w.found || []).length ? '' : '<div class="nsrow nsnote">' + (w.downloadFolder ? 'Or install' : 'Install') + ' <a href="https://www.nikse.dk/subtitleedit" target="_blank" rel="noopener">Subtitle Edit</a>, then in it: ' +
+          'Video &rarr; Audio to text (Whisper), engine <b>Purfview\'s Faster-Whisper</b>, download the model <b>large-v2</b>. Then <button class="mini" data-nsreload>Look again</button></div>') +
+        '<div class="nsrow">Or its path: <input type="text" data-nswpath placeholder="…\\faster-whisper-xxl.exe" value="' + esc(ns.typed) + '"><button class="mini" data-nswuse="">Use it</button></div>';
+    return html + dlHtml + (ns.msg ? '<div class="nsrow">' + nsMsg(ns.msg) + '</div>' : '');
+  }
+  /// The next step: { kind, html, target (a selector of what to click, highlighted) }, or null (nothing to say now)
+  function nsNext(scenes) {
+    var d = ns.setup;
+    var newFolders = state.newFolders || [];
+    // (a folder just created in a workflow, without a scene yet)
+    if (newFolders.length)
+      return {
+        kind: "folder", target: "#rescanBtn",
+        html: 'I see a new folder ' + newFolders.map(function (f) { return '<code>' + esc(f) + '</code>'; }).join(", ") + '. Once all its files are copied there ' +
+          '(the video; all its parts for a scene in several parts), click <b>&#8635; Rescan</b> (top).'
+      };
+    // (no scene yet: where to put one; not once a workflow made its first subtitles)
+    if (!scenes.length && ns.doneWf.length) return null;
+    if (!scenes.length)
+      return {
+        kind: "start",
+        html: 'Create a folder for your scene in one of these folders (next to <code>--FSTB-CreateSubtitles.bat</code>), then copy its video into it:' +
+          ((d && d.workflows) || []).map(function (w) {
+            var text = [w.description, nsNeeds(w)].filter(function (t) { return !!t; }).join(" ");
+            return '<div class="nsrow"><code>' + esc(w.folder) + '</code><span class="nsnote">' + esc(text) + '</span></div>';
+          }).join("")
+      };
+    // (the scenes still guided: the ones of a workflow without its first subtitles yet)
+    scenes = scenes.filter(function (x) { return !nsIsDone(x.root); });
+    // (a scene that waits for the user: what it waits for, the button to click)
+    var needs = scenes.filter(function (x) { return x.st === "needs"; })[0];
+    if (needs) {
+      var r = needs.root, name = esc(sceneName(r));
+      var worker = kids(r).filter(function (k) { return k.state === "Blocked" && k.userAction; })[0];
+      var action = worker ? worker.userAction : "", sel = '[data-useraction][data-root="' + r.id + '"]';
+      if (action.indexOf("configfix:") === 0) {
+        var cf = cfParse(action), nSame = cfScenesWith(cf, worker.reason).length;
+        return {
+          kind: "configfix", target: sel,
+          html: 'The configuration of <b>' + name + '</b> can\'t be read' + (cf.file ? ' (<code>' + esc(cf.file) + '</code>)' : '') +
+            (nSame > 1 ? ', like ' + (nSame - 1) + ' other scene(s)' : '') + ': click <b>&#128736; Fix configuration</b> on it.'
+        };
+      }
+      if (action.indexOf("choice:") === 0)
+        return chParse(action).kind === "workflow"
+          ? {
+            kind: "workflow", target: sel,
+            html: (r.workflow ? '<b>' + esc(r.workflow) + '</b>' : 'The workflow') + ' needs to be configured: click <b>&#128736; Configure workflow</b> on <b>' + name + '</b>. ' +
+              'It\'s a one-time setup for all the scenes of this workflow (it can be changed later in the Config tab).'
+          }
+          : { kind: "scene", target: sel, html: 'Tell the application what\'s in <b>' + name + '</b>: click <b>&#9671; Describe scene</b> on it.' };
+      if (action.indexOf("privatekey:") === 0) {
+        var names = action.substring("privatekey:".length).split(",");
+        return {
+          kind: "key", target: sel,
+          html: '<b>' + name + '</b> needs an API key: click <b>&#128273; ' + (names.length > 1 ? "Enter a key" : "Enter key") + '</b> on it (the window can test it, for free). Get one: ' +
+            names.map(function (n) { return NS_KEYS[n] ? '<a href="' + esc(NS_KEYS[n][1]) + '" target="_blank" rel="noopener">' + esc(NS_KEYS[n][0]) + '</a>' : esc(n); }).join(" or ") + '.'
+        };
+      }
+      if (action.indexOf("config:") === 0 && /ApplicationFullPath/.test(action)) {
+        // (what to do after, last: '↻ Reload' on the scene, highlighted once Whisper is there (not while it's downloading))
+        var wh = ns.setup && ns.setup.whisper;
+        var busy = !!(wh && wh.download && wh.download.running), ready = !!(wh && wh.exists && wh.hasModel && !busy);
+        return {
+          kind: "whisper", target: !busy && canReload(r) ? '[data-reload="' + r.id + '"]' : null,
+          html: '<b>' + name + '</b> needs Whisper (on your computer).' + nsWhisperHtml() +
+            '<div class="nsrow">' + (busy ? 'When it\'s done: <b>&#8635; Reload</b> on the scene.'
+              // (the first '↻ Reload' the user sees: how a change of the configuration is taken, said once here)
+              : ready ? 'A scene keeps the configuration it started with: after a change (here, the path of Whisper), the scenes affected are marked &#9881;.</div>' +
+                '<div class="nsrow">Click <b>&#8635; Reload</b> on the scene (below), or <b>&#8635; Reload all</b> (top), to start it again with the new configuration.'
+              : 'Once it\'s set, <b>&#8635; Reload</b> on the scene.') + '</div>'
+        };
+      }
+      if (action.indexOf("config:") === 0 || action.indexOf("configall:") === 0)
+        return { kind: "value", target: sel, html: '<b>' + name + '</b> needs a value of its configuration: click <b>&#9881; Set value</b> on it.' };
+      if (action.indexOf("timing:") === 0)
+        return {
+          kind: "review", target: sel,
+          html: 'Your turn: the review of <b>' + name + '</b>. Click <b>&#9998; Review</b> on it (the editor says what to do; it\'s saved as you go).'
+        };
+    }
+    var failed = scenes.filter(function (x) { return x.st === "failed"; })[0];
+    if (failed)
+      return { kind: "failed", target: null, html: '<b>' + esc(sceneName(failed.root)) + '</b> stopped on an error: see <b>What went wrong</b> (top), then <b>&#9654; Continue</b> in the details of the scene (click on it).' };
+    var running = scenes.filter(function (x) { return x.st === "running" || x.st === "waiting"; })[0];
+    // (what the application does now, in words: the step that runs, its stage (see stagesLine))
+    if (running) {
+      var doing = nsDoing(running.root);
+      return {
+        kind: "running", target: null,
+        html: 'Nothing to do for now. Wait while the application processes <b>' + esc(sceneName(running.root)) + '</b>' +
+          (doing ? ' &mdash; ' + (doing.stage ? '<b>' + esc(doing.stage) + '</b>: ' : '') + esc(doing.text) : '') + '. This section will update when it needs you.'
+      };
+    }
+    var ready = scenes.filter(function (x) { return x.root.results; })[0];
+    if (ready)
+      return {
+        // (the button here: the one on the scene can be out of sight, ex. its section hidden by the filters)
+        kind: "ready", root: ready.root, target: null,
+        html: 'Your subtitles are ready: <code>' + esc(ready.root.results.join(", ")) + '</code>' +
+          '<button class="mini primary" style="margin-left:10px" data-openfolder="' + ready.root.id + '" title="Opens the folder of the scene, its subtitles selected">&#128194; Open folder</button>' +
+          '<div class="nsrow">Next scene: the same way, a folder in a workflow folder with its video, then &#8635; Rescan.</div>'
+      };
+    return null;
+  }
+  function renderNextStep(scenes) {
+    ns.scenes = scenes;
+    var host = $("nextStep");
+    var step = ns.hidden ? null : nsNext(scenes);
+    // (the first subtitles of a workflow seen: its scenes not guided anymore, from the next time the page is opened)
+    if (step && step.kind === "ready") {
+      try {
+        var wf = nsWorkflowOf(step.root), saved = JSON.parse(localStorage.getItem("fstGuideDone") || "[]");
+        if (saved.indexOf(wf) < 0) { saved.push(wf); localStorage.setItem("fstGuideDone", JSON.stringify(saved)); }
+      } catch (e) { }
+    }
+    var sig = step ? step.kind + "|" + step.html : "";
+    if (sig !== ns.sig) {
+      ns.sig = sig;
+      host.style.display = step ? "" : "none";
+      host.innerHTML = step ? '<div class="nshead"><b>Next step</b><span class="spacer"></span>' +
+        '<button class="mini" data-nshide title="Don\'t show the next steps anymore (in this browser)">&times;</button></div><div class="nsbody">' + step.html + '</div>' : "";
+    }
+    // (the button to click: highlighted, again after each drawing of the board)
+    document.querySelectorAll(".nshl").forEach(function (el) { el.classList.remove("nshl"); });
+    if (step && step.target) document.querySelectorAll(step.target).forEach(function (el) { el.classList.add("nshl"); });
+    // (the guide gone, '×' or after the first subtitles: '💁 Guide' in the top bar brings it back)
+    $("guideBtn").style.display = !step && (ns.hidden || ns.doneWf.length) ? "" : "none";
+  }
+  $("guideBtn").addEventListener("click", function () {
+    try { ["fstGuideDone", "fstNextStepHidden", "fstReviewGuideSeen"].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) { }
+    ns.hidden = false; ns.doneWf = []; ns.sig = null;
+    renderNextStep(ns.scenes);
+  });
+  document.addEventListener("input", function (e) {
+    if (e.target.hasAttribute && e.target.hasAttribute("data-nswpath")) ns.typed = e.target.value;
+  });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest("[data-nshide], [data-nswuse], [data-nswcheck], [data-nsreload], [data-nswdl]") : null;
+    if (!b) return;
+    var post = function (url, body) {
+      return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) }).then(function (r) { return r.json(); });
+    };
+    var show = function (res) { ns.msg = { ok: res.ok, text: res.message }; ns.sig = null; renderNextStep(ns.scenes); };
+    if (b.hasAttribute("data-nshide")) {
+      ns.hidden = true;
+      try { localStorage.setItem("fstNextStepHidden", "1"); } catch (ex) { }
+      renderNextStep(ns.scenes);
+    } else if (b.hasAttribute("data-nswuse")) {
+      // (tested first, saved only when it works: then the ✓ next to 'Check', and where it's saved, as a note after it)
+      var used = b.getAttribute("data-nswuse") || ns.typed.trim();
+      ns.msg = { ok: null, text: "Testing it… (the first start after an install can take a few minutes)" }; ns.sig = null; renderNextStep(ns.scenes);
+      post("/api/setup/whisper", { path: used }).then(function (res) {
+        if (res.ok) {
+          ns.check = { path: used, ok: true, text: "✓ " + res.message };
+          ns.msg = res.savedIn ? { ok: null, text: res.savedIn } : null;
+          ns.sig = null; renderNextStep(ns.scenes);
+          nsLoad();
+        } else show({ ok: false, message: "✗ " + res.message });
+      }).catch(function (ex) { show({ ok: false, message: String(ex) }); });
+    } else if (b.hasAttribute("data-nswcheck")) {
+      var checked = ns.setup && ns.setup.whisper ? ns.setup.whisper.path : null;
+      var showCheck = function (res) {
+        ns.check = { path: checked, ok: res.ok, text: (res.ok === true ? "✓ " : res.ok === false ? "✗ " : "") + res.message };
+        ns.sig = null; renderNextStep(ns.scenes);
+      };
+      ns.check = { path: checked, ok: null, text: "Testing… (the first start after an install can take a few minutes)" }; ns.sig = null; renderNextStep(ns.scenes);
+      post("/api/setup/whispercheck").then(showCheck).catch(function (ex) { showCheck({ ok: false, message: String(ex) }); });
+    } else if (b.hasAttribute("data-nswdl")) {
+      ns.msg = null;
+      post("/api/setup/whisperdownload").then(function (res) { if (res.ok === false) show(res); nsLoad(); }).catch(function (ex) { show({ ok: false, message: String(ex) }); });
+    } else if (b.hasAttribute("data-nsreload")) nsLoad();
+  });
+  nsLoad();
 
   // ---- Prompts ----
   function renderPrompts() {
@@ -2455,7 +2803,7 @@
     var list = (sources || (flowConfig.data && flowConfig.data.sources) || []).filter(function (s) { return s.kind === "user"; });
     return list.map(function (s, i) {
       var where = !s.folder ? "the main folder: all the scenes" : i === list.length - 1 ? "'" + s.folder + "': the scenes in this folder (this scene's folder)" : "'" + s.folder + "': the scenes in this folder";
-      return { level: s.level, label: s.level + " — " + where + (s.exists ? "" : " (created)"), depth: cfgDepth(s.level) };
+      return { level: s.level, label: s.level + " — " + where + (s.exists ? "" : " (created)"), depth: cfgDepth(s.level), folder: s.folder || "", last: i === list.length - 1 };
     });
   }
   function cfgOpenEditor(path) {
@@ -2631,6 +2979,9 @@
       if (val(item, "Id")) options.push({ id: val(item, "Id"), label: val(item, "DisplayName") || val(item, "Id"), details: val(item, "Details"), step: val(item, "Step") });
     });
     var same = function (a, b) { return (a || "").toLowerCase() === (b || "").toLowerCase(); };
+    // (the one suggested: always first)
+    var sugIndex = options.map(function (o) { return o.id; }).findIndex(function (id) { return same(id, val(d.tree, "Suggested")); });
+    if (sugIndex > 0) options.unshift(options.splice(sugIndex, 1)[0]);
     var levels = cfgUserLevels(d.sources);
     var curDepth = src.d || !src.lv ? 0 : cfgDepth(src.lv);
     var level = levels.length ? (levels.filter(function (l) { return l.depth >= Math.max(curDepth, 1); })[0] || levels[levels.length - 1]).level : null;
@@ -2639,7 +2990,7 @@
     var srcFile = src.lv && (d.sources || []).filter(function (s) { return s.level === src.lv; })[0];
     if (srcFile && srcFile.kind === "user") level = src.lv;
     return {
-      src: src, options: options, levels: levels, level: level, output: val(d.tree, "OutputId"),
+      src: src, sources: d.sources || [], options: options, levels: levels, level: level, output: val(d.tree, "OutputId"),
       label: val(d.tree, "DisplayName") || val(d.tree, "OutputId") || val(d.tree, "Id"),
       selected: options.filter(function (o) { return same(o.id, src.v); })[0] || null,
       suggested: options.filter(function (o) { return same(o.id, val(d.tree, "Suggested")); })[0] || null
@@ -2661,9 +3012,30 @@
       return '<option value="' + esc(l.level) + '"' + (l.level === level ? " selected" : "") + '>' + esc(l.label) + '</option>';
     }).join("") + '</select>';
   }
+  /// Where the choice made applies, from the file that sets it (not from where it's usually saved): { rank (the most global first),
+  /// text, tip }. Nothing chosen yet: last, no text.
+  function cfgChoiceWhere(ci) {
+    if (!ci.selected) return { rank: 9, text: "", tip: "" };
+    var root = state.byId[flowConfig.sceneId], wf = root && root.workflow;
+    var src = !ci.src.d && ci.src.lv ? ci.sources.filter(function (s) { return s.level === ci.src.lv; })[0] : null;
+    var folder = src ? (src.folder || "") : "", file = src ? src.file : "the main configuration";
+    var parts = folder ? folder.split(/[\\\/]/) : [];
+    var levels = cfgUserLevels(ci.sources), sceneFolder = levels.length ? levels[levels.length - 1].folder : null;
+    if (!folder) return { rank: 0, text: "All workflows", tip: "Chosen in " + file + ": for all the workflows" };
+    if (wf && parts.length === 1 && parts[0].toLowerCase() === wf.toLowerCase())
+      return { rank: 1, text: "Workflow", tip: "Chosen in " + file + ": for all the scenes of " + wf };
+    if (sceneFolder != null && folder.toLowerCase() === sceneFolder.toLowerCase())
+      return { rank: 3, text: "Scene", tip: "Chosen in " + file + ": for this scene (its folder)" };
+    return { rank: 2, text: "Folder " + folder, tip: "Chosen in " + file + ": for the scenes in " + folder };
+  }
   function cfgChoiceHtml(key, d) {
-    // (no box selected, the whole configuration: all the enabled choices of the scene, see cfgAllChoices)
-    if (key === CFG_ALL) return cfgAllChoices(d).map(function (x) { return cfgChoiceBlock(x.ci, x.id); }).join("");
+    // (no box selected, the whole configuration: all the enabled choices of the scene, see cfgAllChoices; the most global first:
+    //  all workflows, the workflow, a folder, the scene, nothing chosen yet)
+    if (key === CFG_ALL)
+      return cfgAllChoices(d)
+        .map(function (x, i) { return { x: x, i: i, rank: cfgChoiceWhere(x.ci).rank }; })
+        .sort(function (a, b) { return a.rank - b.rank || a.i - b.i; })
+        .map(function (y) { return cfgChoiceBlock(y.x.ci, y.x.id); }).join("");
     if (!/^choice:/.test(key || "")) return "";
     var ci = cfgChoiceInfo(d);
     return ci ? cfgChoiceBlock(ci, key.substring("choice:".length)) : "";
@@ -2674,8 +3046,10 @@
     var kept = (flowConfig.chooseLevels || {})[choiceId];
     var level = kept && ci.levels.some(function (l) { return l.level === kept; }) ? kept : ci.level;
     var attr = 'data-cfchoice="' + esc(choiceId) + '" ';
+    var where = cfgChoiceWhere(ci);
     return '<div class="cfchoice"><div title="' + esc("Only the steps of the choice made run. The settings of each choice: in 'Choices' of the choice (its diamond).") + '">' +
-      '<b>◇ ' + esc(ci.label) + '</b>' + (ci.selected ? "" : ' <span class="cfsug">nothing chosen yet</span>') + '</div>' +
+      '<b>◇ ' + esc(ci.label) + '</b>' + (ci.selected ? "" : ' <span class="cfsug">nothing chosen yet</span>') +
+      (where.text ? ' <span class="cfwhere" title="' + esc(where.tip) + '">' + esc(where.text) + '</span>' : '') + '</div>' +
       '<div class="cfchoicebtns">' + cfgChoiceButtons(ci, "data-cfchoose", false, null, attr) + '</div>' +
       '<div class="cfedrow"><span class="cfedlbl">Written in</span>' + cfgChoiceLevelSelect(ci, level, attr + "data-cfchooselevel") + '</div></div>';
   }
@@ -2689,33 +3063,58 @@
       .map(function (w) { return { id: val(w, "Id"), ci: cfgChoiceInfo({ tree: w, sources: d.sources }) }; })
       .filter(function (x) { return x.id && x.ci; });
   }
-  /// 'Choose' of a scene that needs you (choices to make, see NeedsUserException.ChoiceActionPrefix: "choice:<id>,<id>..."): a popup with
-  /// all the choices of the scene with nothing chosen; the ones picked are saved (Selected, in the file chosen for each), then the scene
-  /// starts again (it reads its configuration again)
-  function askChoice(root, choiceIds, reason) {
+  /// The choices of a 'needs you' action ("choice:<workflow ids>|<scene ids>", see NeedsUserException.ChoiceActionPrefix): the ones of
+  /// the workflow first, alone ('Configure workflow'), then the ones of the scene ('Describe scene'). { kind, ids }
+  function chParse(action) {
+    var parts = action.substring("choice:".length).split("|");
+    var list = function (s) { return (s || "").split(",").filter(function (x) { return x; }); };
+    var workflow = list(parts[0]), scene = list(parts[1]);
+    return workflow.length ? { kind: "workflow", ids: workflow } : { kind: "scene", ids: scene };
+  }
+  /// Where the choices of the popup are saved, in plain words (the .override.user.config files of the scene, see cfgUserLevels):
+  /// the main folder, the workflow, a folder between, the scene
+  function chLevelLabel(l, workflow) {
+    var parts = l.folder.split(/[\\\/]/);
+    if (!l.folder) return "All the workflows (the main folder)";
+    if (workflow && parts.length === 1 && parts[0].toLowerCase() === workflow.toLowerCase()) return "All the scenes of " + workflow + " (its folder)";
+    if (l.last) return "Only this scene (its folder: " + parts[parts.length - 1] + ")";
+    return "The scenes in " + l.folder;
+  }
+  /// 'Configure workflow' / 'Describe scene' of a scene that needs you (kind "workflow" / "scene", see chParse): a popup with these
+  /// choices (nothing chosen yet), one place to save them for all (the workflow folder / the folder of the scene by default); the ones
+  /// picked are saved (Selected), then the scene starts again (it reads its configuration again)
+  function askChoice(root, kind, ids) {
     var old = $("chDialog");
     if (old) old.remove();
-    var ids = choiceIds.split(",").filter(function (s) { return s; }), items = [];
+    var items = [], level = null, levels = [];
+    var isWorkflow = kind === "workflow";
+    var title = isWorkflow ? "&#128736; Configure " + esc(root.workflow || "the workflow") : "&#9671; Describe " + esc(sceneName(root));
+    var intro = isWorkflow
+      ? "One-time setup for all the scenes of " + (root.workflow || "this workflow") + ". It can be changed later in the Config tab of a scene."
+      : "What's in this scene (asked for each scene).";
     var dlg = document.createElement("div");
     dlg.id = "chDialog"; dlg.className = "pkdlg";
-    dlg.innerHTML = '<div class="pkbox"><div class="pkt">◇ ' + esc(sceneName(root)) + '</div><div class="pkr">Reading the configuration...</div></div>';
+    dlg.innerHTML = '<div class="pkbox"><div class="pkt">' + title + '</div><div class="pkr">Reading the configuration...</div></div>';
     document.body.appendChild(dlg);
     var close = function () { dlg.remove(); };
     dlg.addEventListener("click", function (e) { if (e.target === dlg) close(); });
     document.addEventListener("keydown", function esc1(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc1); } });
     var draw = function (error) {
       var picked = items.filter(function (it) { return it.picked; }).length;
-      dlg.innerHTML = '<div class="pkbox"><div class="pkt">◇ ' + esc(sceneName(root)) + '</div>' +
-        (reason ? '<div class="pkr">' + esc(reason) + '</div>' : '') +
+      dlg.innerHTML = '<div class="pkbox"><div class="pkt">' + title + '</div>' +
+        '<div class="pkr">' + esc(intro) + '</div>' +
         items.map(function (it, i) {
           return '<div class="chsec"><div class="pkr"><b>' + esc(it.ci.label) + '</b></div>' +
-            '<div class="cfchoicebtns chbtns">' + cfgChoiceButtons(it.ci, "data-chchoose", true, it.picked, 'data-chi="' + i + '" ') + '</div>' +
-            '<div class="cfedrow"><span class="pkr">Saved in</span> ' + cfgChoiceLevelSelect(it.ci, it.level, 'data-chlevel="' + i + '"') + '</div></div>';
+            '<div class="cfchoicebtns chbtns">' + cfgChoiceButtons(it.ci, "data-chchoose", true, it.picked, 'data-chi="' + i + '" ') + '</div></div>';
         }).join("") +
+        // (one place for all of them)
+        '<div class="cfedrow"><span class="pkr">Saved for</span> <select id="chLevel">' + levels.map(function (l) {
+          return '<option value="' + esc(l.level) + '"' + (l.level === level ? " selected" : "") + ' title="' + esc(l.label) + '">' + esc(chLevelLabel(l, root.workflow)) + '</option>';
+        }).join("") + '</select></div>' +
         '<div class="pkbtns"><span id="chErr" class="pkerr">' + esc(error || "") + '</span>' +
         '<button class="mini primary" id="chSave"' + (picked ? "" : " disabled") + '>Save</button><button class="mini" id="chCancel">Cancel</button></div></div>';
       $("chCancel").onclick = close;
-      dlg.querySelectorAll("[data-chlevel]").forEach(function (s) { s.onchange = function () { items[+s.getAttribute("data-chlevel")].level = s.value; }; });
+      $("chLevel").onchange = function () { level = $("chLevel").value; };
       dlg.querySelectorAll("[data-chchoose]").forEach(function (b) {
         b.onclick = function () { items[+b.getAttribute("data-chi")].picked = b.getAttribute("data-chchoose"); draw(null); };
       });
@@ -2732,7 +3131,7 @@
           var it = todo[k];
           fetch("/api/flowconfig/" + root.id, {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ key: "choice:" + it.id, path: ["Selected"], level: it.level, value: it.picked, isNull: false, remove: false, shared: false })
+            body: JSON.stringify({ key: "choice:" + it.id, path: ["Selected"], level: level, value: it.picked, isNull: false, remove: false, shared: false })
           })
             .then(function (r) { return r.ok ? r.json() : r.text().then(function (t) { return { error: t || ("HTTP " + r.status) }; }); })
             .then(function (res) {
@@ -2755,12 +3154,128 @@
         list.forEach(function (x) {
           if (x.d.error || !x.ci) errors.push(x.d.error || "'" + x.id + "' is not in the configuration of the scene.");
           else if (!x.ci.levels.length) errors.push("No .override.user.config to write '" + x.id + "' in.");
-          else items.push({ id: x.id, ci: x.ci, level: x.ci.level, picked: null });
+          else items.push({ id: x.id, ci: x.ci, picked: null });
         });
         if (!items.length) { dlg.querySelector(".pkr").textContent = errors.join(" ") || "Nothing to choose."; return; }
+        // (the files are the same for all the choices of the scene; by default: the folder of the workflow / of the scene)
+        levels = items[0].ci.levels;
+        var wf = isWorkflow && root.workflow ? levels.filter(function (l) { return l.folder.toLowerCase() === root.workflow.toLowerCase(); })[0] : null;
+        level = (isWorkflow ? (wf || levels.filter(function (l) { return l.level === items[0].ci.level; })[0]) : levels[levels.length - 1] || null);
+        level = level ? level.level : items[0].ci.level;
         draw(errors.join(" "));
       })
       .catch(function (ex) { dlg.querySelector(".pkr").textContent = "Can't read the configuration: " + ex; });
+  }
+  // ---- 'Fix configuration': a scene whose configuration can't be read (see NeedsUserException.ConfigFixActionPrefix) ----
+  /// "configfix:<file (relative to the main folder, empty: not known)>|<line>": { file, line }
+  function cfParse(action) {
+    var parts = action.substring("configfix:".length).split("|");
+    var line = parseInt(parts[1], 10);
+    return { file: parts[0] || "", line: isNaN(line) ? null : line };
+  }
+  /// The scenes stopped by the same problem (the same file; not known: the same error), to fix / ignore together (ex. 10 scenes of a
+  /// workflow folder whose file is broken)
+  function cfScenesWith(cf, reason) {
+    return state.roots.filter(function (r) {
+      var k = kids(r).filter(function (x) { return x.state === "Blocked" && x.userAction && x.userAction.indexOf("configfix:") === 0; })[0];
+      if (!k) return false;
+      var other = cfParse(k.userAction);
+      return cf.file ? other.file.toLowerCase() === cf.file.toLowerCase() : !other.file && k.reason === reason;
+    });
+  }
+  /// The window: the error, the file (the one of the error, otherwise the most specific .override.user.config; the others of the scene
+  /// can be chosen), its text to fix. Save: written only when it can be read (otherwise the new error, at its line), then the scenes
+  /// stopped by it start again. Ignore: they are put aside (⏸ on hold) until 'Resume scene'.
+  function openConfigFix(root, action) {
+    var old = $("cfxDialog");
+    if (old) old.remove();
+    var cf = cfParse(action);
+    var blocked = kids(root).filter(function (k) { return k.state === "Blocked" && k.userAction === action; })[0];
+    var reason = blocked ? blocked.reason : "";
+    var same = cfScenesWith(cf, reason);
+    var files = [], index = -1, dirty = false, message = null;
+    var dlg = document.createElement("div");
+    dlg.id = "cfxDialog"; dlg.className = "pkdlg";
+    dlg.innerHTML = '<div class="pkbox" style="width:min(1000px,94vw)"><div class="pkt">&#128736; Fix the configuration of ' + esc(sceneName(root)) + '</div><div class="pkr">Reading its files...</div></div>';
+    document.body.appendChild(dlg);
+    var close = function () { dlg.remove(); };
+    var goToLine = function (line) {
+      var ta = $("cfxText");
+      if (!ta || !line) return;
+      var lines = ta.value.split("\n"), start = 0;
+      for (var i = 0; i < line - 1 && i < lines.length; i++) start += lines[i].length + 1;
+      ta.focus();
+      ta.setSelectionRange(start, start + (lines[line - 1] || "").length);
+      var lh = parseFloat(getComputedStyle(ta).lineHeight) || 16;
+      ta.scrollTop = Math.max(0, (line - 1) * lh - ta.clientHeight / 3);
+    };
+    var draw = function () {
+      var f = files[index];
+      dlg.innerHTML = '<div class="pkbox" style="width:min(1000px,94vw)"><div class="pkt">&#128736; Fix the configuration of ' + esc(sceneName(root)) + '</div>' +
+        '<div class="pkerr" style="white-space:pre-wrap">' + esc(reason) + '</div>' +
+        (same.length > 1 ? '<div class="pkr">The same problem stops ' + same.length + ' scenes: they all start again once it\'s fixed.</div>' : '') +
+        '<div class="cfedrow"><span class="pkr">File</span> <select id="cfxFile">' + files.map(function (x, i) {
+          return '<option value="' + i + '"' + (i === index ? " selected" : "") + '>' + esc(x.file + (x.exists ? "" : " (new)")) + '</option>';
+        }).join("") + '</select></div>' +
+        (f && !f.scene ? '<div class="pkr">This file is also used by the other scenes of ' + esc(f.folder ? "'" + f.folder + "'" : "all the folders") + '.</div>' : '') +
+        '<textarea id="cfxText" spellcheck="false" style="width:100%;box-sizing:border-box;height:52vh;font:12px Consolas,\'Cascadia Mono\',monospace;white-space:pre;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px"></textarea>' +
+        '<div class="pkbtns"><span id="cfxMsg" class="' + (message && message.ok ? "pkr" : "pkerr") + '">' + esc(message ? message.text : "") + '</span>' +
+        '<button class="mini primary" id="cfxSave">Save</button>' +
+        '<button class="mini" id="cfxIgnore" title="' + esc(same.length > 1 ? "These " + same.length + " scenes are put aside (⏸ on hold) until 'Resume scene'" : "This scene is put aside (⏸ on hold) until 'Resume scene'") + '">Ignore' + (same.length > 1 ? " all (" + same.length + ")" : "") + '</button>' +
+        '<button class="mini" id="cfxCancel">Cancel</button></div></div>';
+      $("cfxText").value = f ? f.text : "";
+      $("cfxText").oninput = function () { dirty = true; };
+      $("cfxCancel").onclick = close;
+      $("cfxFile").onchange = function () {
+        if (dirty && !window.confirm("The changes of this file are not saved. Open the other file anyway (they are lost)?")) { $("cfxFile").value = index; return; }
+        load(+$("cfxFile").value, null);
+      };
+      $("cfxIgnore").onclick = function () {
+        same.forEach(function (r) { fetch("/api/scenepause/" + r.id + "?paused=1", { method: "POST" }); });
+        close();
+      };
+      $("cfxSave").onclick = function () {
+        dlg.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
+        fetch("/api/configfile/" + root.id, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ index: index, text: $("cfxText").value }) })
+          .then(function (r) { return r.json(); })
+          .then(function (res) {
+            if (!res.ok) {
+              files[index].text = $("cfxText").value;
+              message = { ok: false, text: res.message };
+              draw(); goToLine(res.line);
+              return;
+            }
+            // (the scenes stopped by it: started again, they read their configuration again)
+            same.forEach(function (r) { reloadScene(r.id); });
+            close();
+          })
+          .catch(function (ex) { message = { ok: false, text: "Can't save: " + ex }; draw(); });
+      };
+    };
+    var load = function (i, line) {
+      fetch("/api/configfile/" + root.id + "?index=" + i)
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!d) { dlg.querySelector(".pkr").textContent = "Can't read this file."; return; }
+          index = i; files[i].text = d.text.replace(/\r\n/g, "\n"); dirty = false; message = null;
+          draw(); goToLine(line);
+        });
+    };
+    fetch("/api/configfiles/" + root.id)
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d) { dlg.querySelector(".pkr").textContent = "Can't list the files of this scene."; return; }
+        files = d.files;
+        // (the file of the error; not known: the most specific .override.user.config that exists, otherwise the last one)
+        var i = cf.file ? files.map(function (x) { return x.file.toLowerCase(); }).indexOf(cf.file.toLowerCase()) : -1;
+        if (i < 0) {
+          var users = files.filter(function (x) { return x.kind === "user"; });
+          var pick = users.filter(function (x) { return x.exists; }).pop() || users.pop();
+          i = pick ? pick.index : files.length - 1;
+        }
+        load(i, cf.file ? cf.line : null);
+      })
+      .catch(function (ex) { dlg.querySelector(".pkr").textContent = "Can't read the files: " + ex; });
   }
   /// A choice clicked (see cfgChoiceHtml): its Selected written like with the editor (✎ then Save)
   /// (saved directly, not through the row of Selected: that row is not shown with some filters, ex. 'User overrides only' when nothing
@@ -2819,7 +3334,7 @@
     if (d.error) html += '<div class="finote">' + esc(d.error) + '</div>';
     if (target.key === CFG_ALL) html += '<div class="finote cfok">No box selected: the whole configuration of the scene (all its steps, its shared objects...). A value changed here is written in the step or the shared object it\'s in, otherwise at the root.</div>';
     if (flowConfig.notice) html += '<div class="finote ' + (flowConfig.notice.warn ? "" : "cfok") + '">' + esc(flowConfig.notice.text) + '</div>';
-    if (d.changed) html += '<div class="finote">The configuration files changed since this scene started: it still uses the values it read then (Retry: it reads them again). Shown: the files as they are now.</div>';
+    if (d.changed) html += '<div class="finote">The configuration files changed since this scene started: it still uses the values it read then (Continue: it reads them again). Shown: the files as they are now.</div>';
     html += cfgChoiceHtml(target.key, d);
     if (d.sources && d.sources.length) {
       html += '<details class="cfsrc"' + (flowConfig.sourcesOpen ? " open" : "") + '><summary>Levels (the files read, from the main configuration to the folder of the scene)</summary>' +
@@ -3087,7 +3602,7 @@
   }
 
   // 'Restart with the new configuration' (the head of the inspector, it doesn't scroll): the configuration files of the selected scene
-  // changed since it started (a value saved in the Config tab, or a file changed on disk): the scene is started again (Retry), it reads
+  // changed since it started (a value saved in the Config tab, or a file changed on disk): the scene is started again (Continue), it reads
   // them again (what is already done is not done again; the step that waited for the value runs with it)
   var restartAskedFor = null;   // (the scene node asked to restart: the button is greyed until the scene is replaced by its new node)
   function inspRestartScene() {
@@ -3270,20 +3785,20 @@
     var n = selectedId != null ? state.byId[selectedId] : null;
     if (!n || !detail || detail.id !== selectedId) return;
     var r = rootOf(n);
-    // 'Retry': only for a scene that is not running anymore (it's started again from the start, its configuration is read again)
+    // 'Continue': only for a scene that is not running anymore (it's started again, its configuration is read again; what is done is kept)
     var retry = r && r.kind !== "General" && terminal[r.state] && !state.closing
-      ? '<button class="mini" data-retry="' + r.id + '" title="Starts this scene again (its configuration is read again). What is already done is not done again, but what failed can send new AI requests.">&#8635; Retry this scene</button>'
+      ? '<button class="mini" data-retry="' + r.id + '" title="Starts this scene again from where it stopped (its configuration read again).">&#9654; Continue</button>'
       : "";
     // 'Timing': the editor of the timings of the file the user revises (ex. '.manual-input.srt')
     // 'Pause scene' / 'Resume scene': only this scene, at its next safe point (between two steps / AI requests: what was received is saved).
-    // Saved in its .wipsubtitles (on hold): still paused when it's loaded again (Rescan, Retry, a restart of the application).
+    // Saved in its .wipsubtitles (on hold): still paused when it's loaded again (Rescan, Continue, a restart of the application).
     // (also for a scene that waits for you or is blocked: put aside for later)
     var isPaused = r && isHeld(r);
     var rState = r ? sceneState(r) : null;
     var pause = r && r.kind !== "General" && (isPaused || !terminal[r.state] || rState === "needs" || rState === "blocked")
       ? (isPaused
-        ? '<button class="mini primary" data-scenepause="0" data-root="' + r.id + '" title="This scene continues (it\'s not on hold anymore). A scene that is not running anymore: Retry or Rescan starts it again.">&#9654; Resume scene</button>'
-        : '<button class="mini" data-scenepause="1" data-root="' + r.id + '" title="On hold: this scene pauses at its next safe point (between two steps / AI requests: what was received is saved). Saved in its .wipsubtitles: it stays paused when it\'s started again (Rescan, Retry, a restart of the application), until \'Resume scene\'.">&#9208; Pause scene</button>')
+        ? '<button class="mini primary" data-scenepause="0" data-root="' + r.id + '" title="This scene continues (it\'s not on hold anymore). A scene that is not running anymore: Continue or Rescan starts it again.">&#9654; Resume scene</button>'
+        : '<button class="mini" data-scenepause="1" data-root="' + r.id + '" title="On hold: this scene pauses at its next safe point (between two steps / AI requests: what was received is saved). Saved in its .wipsubtitles: it stays paused when it\'s started again (Rescan, Continue, a restart of the application), until \'Resume scene\'.">&#9208; Pause scene</button>')
       : "";
     // (the total cost of the AI of the scene: an estimate, the same as the 'Total' of its cost report)
     var cost = detail.sceneCost != null
@@ -3293,7 +3808,11 @@
     var viewer = r && r.kind !== "General" && r.viewer
       ? '<button class="mini" data-viewer="' + r.id + '" title="Opens the Viewer: the video, the waveform and the subtitles of this scene (its tracks, its .srt files, its reviews), several of them in rows under the waveform. Read only.">&#128065; Viewer</button>'
       : "";
-    var head = '<div class="hl"><div class="path">' + esc(r && r !== n ? sceneName(r) + " > " + detail.path.split(" > ").slice(1).join(" > ") : detail.path) + '</div>' + cost + viewer + pause + retry + '</div><div class="sub">' + esc(n.state) +
+    // '📂 Open folder': the folder of the scene, its subtitles selected when there are some (opened by the application)
+    var openFolder = r && r.kind !== "General"
+      ? '<button class="mini" data-openfolder="' + r.id + '" title="Opens the folder of this scene' + (r.results ? ', its subtitles selected' : '') + '">&#128194; Open folder</button>'
+      : "";
+    var head = '<div class="hl"><div class="path">' + esc(r && r !== n ? sceneName(r) + " > " + detail.path.split(" > ").slice(1).join(" > ") : detail.path) + '</div>' + cost + openFolder + viewer + pause + retry + '</div><div class="sub">' + esc(n.state) +
       (n.startedMs ? ' &middot; started ' + fmtClock(n.startedMs) + ' &middot; ' + elapsedText(n) : '') + (n.reason ? ' &middot; ' + esc(n.reason) : '') + '</div>';
     if ($("detailHead")._html !== head) { $("detailHead").innerHTML = head; $("detailHead")._html = head; }
     // (a scene: also its 'Flow', the graph of its workers and of the data between them)
@@ -3379,7 +3898,7 @@
       state.prompts = s.prompts; state.locks = s.locks; state.finished = s.finished; state.closing = s.closing; state.pausedForClose = s.pausedForClose;
       state.canClose = s.canClose; state.server = s.server; state.pausedAll = s.pausedAll;
       state.rescanning = s.rescanning; state.lastRescan = s.lastRescan; state.sceneReports = s.sceneReports; state.generalErrors = s.generalErrors;
-      state.pausedScenes = s.pausedScenes || [];
+      state.pausedScenes = s.pausedScenes || []; state.newFolders = s.newFolders || [];
       try {
         index(s.nodes, s.rootOrder);
         // The selected scene was started again ('Rescan'): its tasks are new, the same scene is selected again
@@ -3388,7 +3907,7 @@
           if (again) {
             var oldSelectedId = selectedId;
             selectedId = again.id; detail = null; stickToBottom = true; lastVersion = -1;
-            // (the box shown in the inspector: read again for the new node of the scene, ex. 'Retry')
+            // (the box shown in the inspector: read again for the new node of the scene, ex. 'Continue')
             if (flowInspect.key && flowInspect.sceneId === oldSelectedId) inspectFlowBox(again.id, flowInspect.key);
           }
         }
@@ -3439,8 +3958,13 @@
     dlg.innerHTML = '<div class="pkbox"><div class="pkt">' + (list.length === 1 ? "API key '" + esc(list[0]) + "'" : "API keys (at least one)") + '</div>' +
       (reason ? '<div class="pkr">' + esc(reason) + '</div>' : '') +
       list.map(function (n, i) {
-        return (list.length > 1 ? '<div class="pkr" style="color:var(--text)">' + esc(n) + '</div>' : '') +
-          '<input type="password" data-pkname="' + esc(n) + '" autocomplete="off" spellcheck="false" placeholder="' + (list.length > 1 && i > 0 ? "Paste the key here (optional)" : "Paste the key here") + '">';
+        // (where to get it; 'Test': free, see SetupAssistant.TestKey)
+        var help = NS_KEYS[n];
+        return (list.length > 1 || help ? '<div class="pkr" style="color:var(--text)">' + esc(help ? help[0] + " (" + n + ")" : n) +
+            (help ? ' &middot; <a href="' + esc(help[1]) + '" target="_blank" rel="noopener">get a key</a>' : '') + '</div>' : '') +
+          '<div class="pktest"><input type="password" data-pkname="' + esc(n) + '" autocomplete="off" spellcheck="false" placeholder="' + (list.length > 1 && i > 0 ? "Paste the key here (optional)" : "Paste the key here") + '">' +
+          '<button class="mini" data-pktest="' + esc(n) + '" title="Free: asks the provider for its list of models, with this key">Test</button></div>' +
+          '<div class="pkr" data-pkmsg="' + esc(n) + '"></div>';
       }).join("") +
       '<div class="pkr">Saved in --FSTB-SubtitleGenerator.private.config (next to the main configuration), never shown again here. The scenes that wait for it continue.</div>' +
       '<div class="pkbtns"><span id="pkErr" class="pkerr"></span><button class="mini" id="pkCancel">Cancel</button><button class="mini primary" id="pkSave">Save</button></div></div>';
@@ -3465,6 +3989,17 @@
     };
     $("pkCancel").onclick = close;
     $("pkSave").onclick = save;
+    dlg.querySelectorAll("[data-pktest]").forEach(function (b) {
+      b.onclick = function () {
+        var name = b.getAttribute("data-pktest"), msg = dlg.querySelector('[data-pkmsg="' + name + '"]');
+        var input = inputs.filter(function (inp) { return inp.getAttribute("data-pkname") === name; })[0];
+        msg.className = "pkr"; msg.textContent = "Testing…";
+        fetch("/api/setup/testkey", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name, value: input ? input.value.trim() : "" }) })
+          .then(function (r) { return r.json(); })
+          .then(function (res) { msg.className = res.ok === true ? "pkr nsok" : res.ok === false ? "pkerr" : "pkr"; msg.textContent = res.message; })
+          .catch(function (ex) { msg.className = "pkerr"; msg.textContent = String(ex); });
+      };
+    });
     inputs.forEach(function (inp) { inp.addEventListener("keydown", function (e) { if (e.key === "Enter") save(); else if (e.key === "Escape") close(); }); });
     dlg.addEventListener("click", function (e) { if (e.target === dlg) close(); });
   }
@@ -3497,12 +4032,19 @@
   });
   $("board").addEventListener("click", function (e) {
     if (onCancelClick(e)) return;
-    // '↻ Reload': started again with its new configuration (like Retry)
+    // '↻ Reload': started again with its new configuration (like Continue)
     var reload = e.target.closest ? e.target.closest("[data-reload]") : null;
     if (reload) {
       e.stopPropagation();
       reload.disabled = true;
       reloadScene(reload.getAttribute("data-reload"));
+      return;
+    }
+    // ('📂 Open folder' of 'Next step': the folder of the subtitles of a scene, opened by the application)
+    var openFolder = e.target.closest ? e.target.closest("[data-openfolder]") : null;
+    if (openFolder) {
+      e.stopPropagation();
+      fetch("/api/openfolder/" + openFolder.getAttribute("data-openfolder"), { method: "POST" });
       return;
     }
     // ('Review': opens the Review editor on that review)
@@ -3521,7 +4063,8 @@
         pendingConfigAction = { rootId: root.id, whole: true, path: what.substring("configall:".length), key: null };
         select(root.id, true);
       }
-      else if (root && what.indexOf("choice:") === 0) askChoice(root, what.substring("choice:".length), action.getAttribute("data-reason"));
+      else if (root && what.indexOf("choice:") === 0) { var chp = chParse(what); askChoice(root, chp.kind, chp.ids); }
+      else if (root && what.indexOf("configfix:") === 0) openConfigFix(root, what);
       else if (what.indexOf("privatekey:") === 0) askPrivateKey(what.substring("privatekey:".length), action.getAttribute("data-reason"));
       return;
     }
@@ -3558,10 +4101,12 @@
     if (pauseValue != null) { fetch("/api/scenepause/" + e.target.getAttribute("data-root") + "?paused=" + pauseValue, { method: "POST" }); return; }
     var viewerId = e.target.getAttribute && e.target.getAttribute("data-viewer");
     if (viewerId) { var vr = state.byId[viewerId]; if (vr) window.fstTiming.openViewer(vr.id, sceneName(vr), vr.name); return; }
+    var folderId = e.target.getAttribute && e.target.getAttribute("data-openfolder");
+    if (folderId) { fetch("/api/openfolder/" + folderId, { method: "POST" }); return; }
     var id = e.target.getAttribute && e.target.getAttribute("data-retry");
     if (!id) return;
-    var r = state.byId[id];
-    if (!r || !window.confirm("Start '" + sceneName(r) + "' again?\n\nWhat is already done is not done again, but what failed can send new AI requests.")) return;
+    // (no confirmation: what is already done is kept, not done again)
+    if (!state.byId[id]) return;
     fetch("/api/retry/" + id, { method: "POST" });
   });
 
@@ -4331,7 +4876,7 @@
   }
   function fail(ex) { status(ex && ex.message ? ex.message : String(ex), true); }
 
-  // A scene started again ('Rescan', 'Retry') has a new id: the editor continues with it, once its editor answers (its data is loaded again)
+  // A scene started again ('Rescan', 'Continue') has a new id: the editor continues with it, once its editor answers (its data is loaded again)
   var lastFollow = 0;
   function followScene() {
     if (!S || !window.fstSceneIdByName || performance.now() - lastFollow < 1000 || S.following) return;
@@ -4379,7 +4924,9 @@
     $("te").style.display = "";
     $("teTitle").textContent = (viewer ? "👁 Viewer · " : "✎ Review · ") + name;
     // (the Viewer: no review (nothing to save, no time of work), the subtitles chosen instead, their rows)
-    $("teSaveBtn").style.display = $("teDoneBtn").style.display = viewer ? "none" : "";
+    $("teSaveBtn").style.display = $("teDoneBtn").style.display = $("teGuideBtn").style.display = viewer ? "none" : "";
+    // (a review, the first time in this browser: what to do in it, see showReviewGuide)
+    if (!viewer && !loadPref("fstReviewGuideSeen")) setTimeout(showReviewGuide, 300);
     $("teSrcL").style.display = viewer ? "" : "none";
     $("teAnaL").style.display = "none";
     if (viewer) $("teFileL").style.display = "none";
@@ -5069,10 +5616,10 @@
         setReadOnly(true);
         var opt = $("teFile").selectedOptions[0];
         if (opt) opt.textContent = S.review + " (" + S.reviewInfo.fileSuffix + ", done)";
-        // (the scene is started again to write the file; when it's still running, it's not: Retry it when it's finished)
+        // (the scene is started again to write the file; when it's still running, it's not: Continue it when it's finished)
         status(d && d.restarted
-          ? "Review done: the scene is started again, it writes the file and continues (if it was still running: Retry it when it's finished)."
-          : "Review done. Retry the scene (or Rescan) to write the file and continue.");
+          ? "Review done: the scene is started again, it writes the file and continues (if it was still running: Continue it when it's finished)."
+          : "Review done. Continue the scene (or Rescan) to write the file and go on.");
         // (done: the editor is closed (everything is saved, see above); the scene goes on in the list)
         close();
       }).catch(function (ex) { if (S === my) status("Can't mark the review as done: " + ex.message, true); });
@@ -6423,9 +6970,10 @@
     var html = '<div class="te-passtabs">' +
       block("all", "All", "The list: all the subtitles") +
       block("timing", "⏱ " + nTiming + "/" + n + " finalized", S.session ? "The list: the subtitles still to finalize in the session" : "The list: the subtitles whose timing is not finalized") +
-      (S.spk ? block("speakers", "👤 " + nKnown + "/" + n + " speaker known", "The list: the subtitles whose speaker is not known (several present and no {" + S.spk.speaker + "}, or nobody present)") +
-        block("visual", "🖼 " + nVisual + "/" + nSpk + " visual trained", "Speakers with a description ({" + VISUAL_TRAINING + ":Name (description)}). The list: the subtitles where someone without a description is present, the most people first, then by time") +
-        block("audio", "🔊 " + nAudio + "/" + nSpk + " audio trained", "Speakers with an audio sample ({" + AUDIO_TRAINING + ":Name}). The list: the subtitles whose speaker has no sample (or is not known), the longest first") : '') +
+      (S.spk ? block("speakers", "👤 " + nKnown + "/" + n + " speaker known", "The list: the subtitles whose speaker is not known (several present and no {" + S.spk.speaker + "}, or nobody present)") : '') +
+      // (to tell the speakers apart (by their look / their voice): only with 2 speakers or more; still shown when it's the filter of the list)
+      (S.spk && (nSpk > 1 || S.listFilter === "visual") ? block("visual", "🖼 " + nVisual + "/" + nSpk + " visual trained", "Speakers with a description ({" + VISUAL_TRAINING + ":Name (description)}). The list: the subtitles where someone without a description is present, the most people first, then by time") : '') +
+      (S.spk && (nSpk > 1 || S.listFilter === "audio") ? block("audio", "🔊 " + nAudio + "/" + nSpk + " audio trained", "Speakers with an audio sample ({" + AUDIO_TRAINING + ":Name}). The list: the subtitles whose speaker has no sample (or is not known), the longest first") : '') +
       (gaps ? block("gaps", "⏸ " + gaps.filter(function (g) { return g.done; }).length + "/" + gaps.length + " gaps validated",
         "The parts of at least " + (settings.gapMinMs / 1000) + " s without subtitle (a subtitle missed?), validated when played to their end without a jump. The list: the gaps (▶ Gap session: the ones to do)") : '') +
       '<span class="hint">' + (gapMode() && gaps ? gaps.length + ' gaps' : nShown + ' in the list') + '</span>' +
@@ -9454,9 +10002,11 @@
           ? '<div class="te-sesrow"><b>#' + (S.sel + 1) + (sessionTodo(S.sel) ? '' : ' <span style="color:var(--ok)">✓</span>') + ' · next: #' + (ses.pendingNext + 1) + '</b>' +
             '<span class="hint">(selected when the playback gets to ' + (settings.sesLeadMs / 1000) + ' s before it)</span></div>'
           : '<div class="te-sesrow"><b>#' + (S.sel + 1) + ' · playing over it</b></div>') +
-        '<div class="hint">Played from before its start to ' + (settings.sesTailMs / 1000) + ' s after its end (a pause doesn\'t count, a jump does): finalized. ' +
-        'Click near a start / an end: fixed there (that subtitle: finalized when the playback passes its end). Middle click: plays again from there (what the session finalized from there on: to do again). ' +
-        'The gaps: ' + (ses.gaps ? 'played, faster' : 'skipped (from ' + (settings.sesLeadMs / 1000) + ' s before the next one)') + '.</div>' +
+        // (short: the details in its tooltip)
+        '<div class="hint" title="' + esc('Played from before its start to ' + (settings.sesTailMs / 1000) + ' s after its end (a pause doesn\'t count, a jump does): finalized. ' +
+          'Click near a start / an end: fixed there (that subtitle: finalized when the playback passes its end). Middle click: plays again from there (what the session finalized from there on: to do again). ' +
+          'The gaps: ' + (ses.gaps ? 'played, faster' : 'skipped (from ' + (settings.sesLeadMs / 1000) + ' s before the next one)') + '.') + '">' +
+          'Played to its end: finalized. Click near a start / an end: fixed there.</div>' +
         '<div class="te-sesrow">' + sesButton("playPause", "⏯ Pause / play", "Pause (it plays on from there); paused: play") +
         sesButton("sesFinalize", "✓ Finalize now", "Finalized now, then on to the next one to do") + sesGapsCheckbox(ses) + '</div>';
       return;
@@ -10434,6 +10984,39 @@
       '<b>Speakers</b>: the list of the speakers; the checkboxes = who is present from the selected subtitle on ({OngoingSpeakers}, added only where it changes; nobody checked: {OngoingSpeakers} alone, nobody present); a name = the speaker of the selected subtitle ({Speaker}). A deleted subtitle gives its {Ongoing...} metadata to the next one.</div>' +
       '<div class="note">The bar under the waveform: the whole scene, its subtitles <span style="color:' + esc(colors.ok) + '">&#9632; validated</span> <span style="color:' + esc(colors.accent) + '">&#9632; to do</span>; the gaps: a line in the middle, <span style="color:' + esc(colors.ok) + '">green = validated (shorter than ' + (settings.gapMinMs / 1000) + ' s: the subtitles on both sides validated)</span>, <span style="color:' + esc(colors.accent) + '">blue = to do</span> (click: go there). With a \'Speakers\' pass, a thin bar under it: the speakers, <span style="color:' + esc(colors.ok) + '">green = known</span> (between two subtitles: when both are), <span style="color:' + esc(colors.accent) + '">blue = not known</span>.</div>';
   }
+  // ---- Your review: what to do (shown the first time in this browser, then with '?') ----
+  function showReviewGuide() {
+    savePref("fstReviewGuideSeen", "1");
+    var old = document.getElementById("teGuide");
+    if (old) old.remove();
+    var dlg = document.createElement("div");
+    dlg.id = "teGuide"; dlg.className = "pkdlg";
+    dlg.innerHTML = '<div class="pkbox gsbox gs"><div class="gst">Your review</div>' +
+      '<div class="gsnote">The AI made the subtitles; you check them against the audio and the video. What you fix here is what the AI translates next.</div>' +
+      '<div class="gsnote">Ideally, everything is validated: the timings, the gaps and, with several people, who speaks each subtitle. But it\'s up to you to judge the time you spend against the quality of the final subtitles: the timings matter most. ' +
+        'Identifying every speaker is usually not worth it: with a visual training of each person (<i>VisualTraining</i>), the AI finds who speaks, and even when it\'s wrong, the translation rarely changes.</div><ol class="tegd">' +
+      '<li><b>First, the first subtitle</b>: its properties (Subtitle tab) are for the whole scene. <b>OngoingContext</b>: what the scene is about, in a few words (ex. <i>A convenience store, her first day at work</i>). ' +
+        'No need to say much: the AI already gets the audio, images of the video and the lines before. <b>OngoingSpeakers</b>: the people present (ex. <i>Woman</i>, or <i>A, B</i>). ' +
+        '"Ongoing": in effect from that subtitle on, until a later subtitle changes it (ex. another place, someone arrives).</li>' +
+      '<li><b>&#9654; Session</b> (above the list, ' + esc(keyName("session")) + '): goes through the subtitles whose timing is not finalized yet, in the order of the list. ' +
+        'Each one is played: played to its end, it\'s finalized (&#9201;), and the next one starts. ' + esc(keyName("sesFinalize")) + ': finalized now, on to the next one. ' +
+        'A start or an end too early / too late: a <b>click</b> on the waveform there (' + esc(keyName("sesSwitchEdge")) + ': the other edge; ' +
+        esc([keyName("sesStartOutFine"), keyName("sesStartInFine"), keyName("sesEndInFine"), keyName("sesEndOutFine")].join(" ")) + ': a few ms). ' +
+        '<b>&#9632; End session</b> any time: the next one starts where you are.</li>' +
+      '<li><b>Missed speech</b>: when you start a session, check <b>Validate the gaps</b>: it plays the parts without subtitle too (faster). Or <b>&#9654; Gap session</b> in the gaps filter of the list.</li>' +
+      '<li><b>&#9873; Warnings</b> on a subtitle: something to look at (the Warnings tab says why). Right click on one: resolve or hide all the warnings of this kind.</li>' +
+      '<li><b>The text</b>: fix it in the list; delete a subtitle that is not speech (' + esc(keyName("delete")) + '); split one that holds two sentences (' + esc(keyName("split")) + ').</li>' +
+      '<li><b>Speakers</b> (several people): start a session and choose <b>Speakers</b>: who speaks each subtitle, and who is present (it sets OngoingSpeakers where it changes).</li>' +
+      '<li>When it\'s good enough for you: <b>&#10004; Review done</b> (top). It says what is not finalized; the scene continues by itself.</li></ol>' +
+      '<div class="gsnote">Outside a session: a subtitle played to its end is finalized too, and <b>Ctrl+click</b> on the waveform moves its start / end. ' +
+        'Saved as you go: you can close it and come back later. All the keys: the Keys tab.</div>' +
+      '<div class="pkbtns"><button class="mini primary" id="teGuideOk">OK</button></div></div>';
+    document.body.appendChild(dlg);
+    var close = function () { dlg.remove(); };
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) close(); });
+    document.getElementById("teGuideOk").onclick = close;
+  }
+  $("teGuideBtn").onclick = showReviewGuide;
   $("teHelp").addEventListener("click", function (e) {
     var k = e.target.getAttribute && e.target.getAttribute("data-key");
     if (k) { capturing = k; renderHelp(); return; }

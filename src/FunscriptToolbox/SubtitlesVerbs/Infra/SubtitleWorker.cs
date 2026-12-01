@@ -21,6 +21,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         [JsonProperty(Order = 2)]
         public bool Enabled { get; set; } = false;
 
+        [ConfigDoc("The stage of the work this step is part of, shown on the scene in the web UI in plain words (ex. \"Transcription\", \"Your review\"): " +
+            "the stages in the order of their first step, done / now / to come. null: not shown.")]
+        [JsonProperty(Order = 3)]
+        public string Stage { get; set; }
+
         [ConfigDoc("What the step does, in the logs: '<Verb> '<Id>'...' (ex. \"Translating\"). null: the verb of its kind of step (ex. \"Transcribing\").")]
         [JsonProperty(Order = 4)]
         public string Verb { get; set; }
@@ -165,13 +170,19 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 {
                     // (not an error: the user asked for it, like a pause of the scene)
                     node.SetState(TaskState.Cancelled, "stopped by the user");
-                    context.WriteInfo($"{DisplayName} stopped by the user: what was already received is kept, it continues at the next run (Retry or Rescan).", ConsoleColor.Yellow);
+                    context.WriteInfo($"{DisplayName} stopped by the user: what was already received is kept, it continues at the next run (Continue or Rescan).", ConsoleColor.Yellow);
                     context.WriteLog(ex.ToString());
                 }
                 catch (NeedsUserException ex)
                 {
                     // (not an error: something only the user can give, ex. an API key; what was already done is kept)
                     BlockForUser(context, node, ex);
+                }
+                catch (Exception ex) when (AIEngineAPIException.AsKeyRefused(ex) is NeedsUserException keyRefused)
+                {
+                    // (an API key refused by the provider: asked again, like a key missing; what was already done is kept)
+                    context.WriteLog(ex.ToString());
+                    BlockForUser(context, node, keyRefused);
                 }
                 catch (Exception ex)
                 {
@@ -208,19 +219,21 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         }
 
         /// <summary>
-        /// The step waits for a choice (nothing chosen yet, or not one of its choices): 'needs you', with the popup of all the choices of the
-        /// scene with nothing chosen (this one first).
+        /// The step waits for a choice (nothing chosen yet, or not one of its choices): 'needs you', with all the choices of the scene with
+        /// nothing chosen (this one first): "choice:&lt;workflow ids&gt;|&lt;scene ids&gt;" (by their SaveIn: the page asks the ones of the
+        /// workflow first, 'Configure workflow', then the ones of the scene, 'Describe scene').
         /// </summary>
         private void BlockForChoice(SubtitleGeneratorContext context, ITaskNode node, Processors.Choice choice)
         {
             var options = (choice.Choices ?? Array.Empty<Processors.ChoiceOption>()).Where(c => c != null).ToArray();
             var suggested = options.FirstOrDefault(c => string.Equals(c.Id, choice.Suggested, StringComparison.OrdinalIgnoreCase));
-            var others = Processors.Choice.GetChoices(context.Config).Where(c => c.NeedsChoice && c != choice).Select(c => c.Id);
+            var open = new[] { choice }.Concat(Processors.Choice.GetChoices(context.Config).Where(c => c.NeedsChoice && c != choice)).ToArray();
+            string IdsOf(Processors.ChoiceSaveIn saveIn) => string.Join(",", open.Where(c => c.SaveIn == saveIn).Select(c => c.Id));
             BlockForUser(context, node, new NeedsUserException(
                 (choice.HasPlaceholder ? "" : $"'{choice.Selected}' is not one of the choices of '{choice.Id}'. ") +
                 $"Choose '{choice.ShownName}':{string.Join(", ", options.Select(c => $"'{Processors.Choice.Label(c)}'"))}" +
                 (suggested != null ? $" (suggested: '{Processors.Choice.Label(suggested)}')." : "."),
-                NeedsUserException.ChoiceActionPrefix + string.Join(",", new[] { choice.Id }.Concat(others))));
+                NeedsUserException.ChoiceActionPrefix + IdsOf(Processors.ChoiceSaveIn.Workflow) + "|" + IdsOf(Processors.ChoiceSaveIn.Scene)));
         }
 
         /// <summary>The start of a value still to set (a hint of the installation files, ex. "[TOREPLACE-WITH-PathToPurfview]\...").</summary>

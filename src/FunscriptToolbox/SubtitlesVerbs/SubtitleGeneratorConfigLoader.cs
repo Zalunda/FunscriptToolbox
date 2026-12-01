@@ -81,7 +81,60 @@ namespace FunscriptToolbox.SubtitlesVerbs
             catch (JsonException ex)
             {
                 // (the line numbers are the ones of the file, see PreprocessHybridJsonFile)
-                throw new Exception($"Error parsing configuration file '{path}': {ex.Message}", ex);
+                throw new ConfigFileException($"Error parsing configuration file '{path}': {ex.Message}", path, ex);
+            }
+        }
+
+        /// <summary>
+        /// The configuration files of a scene, in the order they are read (the main configuration, then for each folder down to the scene:
+        /// its configuration that replaces the one before, its '.override.config', its '.override.user.config'): the ones that exist, and
+        /// the '.override.user.config' of each folder, even when it doesn't exist yet. Never the '.private.config'. For 'Fix configuration'
+        /// of the web UI (a scene whose configuration can't be read).
+        /// </summary>
+        internal static List<(string Path, string Folder, string Kind, bool Exists)> GetSceneConfigFiles(string baseConfigPath, string targetFileFullPath)
+        {
+            var list = new List<(string Path, string Folder, string Kind, bool Exists)>();
+            var baseConfigDir = Path.GetFullPath(Path.GetDirectoryName(baseConfigPath));
+            var targetFileDir = Path.GetFullPath(Path.GetDirectoryName(targetFileFullPath));
+            list.Add((Path.GetFullPath(baseConfigPath), string.Empty, ConfigSource.KindMain, File.Exists(baseConfigPath)));
+            var directories = new List<string> { baseConfigDir };
+            if (targetFileDir.StartsWith(baseConfigDir + @"\", StringComparison.OrdinalIgnoreCase))
+            {
+                var relative = Path.GetRelativePath(baseConfigDir, targetFileDir).Split('\\');
+                for (var i = 0; i < relative.Length; i++)
+                    directories.Add(Path.Combine(baseConfigDir, string.Join("\\", relative.Take(i + 1))));
+            }
+            var overrideNames = GetOverrideConfigFileNames(baseConfigPath).ToArray();
+            foreach (var dir in directories)
+            {
+                var folder = Path.GetRelativePath(baseConfigDir, dir);
+                if (folder == ".") folder = string.Empty;
+                var root = Path.Combine(dir, Path.GetFileName(baseConfigPath));
+                if (folder.Length > 0 && File.Exists(root))
+                    list.Add((root, folder, ConfigSource.KindReplace, true));
+                for (var index = 0; index < overrideNames.Length; index++)
+                {
+                    var path = Path.Combine(dir, overrideNames[index]);
+                    var isUser = index == overrideNames.Length - 1;
+                    if (File.Exists(path) || isUser)
+                        list.Add((path, folder, isUser ? ConfigSource.KindUserOverride : ConfigSource.KindOverride, File.Exists(path)));
+                }
+            }
+            return list;
+        }
+
+        /// <summary>Checks that a text can be read as a configuration file (see ReadHybridJsonFile): the error (with its line), or null.</summary>
+        internal static ConfigFileException CheckConfigText(string path, string text)
+        {
+            try
+            {
+                using (var reader = new JsonTextReader(new StringReader(PreprocessHybridJsonFile(text))))
+                    JObject.Load(reader, new JsonLoadSettings { LineInfoHandling = LineInfoHandling.Load });
+                return null;
+            }
+            catch (JsonException ex)
+            {
+                return new ConfigFileException($"Error parsing configuration file '{path}': {ex.Message}", path, ex);
             }
         }
 
@@ -131,9 +184,9 @@ namespace FunscriptToolbox.SubtitlesVerbs
         {
             if (config.Property(GlobalSharedSectionName, StringComparison.OrdinalIgnoreCase) != null)
             {
-                throw new Exception(
+                throw new ConfigFileException(
                     $"The '{GlobalSharedSectionName}' section is only read from the main configuration file (and the override files in the same folder), "
-                    + $"because it applies to all the scenes at the same time. Remove it from '{path}'.");
+                    + $"because it applies to all the scenes at the same time. Remove it from '{path}'.", path, null);
             }
         }
 
@@ -175,6 +228,15 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 value.Value = CreateLongString((string)value.Value);
             var text = ReplaceLongStringFromJsonToHybrid(copy.ToString(Formatting.Indented));
             return (header == null ? string.Empty : header + Environment.NewLine) + text.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
+        }
+
+        /// <summary>A '.override.user.config' written by the application (the web UI): with its comment lines at the top (UTF-8 with BOM).</summary>
+        internal static void WriteUserConfigFile(string filePath, JObject file)
+        {
+            var text = ToHybridConfigText(file,
+                "// Your own changes (see the comment at the top of the '.override.config'). Also written by the web UI ('Config' tab of a step):" + Environment.NewLine
+                + "// the comments are not kept, the file before the last change is in '.bak'.");
+            File.WriteAllText(filePath, text, new System.Text.UTF8Encoding(true));
         }
 
         /// <summary>A short hash of the merged configuration (to know if the files changed since a scene loaded its configuration).</summary>
@@ -515,7 +577,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
             }
             catch (JsonException ex)
             {
-                throw new Exception($"Error merging configuration file '{path}': {ex.Message}", ex);
+                throw new ConfigFileException($"Error merging configuration file '{path}': {ex.Message}", path, ex);
             }
         }
 

@@ -112,6 +112,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                                 requestNode.SetState(TaskState.Skipped, ex.Message);
                                 throw;
                             }
+                            catch (Exception ex) when (AIEngineAPIException.AsKeyRefused(ex) is NeedsUserException keyRefused)
+                            {
+                                // (the API key refused: the step waits for the user to enter it again, 'needs you')
+                                requestNode.SetState(TaskState.Skipped, keyRefused.Message);
+                                throw keyRefused;
+                            }
                             catch (Exception ex)
                             {
                                 requestNode.Fail(ex.Message);

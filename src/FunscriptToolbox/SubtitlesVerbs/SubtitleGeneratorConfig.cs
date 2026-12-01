@@ -7,6 +7,11 @@ namespace FunscriptToolbox.SubtitlesVerbs
 {
     public class SubtitleGeneratorConfig
     {
+        [ConfigDoc("What the workflow of this folder does, and what it needs (ex. an API key, Whisper): shown in 'Getting started' in the web UI, for each " +
+            "folder next to the main configuration that has a .override.config. null: none.")]
+        [JsonProperty(Order = -2)]
+        public string Description { get; set; }
+
         [ConfigDoc("Settings shared by all the scenes processed at the same time (--ui): how many of each kind of work can run at the same time, which scenes are served first.\n" +
             "Only read at the start, from the main folder (its .config, .override.config, .override.user.config): an error is reported if a configuration file of a sub-folder has this section.",
             Advice = "A change is used after a restart of the application.")]

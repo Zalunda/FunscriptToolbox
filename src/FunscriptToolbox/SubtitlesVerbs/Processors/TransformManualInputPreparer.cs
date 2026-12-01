@@ -47,13 +47,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         public AIOptions Options { get; set; } = new AIOptions();
 
         [ConfigDoc("Adds the [TRACES] of the snapping to every subtitle of the manual-input file.",
-            Advice = "Leave false (long subtitles to read); OnError already adds them where something was flagged.")]
+            Advice = "Leave false (long subtitles to read); to look at the snapping, IncludeTraceInVoiceTextForManualReviewOnError adds them only where something was flagged.")]
         [JsonProperty(Order = 27)]
         public bool IncludeTraceInVoiceTextForManualReviewAlways { get; set; } = false;
 
-        [ConfigDoc("Adds the [TRACES] of the snapping to the subtitles that were flagged: to understand why.")]
+        [ConfigDoc("Adds the [TRACES] of the snapping to the subtitles that were flagged: to understand why.",
+            Advice = "Leave false, except to look at the snapping: the traces are in the text of the subtitle, in the list of the Review editor.")]
         [JsonProperty(Order = 28)]
-        public bool IncludeTraceInVoiceTextForManualReviewOnError { get; set; } = true;
+        public bool IncludeTraceInVoiceTextForManualReviewOnError { get; set; } = false;
 
         [ConfigDoc("Adds the transcribed text to the subtitles of the manual-input file (false: only the timings and the review lines).")]
         [JsonProperty(Order = 29)]
@@ -492,7 +493,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                 var lastSave = DateTime.Now;
                 // Two buttons: 'Stop' (the worker stops, nothing is decided: the detection continues where it stopped at the next run,
                 // Retry or Rescan) and 'No more title cards' (a choice of the user: the rest is not scanned, now or in the next runs).
-                TaskScope.Current.SetCancellable("Stop the title card detection: the worker stops, and the detection continues where it stopped at the next run (Retry or Rescan).");
+                TaskScope.Current.SetCancellable("Stop the title card detection: the worker stops, and the detection continues where it stopped at the next run (Continue or Rescan).");
                 TaskScope.Current.SetSkippable(
                     "No more title cards",
                     "The title card detection stops here, as your choice: the title cards found so far are kept, the rest of the scene is " +
@@ -515,10 +516,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     var scanned = run.Scanned;
                     var percent = run.Total > TimeSpan.Zero ? 100.0 * scanned.Ticks / run.Total.Ticks : 0;
                     var stopText = run.StoppedByUser ? " Stopping..." : run.SkippedByUser ? " No more title cards: stopping..." : string.Empty;
-                    context.DefaultProgressUpdateHandler(
-                        "TitleCardDetector",
-                        null,
-                        $"{percent:0}% scanned ({(int)scanned.TotalHours}:{scanned:mm\\:ss} of {(int)run.Total.TotalHours}:{run.Total:mm\\:ss}), {run.Found} title card(s) found.{stopText}");
+                    // (no '[TitleCardDetector]' before it: the step is already named 'Add the title cards')
+                    context.WriteInfo(
+                        $"    {percent:0}% scanned ({(int)scanned.TotalHours}:{scanned:mm\\:ss} of {(int)run.Total.TotalHours}:{run.Total:mm\\:ss}), {run.Found} title card(s) found.{stopText}",
+                        isProgress: true);
 
                     if (context.PollStopRequest())
                     {

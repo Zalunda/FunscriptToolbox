@@ -42,11 +42,39 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// </summary>
         public DateTime? WorkLastSavedUtc { get; set; }
 
+        /// <summary>The folder of the scene (its video / .vseq): 'Open folder' in the page (never sent to the page).</summary>
+        public string Folder { get; set; }
+
+        /// <summary>
+        /// The name of the workflow folder of the scene (a folder of the main folder with a .override.config, ex. 'Staging'), null: in
+        /// none. 'Next step' of the page guides the scenes of a workflow until its first subtitles.
+        /// </summary>
+        public string Workflow { get; set; }
+
+        /// <summary>
+        /// The subtitles made for the user that exist (the files of the OutputSrt with IsResult, their names), set when the scene ends:
+        /// 'Your subtitles' in the page. Empty: none (yet).
+        /// </summary>
+        public string[] Results { get; set; } = Array.Empty<string>();
+
+        /// <summary>
+        /// The stages of the work of the scene, in plain words (SubtitleWorker.Stage of its enabled steps, in the order of their first step):
+        /// each with the names of its steps (their tasks in the page), to show them done / now / to come. Empty: none.
+        /// </summary>
+        public SceneStage[] Stages { get; set; } = Array.Empty<SceneStage>();
+
         /// <summary>The priority of the scene on the shared resources (0 = the highest, see SubtitleGeneratorGlobalSharedSettings.ScenePriorities).</summary>
         public int PriorityLevel { get; set; }
 
         /// <summary>Why the scene has this priority (ex. "1st rule: Type ~ 'ManualHQWorkflow-G4'"), or null when there is no rule.</summary>
         public string PriorityText { get; set; }
+    }
+
+    /// <summary>A stage of the work of a scene (see RootNodeInfo.Stages).</summary>
+    public class SceneStage
+    {
+        public string Name { get; set; }
+        public string[] Steps { get; set; }
     }
 
     /// <summary>

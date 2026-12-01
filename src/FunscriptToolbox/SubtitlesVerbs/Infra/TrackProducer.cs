@@ -1,6 +1,7 @@
 using FunscriptToolbox.Core.Infra;
 using FunscriptToolbox.SubtitlesVerbs.Inputs;
 using Newtonsoft.Json;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -8,7 +9,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 {
     /// <summary>
     /// A step that produces a Track (kept in the .wipsubtitles under its Id): the transcribers, the transforms and the imports. What they
-    /// have in common is here (the track, the import / export of a '.Worker.&lt;id&gt;.srt', StopOnFirstExecution); a subclass gives the
+    /// have in common is here (the track, the import / export of a '.Worker.&lt;id&gt;.srt', PauseOnFirstExecution); a subclass gives the
     /// language of what it produces, and does the work (DoWorkInternal).
     /// </summary>
     public abstract class TrackProducer : SubtitleWorker
@@ -23,9 +24,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         [JsonProperty(Order = 7)]
         public bool ExportMetadataSrt { get; set; } = false;
 
-        [ConfigDoc("The first time the step is reached, the scene stops before doing it (to look at the result of the steps before it); the next time, it's done.")]
+        [ConfigDoc("The first time the step is reached, the scene pauses before doing it, like 'Pause scene' (to look at the result of the steps before it); " +
+            "'Resume scene' continues: the step is done. Paused once per scene (also after a restart of the application, it's saved in the .wipsubtitles).")]
         [JsonProperty(Order = 8)]
-        public bool StopOnFirstExecution { get; set; } = false;
+        public bool PauseOnFirstExecution { get; set; } = false;
 
         /// <summary>The language of the text produced.</summary>
         protected abstract Language GetTrackLanguage(SubtitleGeneratorContext context);
@@ -68,14 +70,19 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             {
                 track = importedTrack;
             }
-            else if (this.StopOnFirstExecution && !track.HasStoppedOnFirstExecution)
-            {
-                context.WriteInfo("STOPPING to let user see the result of previous steps.");
-                track.HasStoppedOnFirstExecution = true;
-                context.WIP.Save();
-            }
             else
             {
+                // (the first time: the scene on hold, like 'Pause scene' (saved in the .wipsubtitles), then it waits here, at a safe point:
+                //  'Resume scene' continues, the step is done)
+                if (this.PauseOnFirstExecution && !track.HasPausedOnFirstExecution && context.SceneNodeId is int sceneNodeId)
+                {
+                    context.WriteInfo($"Paused before {DisplayName} (PauseOnFirstExecution): to look at the result of the steps before it. 'Resume scene' continues.", ConsoleColor.Yellow);
+                    track.HasPausedOnFirstExecution = true;
+                    context.WIP.IsOnHold = true;
+                    context.WIP.Save();
+                    context.Output.SetScenePaused(sceneNodeId, true);
+                    context.PauseIfClosing();
+                }
                 DoWorkInternal(context, track);
             }
         }

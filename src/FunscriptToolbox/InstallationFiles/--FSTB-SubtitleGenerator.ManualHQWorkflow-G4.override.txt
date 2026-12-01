@@ -1,4 +1,5 @@
 {
+  "Description": "Recommended. The AI (Gemini 4) transcribes, you review the timings in the Review editor, then the AI looks at each line (audio, image) and translates it.",
   "Workers": [
     {
       "Id": "audio",
@@ -170,6 +171,7 @@
       "$type": "OutputSrt",
       "Id": "final-subtitles-fr-srt",
       "FileSuffix": ".fr.srt",
+      "IsResult": true,
       "TextSources": "final-subtitles-fr",
       "ExpandSubtileDuration": "00:00:00.3",
       "MinimumSubtitleDuration": "00:00:01.0",

@@ -22,6 +22,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
         public override string ToolName { get; } = "Anthropic-API";
 
+        // (the list of the models: free; the key in 'x-api-key', like the requests)
+        internal override HttpRequestMessage CreateKeyCheckRequest(string key)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, new Uri(BaseUri, "models?limit=1"));
+            request.Headers.TryAddWithoutValidation("x-api-key", key);
+            request.Headers.TryAddWithoutValidation("anthropic-version", ANTHROPIC_VERSION);
+            return request;
+        }
+
         [ConfigDoc("Sends the requests as an Anthropic Message Batch instead of waiting for each answer: cheaper (see UseBatchModeSaving), but the answers can take minutes (sometimes hours) to come back.",
             Advice = "true for the scenes that can wait. Set it to false to remove the wait time (but without the cost saving).")]
         [JsonProperty(Order = 30)]

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using System.Net.Http;
 using System.Net;
 using System.Runtime.Serialization;
@@ -73,10 +74,47 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         public static Exception FromHttpStatusCode(HttpResponseMessage response, string engineIdentifier)
         {
             var errorType = ClassifyHttpStatusCode(response.StatusCode);
+            // (the body says why, ex. Google: 400 with 'API_KEY_INVALID': a key refused)
+            string body = null;
+            try { body = response.Content?.ReadAsStringAsync().GetAwaiter().GetResult(); } catch (Exception) { }
+            if (errorType == AIEngineErrorType.Other && ClassifyErrorMessage(body) == AIEngineErrorType.KeyRefused)
+                errorType = AIEngineErrorType.KeyRefused;
+            var detail = string.IsNullOrWhiteSpace(body) ? "" : " " + (body.Length > 300 ? body.Substring(0, 300) + "…" : body).Replace("\r", " ").Replace("\n", " ");
             throw new AIEngineAPIException(
-                $"Error: {response.StatusCode} - {response.ReasonPhrase}",
+                $"Error: {response.StatusCode} - {response.ReasonPhrase}{detail}",
                 errorType,
                 engineIdentifier);
+        }
+
+        /// <summary>
+        /// An API key refused (see AIEngineErrorType.KeyRefused), in this exception or inside it: the user asked for it again ('needs you'),
+        /// with the name of the key of the engine. null: not a key refused (or the name of the key is not known).
+        /// </summary>
+        internal static NeedsUserException AsKeyRefused(Exception ex)
+        {
+            if (ex is AggregateException aggregate)
+                return aggregate.InnerExceptions.Select(AsKeyRefused).FirstOrDefault(n => n != null);
+            for (var e = ex; e != null; e = e.InnerException)
+            {
+                if (e is AIEngineAPIException api && api.ErrorType == AIEngineErrorType.KeyRefused)
+                {
+                    // (EngineIdentifier: '<BaseAddress>|<APIKeyName>|<Model>', see AIEngineAPI)
+                    var keyName = api.EngineIdentifier?.Split('|').Skip(1).FirstOrDefault();
+                    if (string.IsNullOrEmpty(keyName))
+                        return null;
+                    // (the reason of the provider: a 403 can also be about billing, a region, the access to a model: not always the key)
+                    var reason = api.Message?.Replace("\r", " ").Replace("\n", " ").Trim();
+                    if (reason?.Length > 240)
+                        reason = reason.Substring(0, 240) + "…";
+                    return new NeedsUserException(
+                        $"The API key '{keyName}' was refused by the provider: enter it again (copied whole, for the right provider), unless its answer " +
+                        $"says otherwise: {reason}",
+                        NeedsUserException.PrivateKeyActionPrefix + keyName);
+                }
+                if (e is AggregateException inner)
+                    return AsKeyRefused(inner);
+            }
+            return null;
         }
 
         public static Exception FromErrorInResponseBody(dynamic errorInResponseBody, string engineIdentifier)
@@ -109,6 +147,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         {
             switch ((int)statusCode)
             {
+                case 401: // Unauthorized
+                case 403: // Forbidden
+                    return AIEngineErrorType.KeyRefused;
                 case 429: // Too Many Requests
                     return AIEngineErrorType.QuotasUsed;
                 case 402: // Payment Required
@@ -133,6 +174,19 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
             var lowerMessage = (message ?? "").ToLowerInvariant();
             var lowerCode = (errorCode ?? "").ToLowerInvariant();
+
+            // The API key refused (Google: 'API_KEY_INVALID' / 'API key not valid'; OpenAI: 'Incorrect API key'; Anthropic: 'invalid x-api-key')
+            if (lowerMessage.Contains("api_key_invalid") ||
+                lowerMessage.Contains("api key not valid") ||
+                lowerMessage.Contains("incorrect api key") ||
+                lowerMessage.Contains("invalid api key") ||
+                lowerMessage.Contains("invalid x-api-key") ||
+                lowerMessage.Contains("invalid_api_key") ||
+                lowerCode.Contains("invalid_api_key") ||
+                lowerCode.Contains("api_key_invalid"))
+            {
+                return AIEngineErrorType.KeyRefused;
+            }
 
             // Quota/Rate limit related
             if (lowerMessage.Contains("rate limit") ||
