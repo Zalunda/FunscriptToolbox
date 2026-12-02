@@ -355,10 +355,25 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     locks);
 
                 // The sequences are listed before anything is started (creating the .vseq files, if needed).
+                // (the page shows it like a 'Rescan': it can take a while (ex. many scenes on a network drive), the board is empty meanwhile)
+                webOutput.SetRescanState(isRescanning: true, null);
                 var videoSequences = ListVideoSequences();
 
-                // How each scene is named in the UI (short name, metadata from its path). A configuration problem is reported once.
+                // How each scene is named in the UI (short name, metadata from its path). A configuration problem is reported once; one about
+                // a scene (PerSceneMarker, ex. its path): once for all the scenes that have it, with their names (see ReportSceneConfigErrors).
                 var reportedConfigErrors = new HashSet<string>();
+                var pendingSceneConfigErrors = new Dictionary<string, List<string>>();
+                void ReportSceneConfigErrors()
+                {
+                    foreach (var (message, names) in pendingSceneConfigErrors)
+                    {
+                        var shown = string.Join(", ", names.Take(10).Select(n => $"'{n}'")) + (names.Count > 10 ? $" and {names.Count - 10} more" : string.Empty);
+                        var text = $"{names.Count} scene(s): {message.Replace(PerSceneMarker, "of these scenes").Replace("its file name", "their file name")} Scenes: {shown}.";
+                        rs_log.Error(text);
+                        output.WriteError(text);
+                    }
+                    pendingSceneConfigErrors.Clear();
+                }
                 RootNodeInfo GetRootNodeInfo(VideoSequence videoSequence, SubtitleGeneratorConfig config)
                 {
                     var info = BuildRootNodeInfo(videoSequence, config);
@@ -377,11 +392,26 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     info.Stages = (config?.Workers ?? Array.Empty<Infra.SubtitleWorker>())
                         .Where(w => w.Enabled && w.IsTask && !string.IsNullOrWhiteSpace(w.Stage))
                         .GroupBy(w => w.Stage.Trim(), StringComparer.OrdinalIgnoreCase)
-                        .Select(g => new SceneStage { Name = g.Key, Steps = g.Select(w => w.DisplayName).ToArray() })
+                        .Select(g => new SceneStage { Name = g.Key, Steps = g.Select(w => w.TypeAndId).ToArray() })
                         .ToArray();
+                    // (the names shown for the steps on the lines of the scene: their DisplayName)
+                    info.StepDisplayNames = (config?.Workers ?? Array.Empty<Infra.SubtitleWorker>())
+                        .Where(w => w.IsTask && !string.IsNullOrWhiteSpace(w.DisplayName))
+                        .GroupBy(w => w.TypeAndId)
+                        .ToDictionary(g => g.Key, g => g.First().DisplayName.Trim());
                     // (its priority on the shared resources, from its metadata: the rules of 'GlobalShared', the same for all the scenes)
                     ApplyScenePriority(info, globalShared?.ScenePriorities);
-                    if (info.ConfigError != null && reportedConfigErrors.Add(info.ConfigError))
+                    if (info.ConfigError != null && info.ConfigError.Contains(PerSceneMarker))
+                    {
+                        // (about this scene: grouped with the other scenes that have it, reported by ReportSceneConfigErrors)
+                        if (reportedConfigErrors.Add(info.ConfigError + "|" + videoSequence.ContainerFullPath))
+                        {
+                            if (!pendingSceneConfigErrors.TryGetValue(info.ConfigError, out var names))
+                                pendingSceneConfigErrors[info.ConfigError] = names = new List<string>();
+                            names.Add(GetDisplayName(videoSequence));
+                        }
+                    }
+                    else if (info.ConfigError != null && reportedConfigErrors.Add(info.ConfigError))
                     {
                         rs_log.Error(info.ConfigError);
                         output.WriteError(info.ConfigError);
@@ -454,6 +484,8 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 {
                     StartScene(videoSequence, config, null);
                 }
+                ReportSceneConfigErrors();
+                webOutput.SetRescanState(isRescanning: false, $"{videoSequences.Count} scene(s) loaded.");
 
                 // 'Rescan' (button of the page): the new scenes on disk are started, and the blocked / inactive scenes are checked again
                 // (ex. their manual-input file is now there, workers are enabled in their configuration). The other scenes are not touched
@@ -686,7 +718,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         var container = wip.Tracks.FirstOrDefault(t => t.Id == dataId);
                         if (container == null)
                         {
-                            output.WriteError($"Redo: '{worker.DisplayName}' of '{GetDisplayName(scene.Sequence)}' has nothing to do again (no transcription / translation '{dataId}').");
+                            output.WriteError($"Redo: '{worker.TypeAndId}' of '{GetDisplayName(scene.Sequence)}' has nothing to do again (no transcription / translation '{dataId}').");
                             return;
                         }
                         var allIds = new HashSet<string>(wip.Tracks.Select(t => t.Id));
@@ -698,7 +730,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         wip.IsOnHold = false;
                         wip.Save();
                         webOutput.SetScenePaused(sceneId, false);
-                        output.WriteInfo($"Redo: '{worker.DisplayName}' of '{GetDisplayName(scene.Sequence)}': what it produced is kept as '{newId}' in the .wipsubtitles; the scene is started again.", null, false);
+                        output.WriteInfo($"Redo: '{worker.TypeAndId}' of '{GetDisplayName(scene.Sequence)}': what it produced is kept as '{newId}' in the .wipsubtitles; the scene is started again.", null, false);
                         webOutput.RequestRetry(sceneId);
                     }
                     catch (Exception ex)
@@ -710,6 +742,9 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 var isReported = false;
                 while (true)
                 {
+                    // (the problems of the scenes started since (Rescan, Continue): reported with their names)
+                    ReportSceneConfigErrors();
+
                     // (the configuration files changed: checked once nothing changed for a second)
                     if (!changedConfigFolders.IsEmpty && Environment.TickCount64 - Interlocked.Read(ref lastConfigChangeTicks) >= 1000)
                     {
@@ -973,6 +1008,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     file,
                     r_options.Recursive,
                     WorkInProgressSubtitles.BACKUP_FOLDER_SUFFIX))
+                // (the light video made by the application ('<video>.FAST.mp4', see VideoProcessor): not a scene)
                 .Where(file => !file.EndsWith(".FAST.mp4", StringComparison.OrdinalIgnoreCase))
                 .Distinct()
                 .OrderBy(f => f))
@@ -1096,8 +1132,9 @@ namespace FunscriptToolbox.SubtitlesVerbs
 
                 if (missing.Count > 0)
                 {
+                    // (about this scene: reported once for all the scenes that have it, with their names, see ReportSceneConfigErrors)
                     info.ConfigError = $"'Global.SceneDisplayName' ('{global.SceneDisplayName}') uses {string.Join(", ", missing.Select(name => $"'{name}'"))}, "
-                        + "not found in the path of some scenes (see 'Global.SceneMetadata'). Their file name is shown instead.";
+                        + $"not found in the path {PerSceneMarker} (see 'Global.SceneMetadata'): its file name is shown instead.";
                 }
                 else
                 {
@@ -1145,6 +1182,12 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 }
             }
         }
+
+        /// <summary>
+        /// In a configuration error of a scene (RootNodeInfo.ConfigError): the error is about this scene (ex. its path), not the same for all
+        /// of them. Reported once with the names of the scenes that have it (see ReportSceneConfigErrors).
+        /// </summary>
+        private const string PerSceneMarker = "of this scene";
 
         private SubtitleGeneratorConfig TryLoadConfig(VideoSequence videoSequence)
         {
@@ -1254,7 +1297,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     // Shows all the steps in the task tree of the web UI right away (as 'pending')
                     foreach (var worker in context.Config.Workers.Where(w => w.Enabled && w.IsTask))
                     {
-                        context.PlanWorkerTask(worker, worker.DisplayName);
+                        context.PlanWorkerTask(worker, worker.TypeAndId);
                     }
 
                     // The 'Flow' view of the web UI: the workers of this scene and the data between them
@@ -1289,7 +1332,18 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         // (to be started again ('Redo this step'): no other worker, not even the ones that are not a task)
                         context.ThrowIfRestartRequested();
                         worker.Execute(context);
+                        // (a step waits for a choice: the scene stops here, the next steps don't start (they would have to be stopped
+                        //  to take the answer); a step in the background is stopped too, see the 'finally')
+                        if (context.SceneStoppedForChoice != null)
+                        {
+                            context.WriteInfo($"The scene stops here until '{context.SceneStoppedForChoice}' is answered: it then starts again.", ConsoleColor.Yellow);
+                            break;
+                        }
                     }
+
+                    // (the steps still running in the background, ex. the video processing: the scene is running until they're done)
+                    if (context.SceneStoppedForChoice == null)
+                        context.WaitForBackgroundRuns(null);
                 }
 
                 context.WriteInfo($"Finished in {watchGlobal.Elapsed}.");
@@ -1303,6 +1357,11 @@ namespace FunscriptToolbox.SubtitlesVerbs
             catch (Exception ex)
             {
                 context.WriteError($"Unexpected exception occured: {ex}");
+            }
+            finally
+            {
+                // (ended before them, ex. an error, 'Redo this step': its steps in the background are stopped, what they did is kept)
+                context.StopBackgroundRuns();
             }
         }
 

@@ -463,7 +463,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             var enc = Get("ENC", DefaultVideoEncodingConcurrency);
             this.VideoEncoding = new ResourceLock(
                 "video encoding (ffmpeg)", "ENC",
-                $"ffmpeg creating a whole video (ex. the light '.FAST.mp4' of a part, for the Review editor). {AtATime(enc)}",
+                $"ffmpeg reading whole videos (the light '.FAST.mp4' and the title cards of a part). {AtATime(enc)}",
                 maxConcurrent: enc);
         }
 

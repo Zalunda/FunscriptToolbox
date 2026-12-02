@@ -44,26 +44,33 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 flow.Output(DataKind.File, $".Worker.{this.Id}.srt");
         }
 
+        // (the list of the tracks: read / changed with the lock of the .wipsubtitles, a step can run in the background, see RunsInBackground)
         protected override bool IsFinished(SubtitleGeneratorContext context)
         {
-            return context.WIP.Tracks.Any(t => t.Id == this.Id && t.IsFinished);
+            var isFinished = false;
+            context.WIP.ExecuteLocked(() => isFinished = context.WIP.Tracks.Any(t => t.Id == this.Id && t.IsFinished));
+            return isFinished;
         }
 
         protected override void EnsureDataObjectExists(SubtitleGeneratorContext context)
         {
-            if (!context.WIP.Tracks.Any(t => t.Id == this.Id))
+            context.WIP.ExecuteLocked(() =>
             {
-                context.WIP.Tracks.Add(new Track(
-                    this.Id,
-                    this.GetMetadataProduced(),
-                    GetPrivateMetadataNamesArray(this.PrivateMetadataNames),
-                    GetTrackLanguage(context)));
-            }
+                if (!context.WIP.Tracks.Any(t => t.Id == this.Id))
+                {
+                    context.WIP.Tracks.Add(new Track(
+                        this.Id,
+                        this.GetMetadataProduced(),
+                        GetPrivateMetadataNamesArray(this.PrivateMetadataNames),
+                        GetTrackLanguage(context)));
+                }
+            });
         }
 
         protected override void DoWork(SubtitleGeneratorContext context)
         {
-            var track = context.WIP.Tracks.FirstOrDefault(t => t.Id == this.Id);
+            Track track = null;
+            context.WIP.ExecuteLocked(() => track = context.WIP.Tracks.FirstOrDefault(t => t.Id == this.Id));
             var importedTrack = TryImportMetadatasSrt(context, track);
 
             if (importedTrack != null)
@@ -76,10 +83,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 //  'Resume scene' continues, the step is done)
                 if (this.PauseOnFirstExecution && !track.HasPausedOnFirstExecution && context.SceneNodeId is int sceneNodeId)
                 {
-                    context.WriteInfo($"Paused before {DisplayName} (PauseOnFirstExecution): to look at the result of the steps before it. 'Resume scene' continues.", ConsoleColor.Yellow);
+                    context.WriteInfo($"Paused before {TypeAndId} (PauseOnFirstExecution): to look at the result of the steps before it. 'Resume scene' continues.", ConsoleColor.Yellow);
                     track.HasPausedOnFirstExecution = true;
                     context.WIP.IsOnHold = true;
-                    context.WIP.Save();
+                    context.SaveWip();
                     context.Output.SetScenePaused(sceneNodeId, true);
                     context.PauseIfClosing();
                 }
@@ -127,7 +134,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
         protected override void AfterWork(SubtitleGeneratorContext context, bool wasAlreadyFinished)
         {
-            var track = context.WIP.Tracks.FirstOrDefault(t => t.Id == this.Id);
+            Track track = null;
+            context.WIP.ExecuteLocked(() => track = context.WIP.Tracks.FirstOrDefault(t => t.Id == this.Id));
             if (track != null && this.ExportMetadataSrt)
             {
                 DoExportMetatadaSrt(context, track, wasAlreadyFinished);
@@ -136,7 +144,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
         protected override IEnumerable<string> GetAdditionalStatusLines(SubtitleGeneratorContext context)
         {
-            var track = context.WIP.Tracks.First(t => t.Id == this.Id);
+            Track track = null;
+            context.WIP.ExecuteLocked(() => track = context.WIP.Tracks.First(t => t.Id == this.Id));
 
             yield return $"Number of subtitles = {track.Items.Count}";
             yield return $"Total subtitles duration = {track.Items.Sum(f => f.Duration)}";

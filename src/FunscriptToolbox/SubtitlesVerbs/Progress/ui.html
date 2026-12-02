@@ -90,6 +90,7 @@
   #flowPanel .finsp { border-top: 1px solid var(--border); padding-top: 8px; }
   #flowPanel .fihead { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
   #flowPanel .fititle { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  #flowPanel .fititle .fisub { font-weight: normal; font-size: 11px; color: var(--muted); margin-left: 8px; }
   #flowPanel button.firestart { font-weight: 600; font-size: 13px; padding: 4px 14px; border-radius: 6px; white-space: nowrap; flex: none; }
   #flowPanel button.firestart:disabled { background: var(--bg); color: var(--muted); border-color: var(--border); }
   #flowPanel #fiSearch { width: 150px; font: inherit; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
@@ -176,6 +177,7 @@
   #flowPanel .cfhist { color: var(--muted); font-size: 10px; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
   #flowPanel .cfunused { color: var(--err); font-size: 10px; flex: none; }
   #flowPanel .cfrow.unused .cfname { color: var(--err); text-decoration: line-through; }
+  #flowPanel .cfrow.cfremoved .cfname { color: var(--muted); text-decoration: line-through; }
   #flowPanel .cfrow.def .cfname, #flowPanel .cfrow.def .cfval { opacity: .55; font-style: italic; }
   #flowPanel .cflv { flex: none; display: inline-block; min-width: 34px; text-align: center; padding: 0 3px; border-radius: 3px; font-size: 10px; line-height: 15px;
     border: 1px solid var(--border); background: var(--chip-bg); color: var(--muted); }
@@ -367,6 +369,7 @@
   .nsok { color: var(--ok); }
   .nsbad { color: var(--err); }
   .pkdlg .pktest { display: flex; gap: 6px; align-items: center; }
+  .pkdlg .akrow { padding: 6px 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 3px; }
   .pkdlg .pktest input { flex: 1; }
   @keyframes nspulse { 0%, 100% { box-shadow: 0 0 0 2px var(--accent); } 50% { box-shadow: 0 0 0 5px transparent; } }
   .nshl { animation: nspulse 1.6s ease-in-out infinite; border-radius: 4px; }
@@ -393,8 +396,6 @@
   .tile.sel { background: var(--row-sel); }
   .tile .tn { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
   .tile .tx { color: var(--muted); overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
-  /* the subtitles made for you (a scene done) */
-  .tile .tx.tres { color: var(--ok); }
   .tile button.mini { padding: 0 4px; }
   .tile button[data-reload] { margin: 2px 0 2px 4px; padding: 0 6px; font-size: 11px; }
   .runs { display: flex; flex-direction: column; gap: 2px; }
@@ -719,25 +720,27 @@
     <h1>FunscriptToolbox &middot; Subtitles</h1>
     <button id="rescanBtn" class="mini" title="Looks again for scenes on disk: the new ones are started, and the blocked ones are checked again (ex. their manual-input file is now there). The other scenes are not touched.">&#8635; Rescan</button>
     <button id="reloadAllBtn" class="mini primary" style="display:none" title="The scenes whose configuration files changed since they started (⚙): started again with the new configuration">&#8635; Reload all</button>
-    <button id="closeBtn" class="mini">Close</button>
+    <button id="pauseAllBtn" class="mini" title="The scenes pause at their next safe point (between two steps / AI requests: what was received is saved). The application stays open.">&#9208; Pause all</button>
+    <button id="resumeAllBtn" class="mini primary" style="display:none" title="The paused scenes continue">&#9654; Resume all</button>
+    <span id="pausedText" class="closing" style="display:none"></span>
     <span id="serverBox" style="display:none">
       <span class="tag" title="Started with --runasserver: the application can't be closed from the page (it keeps running, 'Rescan' starts the new scenes). Stop it by ending its process.">server</span>
-      <button id="pauseAllBtn" class="mini" title="The scenes pause at their next safe point (between two steps / AI requests: what was received is saved). The application stays open.">&#9208; Pause all</button>
-      <button id="resumeAllBtn" class="mini primary" style="display:none" title="The paused scenes continue">&#9654; Resume all</button>
-      <span id="pausedText" class="closing" style="display:none"></span>
-    </span>
-    <span id="closingBox" style="display:none">
-      <span id="closingText" class="closing" title="Each scene pauses at its next safe point (between two steps / AI requests: what was received is saved). Nothing new is started meanwhile (Rescan and Continue are disabled)."></span>
-      <button id="cancelCloseBtn" class="mini" title="Leave the closing mode: the paused scenes continue">Don't close</button>
-      <button id="forceCloseBtn" class="mini danger" title="Close right away: what the running scenes are doing is lost (what is already saved is kept)">Force close now</button>
     </span>
     <span id="finishedMsg" style="display:none"></span>
     <!-- (right after 'All scenes processed': the perfect moment to see what went wrong and what to do next) -->
     <button id="wrongBtn" class="mini" style="display:none" title="The errors of all the scenes">&#9888; What went wrong</button>
     <button id="nextBtn" class="mini" style="display:none" title="What you need to do: the blocked scenes (and what they wait for), and the tasks asked by the workers">&#10140; What's next</button>
     <div class="spacer"></div>
+    <button id="keysBtn" class="mini" title="The API keys of the AI engines: set one in advance, replace one, test them (free)">&#128273; API keys</button>
     <!-- (the guide for a new user gone ('×', or after the first subtitles): shown again, see renderNextStep) -->
     <button id="guideBtn" class="mini" style="display:none" title="Show the guide again: the 'Next step' section, and the help of the Review editor">&#128129; Guide</button>
+    <!-- (at the far right; while closing, its place shows the closing mode) -->
+    <button id="closeBtn" class="mini">Close</button>
+    <span id="closingBox" style="display:none">
+      <span id="closingText" class="closing" title="Each scene pauses at its next safe point (between two steps / AI requests: what was received is saved). Nothing new is started meanwhile (Rescan and Continue are disabled)."></span>
+      <button id="cancelCloseBtn" class="mini" title="Leave the closing mode: the paused scenes continue">Don't close</button>
+      <button id="forceCloseBtn" class="mini danger" title="Close right away: what the running scenes are doing is lost (what is already saved is kept)">Force close now</button>
+    </span>
   </div>
   <!-- 2nd line: search, states, locks -->
   <div class="hrow">
@@ -911,6 +914,13 @@
     });
   }
   function rootOf(n) { while (n && n.parentId != null) n = state.byId[n.parentId]; return n; }
+  // The name shown for a task on the lines of a scene: a step by its DisplayName (its task keeps "Class 'id'": the tree, the logs, the tooltips)
+  function stepName(n) {
+    if (!n || n.kind !== "Worker") return n ? n.name : "";
+    var root = rootOf(n);
+    var found = root && root.stepNames && root.stepNames.filter(function (s) { return s.step === n.name; })[0];
+    return (found && found.name) || n.name;
+  }
   function sceneName(n) { return n.shortName || n.name; }
   function sceneTip(n) {
     var lines = [n.name];
@@ -942,14 +952,20 @@
   function isHeld(r) { return (state.pausedScenes || []).indexOf(r.name) >= 0; }
   // (its configuration files changed since it was started: not a state, it stays in its section, with ⚙ and '↻ Reload')
   function sceneState(r) { return baseSceneState(r); }
+  // Nothing of the scene is working: its main work waits (a lock, a pause, its own step in the background) and none of its steps in the
+  // background is working either (ex. the video processing that holds 'ENC' while the preparer waits for it: the scene is running)
+  function isSceneWaiting(r) {
+    if (fgLeaf(r).state !== "WaitingForLock") return false;
+    return !bgTasks(r).some(function (b) { return fgLeaf(b).state === "Running"; });
+  }
   function baseSceneState(r) {
     if (r.inactive) return "inactive";                                  // no enabled worker: not started
     // (on hold: when it's paused at its safe point, or not running anymore; until then, it's still working)
-    if (isHeld(r) && (terminal[r.state] || r.state === "Pending" || fgLeaf(r).state === "WaitingForLock")) return "onhold";
+    if (isHeld(r) && (terminal[r.state] || r.state === "Pending" || isSceneWaiting(r))) return "onhold";
     if (r.state === "Pending") return "waiting";                       // not started yet
     if (!terminal[r.state]) {
       if (r.state === "WaitingForUser" || anyDesc(r, function (k) { return k.state === "WaitingForUser"; })) return "needs";
-      return fgLeaf(r).state === "WaitingForLock" ? "waiting" : "running";
+      return isSceneWaiting(r) ? "waiting" : "running";
     }
     var direct = kids(r);
     if (direct.some(function (k) { return k.state === "Failed"; })) return "failed";
@@ -1045,8 +1061,9 @@
   // One line of a running scene: what a task chain is doing, with its progress, its locks and its Stop button
   function taskLine(chain, isBg) {
     var leaf = chain[chain.length - 1];
-    var names = chain.map(function (n) { return n.name; });
+    var names = chain.map(stepName);
     var label = names.length > 2 ? names.slice(-2).join(" › ") : names.join(" › ");
+    var fullNames = chain.map(function (n) { return n.name; });
     var status = (leaf.state === "WaitingForLock" ? "" : (leaf.state !== "Running" && leaf.reason) || leaf.status || "");
     // (only the progress of the deepest task that has one: the line stays short)
     var chips = chain.filter(function (n) { return n.progressDone != null; }).slice(-1).map(pgChip).join("");
@@ -1054,7 +1071,7 @@
     return '<div class="tl' + (isBg ? " bgl" : "") + '">' +
       // (the locks before the progress: a lock that appears doesn't move the progress chip, and the other way around)
       '<span class="lead">' + (isBg ? '<span class="tag" title="Runs in the background, beside the main work">bg</span>' : "") + lockPills(chain) + chips + '</span>' +
-      '<span class="lbl" title="' + esc(names.join(" › ")) + '">' + esc(label) + '</span>' +
+      '<span class="lbl" title="' + esc(fullNames.join(" › ")) + '">' + esc(label) + '</span>' +
       '<span class="st" title="' + esc(status) + '">' + esc(status) + '</span>' + stopButton(chain) + '</div>';
   }
 
@@ -1178,12 +1195,8 @@
     });
     return '<div class="stgs">' + parts.join('<span class="stgsep">&rsaquo;</span>') + '</div>';
   }
-  function sceneItem(x) {
-    var r = x.root, sel = selectedId != null && rootOf(state.byId[selectedId]) === r ? " sel" : "";
-    var errors = r.errors ? '<span class="badge" title="errors in this scene">' + r.errors + '</span>' : "";
-    // (a worker waits for something to do in the page: a button for it)
-    var actionWorker = kids(r).filter(function (k) { return k.state === "Blocked" && k.userAction; })[0];
-    if (x.st === "needs" && actionWorker) {
+  /// The button of what a worker waits for in the page (its userAction): a review, a value, a choice, an API key, a configuration to fix
+  function userActionButton(r, actionWorker) {
       var action = actionWorker.userAction, button = "";
       if (action.indexOf("timing:") === 0)
         button = '<button class="mini primary" data-useraction="' + esc(action) + '" data-root="' + r.id + '" title="' + esc(actionWorker.reason || "") + '">&#9998; Review</button>';
@@ -1204,10 +1217,18 @@
         button = '<button class="mini primary" data-useraction="' + esc(action) + '" data-root="' + r.id + '" title="' + esc(actionWorker.reason || "") + '">&#128736; Fix configuration</button>';
       // (its configuration changed since: maybe already what it waits for, ex. a choice made: 'Reload' first, the action after)
       if (canReload(r)) button = reloadButton(r) + button.replace('class="mini primary"', 'class="mini"');
+      return button;
+  }
+  function sceneItem(x) {
+    var r = x.root, sel = selectedId != null && rootOf(state.byId[selectedId]) === r ? " sel" : "";
+    var errors = r.errors ? '<span class="badge" title="errors in this scene">' + r.errors + '</span>' : "";
+    // (a worker waits for something to do in the page: a button for it)
+    var actionWorker = kids(r).filter(function (k) { return k.state === "Blocked" && k.userAction; })[0];
+    if (x.st === "needs" && actionWorker) {
       return {
         key: r.id, cls: "run" + sel, title: sceneTip(r),
-        html: '<div class="rh"><span class="sd needs"></span>' + nameHtml(r) + errors + button +
-          '<span class="wk">' + esc(actionWorker.name) + '</span></div>' + stagesLine(r)
+        html: '<div class="rh"><span class="sd needs"></span>' + nameHtml(r) + errors + userActionButton(r, actionWorker) +
+          '<span class="wk" title="' + esc(actionWorker.name) + '">' + esc(stepName(actionWorker)) + '</span></div>' + stagesLine(r)
       };
     }
     if (x.st === "running" || x.st === "needs") {
@@ -1216,27 +1237,33 @@
       if (leaf !== r) lines += taskLine(chainFrom(r, leaf).slice(1), false);
       bgTasks(r).forEach(function (b) { lines += taskLine(chainFrom(b, fgLeaf(b)), true); });
       var worker = kids(r).filter(isActive).filter(function (k) { return !k.background; })[0];
+      // (a step that waits for the user while the scene goes on with the next ones, ex. a choice asked by the video processing while the
+      //  transcription runs: its button right away, not once the scene has stopped)
+      var pending = actionWorker ? userActionButton(r, actionWorker) : (canReload(r) ? reloadButton(r) : "");
       return {
         key: r.id, cls: "run" + sel, title: sceneTip(r),
-        html: '<div class="rh"><span class="sd ' + x.st + '"></span>' + nameHtml(r) + errors + (canReload(r) ? reloadButton(r) : "") +
-          '<span class="wk">' + esc(worker ? worker.name : "") + '</span>' + elapsedSpan(r) + '</div>' + stagesLine(r) + lines
+        html: '<div class="rh"><span class="sd ' + x.st + '"></span>' + nameHtml(r) + errors + pending +
+          '<span class="wk" title="' + esc(worker ? worker.name : "") + '">' + esc(worker ? stepName(worker) : "") + '</span>' + elapsedSpan(r) + '</div>' + stagesLine(r) + lines
       };
     }
     var extra = "";
     if (x.st === "waiting") {
       if (r.state === "Pending") extra = '<span class="tx">not started</span>';
-      else { var wl = fgLeaf(r); extra = lockPills(chainFrom(r, wl)) || '<span class="tx">' + esc(wl.reason || "") + '</span>'; }
+      else {
+        // (also the locks of its steps in the background: ex. the main work waits for the video processing, which waits for 'ENC')
+        var wl = fgLeaf(r);
+        var pills = lockPills(chainFrom(r, wl)) + bgTasks(r).map(function (b) { return lockPills(chainFrom(b, fgLeaf(b))); }).join("");
+        extra = pills ? pills + '<span class="tx">' + esc(wl.reason || "") + '</span>' : '<span class="tx">' + esc(wl.reason || "") + '</span>';
+      }
     } else if (x.st === "blocked") {
       var blocked = kids(r).filter(function (k) { return k.kind === "Worker" && k.state === "Blocked"; })[0];
-      if (blocked) extra = '<span class="tx" title="' + esc(blocked.name + ": " + (blocked.reason || "")) + '">' + esc(blocked.name) + '</span>';
+      if (blocked) extra = '<span class="tx" title="' + esc(blocked.name + ": " + (blocked.reason || "")) + '">' + esc(stepName(blocked)) + '</span>';
     } else if (x.st === "failed") {
       var failed = kids(r).filter(function (k) { return k.state === "Failed"; })[0];
       if (failed) extra = '<span class="tx" title="' + esc(failed.name + (failed.reason ? ": " + failed.reason : "")) + '">' + esc(failed.name) + '</span>';
     }
-    // (done: the subtitles made for you, see RootNodeInfo.Results; '📂 Open folder' is in the details of the scene, not here: a click
-    //  on a scene selects it)
-    if (r.results && (x.st === "finished" || x.st === "untouched"))
-      extra += '<span class="tx tres" title="' + esc("Your subtitles: " + r.results.join(", ")) + '">' + esc(r.results.join(", ")) + '</span>';
+    // (done: the subtitles made for you (RootNodeInfo.Results) are not listed on the scene: 'Next step' says them, '📂 Open folder' is
+    //  in the details of the scene)
     return { key: r.id, tag: "span", cls: "tile" + sel, title: sceneTip(r), html: nameHtml(r) + extra + errors + (canReload(r) ? reloadButton(r) : "") };
   }
   function renderBoard(scenes) {
@@ -1249,8 +1276,12 @@
       sec.querySelector(".h").textContent = LABELS[s] + " (" + list.length + ")";
       sync(sec.querySelector(".runs, .tiles"), visible ? list.map(sceneItem) : []);
     });
-    // (not while the folders are read: the scenes may be on their way)
-    $("boardEmpty").style.display = scenes.length === 0 && !state.rescanning ? "" : "none";
+    // (while the folders are read (the start of the application, 'Rescan'): the scenes are on their way, said)
+    $("boardEmpty").style.display = scenes.length === 0 ? "" : "none";
+    var emptyHtml = state.rescanning
+      ? '<span class="spin">&#8635;</span> Loading the scenes&hellip; (the folders are read, it can take a moment)'
+      : 'No scene yet: a folder for it in a workflow folder, its video in it, then <b>&#8635; Rescan</b>.';
+    if ($("boardEmpty")._html !== emptyHtml) { $("boardEmpty").innerHTML = emptyHtml; $("boardEmpty")._html = emptyHtml; }
     renderNextStep(scenes);
   }
 
@@ -1304,7 +1335,7 @@
     AudioExtractorFromVideo: "it extracts the audio of the video",
     AudioExtractorFromPcm: "it prepares a clean copy of the audio",
     OutputAsig: "it makes the audio signature of the video (to sync the subtitles with another version of it)",
-    OutputFastVideo: "it makes a light copy of the video, for the Review editor",
+    VideoProcessor: "it reads the video: a light copy for the Review editor, and the title cards",
     TranscriberAudioFull: "Whisper transcribes what is said, on this computer",
     TranscriberAudioFullAI: "an AI transcribes what is said",
     TranscriberAudioFullAIGoogleTranscribe: "Google Transcribe transcribes what is said",
@@ -1377,8 +1408,8 @@
         html: 'I see a new folder ' + newFolders.map(function (f) { return '<code>' + esc(f) + '</code>'; }).join(", ") + '. Once all its files are copied there ' +
           '(the video; all its parts for a scene in several parts), click <b>&#8635; Rescan</b> (top).'
       };
-    // (no scene yet: where to put one; not once a workflow made its first subtitles)
-    if (!scenes.length && ns.doneWf.length) return null;
+    // (no scene yet: where to put one; not once a workflow made its first subtitles, nor while the folders are read)
+    if (!scenes.length && (ns.doneWf.length || state.rescanning)) return null;
     if (!scenes.length)
       return {
         kind: "start",
@@ -1461,7 +1492,8 @@
         // (the button here: the one on the scene can be out of sight, ex. its section hidden by the filters)
         kind: "ready", root: ready.root, target: null,
         html: 'Your subtitles are ready: <code>' + esc(ready.root.results.join(", ")) + '</code>' +
-          '<button class="mini primary" style="margin-left:10px" data-openfolder="' + ready.root.id + '" title="Opens the folder of the scene, its subtitles selected">&#128194; Open folder</button>' +
+          // (not in server mode: the folder would open on the computer of the application, not the one of the page)
+          (state.server ? '' : '<button class="mini primary" style="margin-left:10px" data-openfolder="' + ready.root.id + '" title="Opens the folder of the scene, its subtitles selected">&#128194; Open folder</button>') +
           '<div class="nsrow">Next scene: the same way, a folder in a workflow folder with its video, then &#8635; Rescan.</div>'
       };
     return null;
@@ -1804,7 +1836,7 @@
           k = x ? x.d : null;
           if (k && dataByKey[k] && dataByKey[k].kind !== "choice") { trackKey = k; break; }
         }
-        // (the label already says the name, see SceneFlowGraph: "timings (as 'speech-transcription')")
+        // (the label already says the name, see SceneFlowGraph: "timings (as 'audio-transcription')")
         if (trackKey && nodes[trackKey]) c.forEach(function (cc) { edges.push({ from: trackKey, to: cc.w, label: cc.role }); });
         return;
       }
@@ -1851,12 +1883,12 @@
     return lines;
   }
   /// The name of a box: a step on up to 3 lines, a data on up to 2 (see flowLabelLines)
-  /// A step: what it does, its type (ex. "TranscriberAudioFullAI"); its id only when what it produces has no box (ex. an output, the
-  /// files hidden): otherwise what it produces is just below (its name is in the tooltip)
+  /// A step: what it does (its DisplayName), otherwise its type (ex. "TranscriberAudioFullAI"); its id only when what it produces has no
+  /// box (ex. an output, the files hidden): otherwise what it produces is just below (its name is in the tooltip)
   function flowNodeLines(n) {
     if (n.type !== "worker" && n.d.kind === "choice") return flowLabelLines(n.d.output || n.d.label || n.d.name, 20, 2);
     if (n.type !== "worker") return flowLabelLines((FLOW_ICONS[n.d.kind] || "") + " " + n.d.name, 24, 2);
-    var label = n.ownDataShown ? n.w.type : n.w.type + " '" + (n.w.id || "") + "'";
+    var label = n.w.label ? n.w.label : n.ownDataShown ? n.w.type : n.w.type + " '" + (n.w.id || "") + "'";
     return flowLabelLines(label, 30, 3);
   }
   /// The text of a box, centered vertically (one 'tspan' by line)
@@ -2104,7 +2136,7 @@
       var dim = related && !related[k];
       if (n.type === "worker") {
         var w = n.w, st = n.status;
-        var tip = w.name + "\n" + st.text;   // (its name: its type and its id)
+        var tip = (w.label ? w.label + "\n" : "") + w.name + "\n" + st.text;   // (what it does, then its name: its type and its id)
         // The AI cost of the step (estimate, like the 'costs' report), in the top right corner
         // (no pill when nothing is known to cost, ex. a local AI that doesn't report its tokens: only in the tooltip)
         var wcost = flowCounts[k], costBadge = "";
@@ -2495,8 +2527,9 @@
   // Levels: "0" = the main configuration, "0-S" = its .override.config (Standard), "0-U" = its .override.user.config (User), "1-S" = the
   // .override.config of the first sub-folder, ..., "1-R" = a full configuration that Replaces everything in a sub-folder, "–" = written nowhere (the default).
   /// show: "all", "overrides" (written in an override file / a shortcut) or "user" (written in a .override.user.config)
-  /// rows: the values shown (path -> where they are), edit: the value being changed, notice: the result of the last change
-  var flowConfig = { sceneId: null, key: null, data: null, dataId: 0, loading: false, open: {}, search: "", defaults: true, show: "all", rows: {}, edit: null, notice: null };
+  /// rows: the values shown (path -> where they are), lists: the lists merged by key / dictionaries shown (path -> where they are),
+  /// listItems: their items / keys (path -> { list, key }), edit: the value (or the change of a list) being changed, notice: the result of the last change
+  var flowConfig = { sceneId: null, key: null, data: null, dataId: 0, loading: false, open: {}, search: "", defaults: true, show: "all", rows: {}, lists: {}, listItems: {}, edit: null, notice: null };
   // (a choice: its configuration, see SceneConfigView.FindRunningWorker)
   function isConfigKey(key) { return /^w\d+$/.test(key || "") || /^choice:/.test(key || "") || key === CFG_ALL; }
   // (no box selected in the graph: the whole configuration of the scene, all its steps, read-only; see SceneConfigView.WholeConfigKey)
@@ -2690,6 +2723,7 @@
       if (n.ref) meta.push('<span class="cfref">→ ' + esc(n.ref) + (n.refo ? " (changed for this step)" : " (shared)") + '</span>');
       if (n.id) meta.push('<span class="cfref">defines \'' + esc(n.id) + '\'</span>');
       if (n.k === "arr") meta.push(n.c.length + " item(s)");
+      if (n.rm && n.rm.length) meta.push(n.rm.length + " removed");
       html += '<span class="cfmeta">' + meta.join(" · ") + '</span>';
       if (pt) {
         html += '<span class="cfval vt-str">"' + esc((pt.v || "").replace(/\r?\n/g, " ⏎ ")) + '"</span>';
@@ -2724,7 +2758,8 @@
       if (ptInfo.stepOk || ptInfo.sharedOk)
         html += '<button class="mini cfeditbtn" data-cfedit="' + esc(ptPath) + '" title="Change the text of the prompt (saved as changes of the prompt, in a .override.user.config)">✎</button>';
     }
-    if ((!isContainer || n.oc) && !ctx.isItem && !n.key) {
+    // (a list of texts (n.t "list"): changed as a whole, one per line, like a value)
+    if ((!isContainer || n.oc || n.t === "list") && !ctx.isItem && !n.key) {
       var info = { node: n, segs: ctx.segs, ref: ctx.ref, stepOk: !ctx.arrAny, sharedOk: !!ctx.ref && !ctx.arrSinceRef, parent: ctx.parent };
       flowConfig.rows[path] = info;
       if (info.stepOk || info.sharedOk)
@@ -2737,12 +2772,34 @@
     }
     if (ptRevert && ptInfo && (ptInfo.stepOk || ptInfo.sharedOk))
       html += '<button class="mini cfeditbtn" data-cfrevert="' + esc(ptPath) + '" title="' + esc(ptRevert) + '">↶</button>';
+    // A list merged by key (n.lk: its items found by their 'Name', 'Id'...; n.if: the fields of a new item) or a dictionary of simple values
+    // (n.dv): items / keys added, removed, moved, written in a .override.user.config as small changes (see ConfigChangeRequest.ListOp)
+    // (not 'Workers' / 'SharedObjects': no n.lk)
+    var listInfo = null;
+    if ((n.k === "arr" && n.lk && n.if) || n.dv) {
+      listInfo = { node: n, path: path, segs: ctx.segs, ref: ctx.ref, stepOk: !ctx.arrAny, sharedOk: !!ctx.ref && !ctx.arrSinceRef, parent: ctx.parent, isDict: !!n.dv };
+      flowConfig.lists[path] = listInfo;
+      if (listInfo.stepOk || listInfo.sharedOk)
+        html += '<button class="mini cfeditbtn" data-cladd="' + esc(path) + '" title="' + (n.dv ? "Add a key" : "Add an item") + ' (written in a .override.user.config)">+</button>';
+    }
+    // (an item of such a list / a key of such a dictionary: moved, removed)
+    // (an item without its key, ex. in a list written as a whole by a file: can't be found by the files, nothing to do here)
+    var owner = ctx.isItem ? ctx.list : ctx.dict;
+    var ownerKey = owner ? (owner.isDict ? n.n : cfgItemKey(owner.node, n)) : null;
+    if (owner && ownerKey != null && (owner.stepOk || owner.sharedOk)) {
+      flowConfig.listItems[path] = { list: owner, key: ownerKey, node: n };
+      if (!owner.isDict && owner.node.c.length > 1)
+        html += '<button class="mini cfeditbtn" data-clmove="' + esc(path) + '" title="Move it (written in a .override.user.config)">⇅</button>';
+      html += '<button class="mini cfeditbtn" data-clremove="' + esc(path) + '" title="Remove it (written in a .override.user.config)">✕</button>';
+    }
     out.push(html + '</div>');
     // ('Docs': its documentation under it, aligned with its name)
     if (flowConfig.docs) { var docRow = cfgDocRow(n, depth * 14 + 56, false); if (docRow) out.push(docRow); }
-    if (flowConfig.edit && flowConfig.edit.path === path && flowConfig.rows[path]) out.push(cfgEditorHtml(path, flowConfig.rows[path], depth));
+    if (flowConfig.edit && !flowConfig.edit.listOp && flowConfig.edit.path === path && flowConfig.rows[path]) out.push(cfgEditorHtml(path, flowConfig.rows[path], depth));
     // (the text of a prompt edited from its row, its details closed: the editor under the row; open: under its 'Text' row)
     else if (ptInfo && flowConfig.edit && flowConfig.edit.path === ptPath) out.push(cfgEditorHtml(ptPath, ptInfo, depth));
+    // (a change of a list / a dictionary: its editor under the row of the list (add) or of the item (move, remove))
+    if (flowConfig.edit && flowConfig.edit.listOp && flowConfig.edit.path === path) out.push(cfgListEditorHtml(depth));
     // (a prompt: its changes, one line each, instead of its Text / Transforms)
     if (pt) {
       if (open) ptChanges.forEach(function (c) {
@@ -2766,9 +2823,27 @@
           arrAny: ctx.arrAny || (n.k === "arr" && !n.lk),
           arrSinceRef: n.ref ? (n.k === "arr" && !n.lk) : (ctx.arrSinceRef || (n.k === "arr" && !n.lk)),
           isItem: n.k === "arr" && !!n.lk,
-          parent: ctx.parent
+          parent: ctx.parent,
+          // (the list / the dictionary its items can be moved, removed from, see listInfo)
+          list: listInfo && !listInfo.isDict ? listInfo : null,
+          dict: listInfo && listInfo.isDict ? listInfo : null
         });
     });
+    // (what an override file removed from the list / the dictionary: shown struck through, ↶ puts it back when it's a .override.user.config)
+    if (isContainer && open && n.rm) n.rm.forEach(function (r, i) {
+      var src = r.lv && cfgSource(r.lv), rmPath = path + "#rm" + i;
+      if (listInfo) flowConfig.listItems[rmPath] = { list: listInfo, key: r.k, level: r.lv };
+      out.push('<div class="cfrow cfremoved"><span class="cfind" style="width:' + ((depth + 1) * 14) + 'px"></span><span class="cftog"></span>' +
+        cfgBadge(r.lv, false) + '<span class="cfname">' + esc(r.k) + '</span><span class="cfmeta">removed</span>' +
+        (listInfo && src && src.kind === "user" && (listInfo.stepOk || listInfo.sharedOk)
+          ? '<button class="mini cfeditbtn" data-clrevert="' + esc(rmPath) + '" title="Put it back: removes the removal from ' + esc(r.lv) + '">↶</button>' : '') + '</div>');
+      if (flowConfig.edit && flowConfig.edit.listOp && flowConfig.edit.path === rmPath) out.push(cfgListEditorHtml(depth + 1));
+    });
+  }
+  /// The key of an item of a list merged by key (its 'Name', 'Id'...: the value of its child n.lk)
+  function cfgItemKey(list, item) {
+    var k = (item.c || []).filter(function (c) { return c.n === list.lk && !c.c; })[0];
+    return k ? k.v : null;
   }
 
   /// The changes of a prompt (its Transforms, see AIPrompt), in their order: { name, lv (where it comes from: a file, a choice), kind, text
@@ -2809,19 +2884,14 @@
   function cfgOpenEditor(path) {
     var info = flowConfig.rows[path];
     if (!info) return;
-    var n = info.node, levels = cfgUserLevels();
+    var n = info.node;
     var shared = !info.stepOk && info.sharedOk;
-    // (the level by default: not above the one that writes the value now, and for a step, at least its workflow folder)
-    // (the whole configuration: a value at the root, or in a shared object, like a shared value)
-    var isStepValue = !cfgIsWhole() || /^Workers$/.test(info.segs[0] || "");
-    var curDepth = n.d || !n.lv ? 0 : cfgDepth(n.lv), wanted = shared || !isStepValue ? curDepth : Math.max(curDepth, 1);
-    var level = (levels.filter(function (l) { return l.depth >= wanted; })[0] || levels[levels.length - 1] || {}).level;
-    // (a value that is written in a .override.user.config: that one)
-    var src = n.lv && cfgSource(n.lv);
-    if (src && src.kind === "user") level = n.lv;
+    var level = cfgDefaultLevel(n, info, shared);
     // (the value proposed: the opposite of the current one when possible (true <-> false, null -> a value), otherwise the current one, to edit)
     var value;
-    if (n.vt === "null") value = n.t === "bool" ? "true" : n.t === "enum" ? ((n.opts || [])[0] || "") : "";
+    // (a list of texts: one per line)
+    if (n.t === "list") value = (n.c || []).map(function (c) { return c.v == null ? "" : c.v; }).join("\n");
+    else if (n.vt === "null") value = n.t === "bool" ? "true" : n.t === "enum" ? ((n.opts || [])[0] || "") : "";
     else if (n.t === "bool") value = n.v === "true" ? "false" : "true";
     else value = n.v || "";
     flowConfig.edit = { path: path, value: value, isNull: false, level: level, shared: shared, busy: false, error: null };
@@ -2835,6 +2905,19 @@
       e.newId = ""; e.copyFrom = "";
     }
     renderInspector();
+  }
+  /// The .override.user.config proposed to write a change of n (info: where it is, see cfgRows)
+  function cfgDefaultLevel(n, info, shared) {
+    var levels = cfgUserLevels();
+    // (the level by default: not above the one that writes the value now, and for a step, at least its workflow folder)
+    // (the whole configuration: a value at the root, or in a shared object, like a shared value)
+    var isStepValue = !cfgIsWhole() || /^Workers$/.test(info.segs[0] || "");
+    var curDepth = n.d || !n.lv ? 0 : cfgDepth(n.lv), wanted = shared || !isStepValue ? curDepth : Math.max(curDepth, 1);
+    var level = (levels.filter(function (l) { return l.depth >= wanted; })[0] || levels[levels.length - 1] || {}).level;
+    // (a value that is written in a .override.user.config: that one)
+    var src = n.lv && cfgSource(n.lv);
+    if (src && src.kind === "user") level = n.lv;
+    return level;
   }
   function cfgChoices(key) {
     return ((flowConfig.data && flowConfig.data.choices) || []).filter(function (c) { return c.key === key; })[0] || null;
@@ -2869,6 +2952,7 @@
   function cfgRevertInfo(n) {
     var src = !n.d && n.lv ? cfgSource(n.lv) : null;
     if (!src || src.kind !== "user") return null;
+    if (n.k === "arr") return "Revert: removes it from " + n.lv + ", back to the list of the files read before (or the default of the code)";
     var prev = (n.h || [])[(n.h || []).length - 1];
     var v = prev ? prev.v.replace(/\r?\n/g, " ") : null;
     return "Revert: removes it from " + n.lv + ", back to " +
@@ -2900,6 +2984,10 @@
       : e.obj && e.obj.indexOf("ref:") === 0 ? ((och.shared.filter(function (s) { return "ref:" + s.id === e.obj; })[0] || {}).type || null) : null;
     h += cfgDocHtml(n.doc, n.adv, chosenType || n.ty || "", chosenType ? cfgTypeDoc(och, chosenType) : (!och && n.tdoc ? { doc: n.tdoc, adv: n.tadv } : null));
     if (och) h += cfgObjectEditorHtml(n, e, och);
+    else if (n.t === "list")
+      h += '<div class="cfedrow"><span class="cfedlbl">Values</span><textarea data-cfval rows="' + Math.min(12, Math.max(3, (n.c || []).length + 1)) +
+        '" spellcheck="false" placeholder="One per line">' + esc(e.value) + '</textarea></div>' +
+        '<div class="finote">One per line. Saved as the whole list (the list of the files read before is not used anymore).</div>';
     else if (!n.u) {
       var input;
       var disabled = e.isNull ? " disabled" : "";
@@ -2940,6 +3028,8 @@
     renderInspector();
     var sceneId = flowConfig.sceneId, key = flowConfig.key;
     var req = { key: key, path: info.segs, level: e.level, value: e.value, isNull: !!e.isNull, remove: !!remove, shared: !!e.shared };
+    // (a list of texts: one per line, written as a whole)
+    if (info.node.t === "list" && !remove) { req.listOp = "setList"; req.values = (e.value || "").split(/\r?\n/); }
     if (e.obj && !remove) {
       // (an object: a shared object, a new one (with an id: a new shared object), or null)
       if (e.obj === "#null") req.isNull = true;
@@ -2958,6 +3048,143 @@
         // (saved: the configuration read again)
         flowConfig.edit = null;
         flowConfig.notice = { text: (e.revert ? "Reverted: removed from " : remove ? "Removed from " : "Saved in ") + e.level + " (" + res.file + ")." + (res.warning ? " " + res.warning : ""), warn: !!res.warning };
+        if (flowConfig.sceneId === sceneId && flowConfig.key === key && res.config) { flowConfig.data = res.config; flowConfig.dataId++; }
+        renderInspector();
+      })
+      .catch(function (ex) { if (flowConfig.edit === e) { e.busy = false; e.error = "Can't save: " + ex; renderInspector(); } });
+  }
+
+  // ---- A list merged by key / a dictionary of simple values: an item / a key added, moved, removed (see ConfigChangeRequest.ListOp) ----
+  /// op: "add" (path: the list), "move" / "remove" (path: the item / the key), "revert" (path: a removed item, see n.rm in cfgRows)
+  function cfgOpenListEditor(op, path) {
+    var list, item = null;
+    if (op === "add") list = flowConfig.lists[path];
+    else { item = flowConfig.listItems[path]; list = item && item.list; }
+    if (!list || !(list.stepOk || list.sharedOk) || (flowConfig.edit && flowConfig.edit.busy)) return;
+    var n = list.node, shared = !list.stepOk && list.sharedOk;
+    if (list.isDict && op === "add") op = "addKey";
+    if (list.isDict && op === "remove") op = "removeKey";
+    if (list.isDict && op === "revert") op = "revertKey";
+    // (the file proposed: for an item, the one that defines it (a removal of an item it added deletes it from there); otherwise like a value)
+    var keyNode = item && item.node && !list.isDict ? (item.node.c || []).filter(function (c) { return c.n === n.lk && !c.c; })[0] : item && item.node;
+    var e = {
+      path: path, listOp: op, list: list, itemKey: item ? item.key : "", fields: {}, value: "", pos: "end",
+      level: item && item.level ? item.level : cfgDefaultLevel(keyNode || n, list, shared), shared: shared, busy: false, error: null
+    };
+    if (op === "addKey") {
+      var free = (n.dk || []).filter(function (k) { return !(n.c || []).some(function (c) { return c.n === k; }); });
+      e.itemKey = free[0] || "";
+      e.value = n.dv.t === "bool" ? "true" : n.dv.t === "enum" ? ((n.dv.opts || [])[0] || "") : "";
+    }
+    if (op === "move") {
+      // (proposed: one place up, otherwise one down)
+      var keys = cfgListKeys(n), at = keys.indexOf(item.key);
+      e.pos = at > 0 ? "before:" + keys[at - 1] : "after:" + keys[at + 1];
+    }
+    flowConfig.notice = null;
+    flowConfig.edit = e;
+    // (a removed item put back: right away, nothing to choose)
+    if (op === "revert" || op === "revertKey") { cfgListSave(); return; }
+    renderInspector();
+  }
+  /// The keys of the items of a list merged by key, in their order
+  function cfgListKeys(n) { return (n.c || []).map(function (c) { return cfgItemKey(n, c); }).filter(function (k) { return k != null; }); }
+  /// The input of a value of a new item / key (f: its field, see Node.ItemFields / Node.DictValue), attr: what the change handler keeps
+  function cfgFieldInput(f, value, attr) {
+    if (f.t === "bool" || f.t === "enum") {
+      var opts = f.t === "bool" ? ["true", "false"] : (f.opts || []);
+      // (empty: not written, the default of the code; not for the value of a key)
+      var empty = attr.indexOf("data-clfield") === 0 ? '<option value=""' + (!value ? " selected" : "") + '>(default)</option>' : '';
+      return '<select ' + attr + '>' + empty + opts.map(function (o) { return '<option' + (o === value ? " selected" : "") + '>' + esc(o) + '</option>'; }).join("") + '</select>';
+    }
+    if (f.t === "list")
+      return '<textarea ' + attr + ' rows="3" spellcheck="false" placeholder="One per line">' + esc(value || "") + '</textarea>';
+    var ph = { int: "a whole number", num: "a number (ex. 0.5)", time: "hh:mm:ss.fff", str: "a text", any: "a value" }[f.t] || "";
+    return '<input type="text" ' + attr + ' spellcheck="false" placeholder="' + esc(ph) + '" value="' + esc(value || "") + '">';
+  }
+  /// Where the item goes: at the end / before / after another item
+  function cfgPositionSelect(n, e, exceptKey) {
+    var keys = cfgListKeys(n).filter(function (k) { return k !== exceptKey; });
+    var opt = function (v, label) { return '<option value="' + esc(v) + '"' + (e.pos === v ? " selected" : "") + '>' + esc(label) + '</option>'; };
+    return '<select data-clpos>' + (e.listOp === "add" ? opt("end", "At the end") : "") +
+      keys.map(function (k) { return opt("before:" + k, "Before '" + k + "'") + opt("after:" + k, "After '" + k + "'"); }).join("") + '</select>';
+  }
+  function cfgListEditorHtml(depth) {
+    var e = flowConfig.edit, list = e.list, n = list.node, levels = cfgUserLevels();
+    var h = '<div class="cfeditor" style="margin-left:' + (depth * 14 + 14) + 'px">';
+    if (!levels.length) return h + '<div class="finote">No .override.user.config can be used for this scene.</div></div>';
+    if (e.listOp === "revert" || e.listOp === "revertKey")
+      return h + '<div class="cfedrow">' + (e.busy ? '<span class="fimeta">Putting it back (removed from ' + esc(e.level) + ')...</span>' : '') +
+        '<button class="mini" data-cfcancel>Close</button></div>' + (e.error ? '<div class="finote cferr">' + esc(e.error) + '</div>' : '') + '</div>';
+    if (list.ref && list.sharedOk) {
+      h += '<div class="cfedrow"><span class="cfedlbl">For</span>' +
+        (list.stepOk ? '<label><input type="radio" name="cfscope" data-cfscope="step"' + (!e.shared ? " checked" : "") + '> ' +
+          (cfgIsWhole() ? (list.parent ? esc(list.parent) + " only" : "here only") : "this step only") + '</label>' : '') +
+        '<label><input type="radio" name="cfscope" data-cfscope="shared"' + (e.shared ? " checked" : "") + '> every step that uses \'' + esc(list.ref) + '\'</label></div>';
+    }
+    var lbl = function (name, doc, needed) {
+      return '<span class="cfedlbl"' + (doc ? ' title="' + esc(doc) + '"' : '') + '>' + esc(name) + (needed ? " *" : "") + '</span>';
+    };
+    var action;
+    if (e.listOp === "add") {
+      action = "Add";
+      var keyField = (n.if || []).filter(function (f) { return f.n === n.lk; })[0];
+      h += '<div class="cfedrow">' + lbl(n.lk, keyField && keyField.doc, true) + '<input type="text" data-clkey spellcheck="false" placeholder="a name not used yet" value="' + esc(e.itemKey) + '"></div>';
+      (n.if || []).forEach(function (f) {
+        if (f.n === n.lk) return;
+        h += '<div class="cfedrow">' + lbl(f.n, f.doc, f.nn) + cfgFieldInput(f, e.fields[f.n], 'data-clfield="' + esc(f.n) + '"') + '</div>';
+      });
+      h += '<div class="cfedrow"><span class="cfedlbl">Where</span>' + cfgPositionSelect(n, e, null) + '</div>';
+    } else if (e.listOp === "addKey") {
+      action = "Add";
+      var free = (n.dk || []).filter(function (k) { return k === e.itemKey || !(n.c || []).some(function (c) { return c.n === k; }); });
+      h += '<div class="cfedrow"><span class="cfedlbl">Key</span>' + (n.dk
+        ? '<select data-clkey>' + free.map(function (k) { return '<option' + (k === e.itemKey ? " selected" : "") + '>' + esc(k) + '</option>'; }).join("") + '</select>'
+        : '<input type="text" data-clkey spellcheck="false" placeholder="a key not used yet" value="' + esc(e.itemKey) + '">') + '</div>';
+      h += '<div class="cfedrow"><span class="cfedlbl">Value</span>' + cfgFieldInput(n.dv, e.value, "data-cfval") + '</div>';
+    } else if (e.listOp === "move") {
+      action = "Move";
+      h += '<div class="cfedrow"><span class="cfedlbl">Move</span><span>\'' + esc(e.itemKey) + '\'</span>' + cfgPositionSelect(n, e, e.itemKey) + '</div>';
+    } else {
+      action = "Remove";
+      h += '<div class="cfedrow"><span class="cfedlbl">Remove</span><span>\'' + esc(e.itemKey) + '\'</span></div>';
+    }
+    h += '<div class="cfedrow"><span class="cfedlbl">In</span><select data-cflevel>' + levels.map(function (l) {
+      return '<option value="' + esc(l.level) + '"' + (l.level === e.level ? " selected" : "") + '>' + esc(l.label) + '</option>';
+    }).join("") + '</select></div>';
+    h += '<div class="cfedrow"><button class="mini primary" data-clsave' + (e.busy ? " disabled" : "") + '>' + action + '</button>' +
+      '<button class="mini" data-cfcancel>Cancel</button>' + (e.busy ? '<span class="fimeta">Saving...</span>' : '') + '</div>';
+    if (e.error) h += '<div class="finote cferr">' + esc(e.error) + '</div>';
+    return h + '</div>';
+  }
+  function cfgListSave() {
+    var e = flowConfig.edit;
+    if (!e || !e.listOp || e.busy) return;
+    e.busy = true; e.error = null;
+    renderInspector();
+    var sceneId = flowConfig.sceneId, key = flowConfig.key;
+    var req = { key: key, path: e.list.segs, level: e.level, shared: !!e.shared, listOp: e.listOp, itemKey: (e.itemKey || "").trim() };
+    if (e.listOp === "addKey") req.value = e.value;
+    if (e.listOp === "add") req.fields = e.fields;
+    if ((e.listOp === "add" || e.listOp === "move") && e.pos !== "end") {
+      var colon = e.pos.indexOf(":");
+      req.after = e.pos.slice(0, colon) === "after";
+      req.target = e.pos.slice(colon + 1);
+    }
+    fetch("/api/flowconfig/" + sceneId, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req)
+    })
+      .then(function (r) { return r.ok ? r.json() : r.text().then(function (t) { return { error: t || ("HTTP " + r.status) }; }); })
+      .then(function (res) {
+        if (flowConfig.edit !== e) return;
+        e.busy = false;
+        if (res.error) { e.error = res.error; renderInspector(); return; }
+        flowConfig.edit = null;
+        var what = { add: "Added", addKey: "Added", move: "Moved", remove: "Removed", removeKey: "Removed", revert: "Put back", revertKey: "Put back" }[e.listOp];
+        flowConfig.notice = { text: what + " '" + req.itemKey + "': " + (/^revert/.test(e.listOp) ? "removed from " : "saved in ") + e.level + " (" + res.file + ")." + (res.warning ? " " + res.warning : ""), warn: !!res.warning };
+        // (a new item: its list stays open)
+        flowConfig.open[e.list.path] = true;
         if (flowConfig.sceneId === sceneId && flowConfig.key === key && res.config) { flowConfig.data = res.config; flowConfig.dataId++; }
         renderInspector();
       })
@@ -3193,7 +3420,14 @@
     var blocked = kids(root).filter(function (k) { return k.state === "Blocked" && k.userAction === action; })[0];
     var reason = blocked ? blocked.reason : "";
     var same = cfScenesWith(cf, reason);
-    var files = [], index = -1, dirty = false, message = null;
+    var files = [], index = -1, dirty = false, message = null, errorLine = null;
+    /// The line / column of the cursor (1 = the first one), under the text
+    var showPos = function () {
+      var ta = $("cfxText"), pos = $("cfxPos");
+      if (!ta || !pos) return;
+      var before = ta.value.substring(0, ta.selectionStart).split("\n");
+      pos.textContent = "Line " + before.length + ", column " + (before[before.length - 1].length + 1);
+    };
     var dlg = document.createElement("div");
     dlg.id = "cfxDialog"; dlg.className = "pkdlg";
     dlg.innerHTML = '<div class="pkbox" style="width:min(1000px,94vw)"><div class="pkt">&#128736; Fix the configuration of ' + esc(sceneName(root)) + '</div><div class="pkr">Reading its files...</div></div>';
@@ -3208,6 +3442,7 @@
       ta.setSelectionRange(start, start + (lines[line - 1] || "").length);
       var lh = parseFloat(getComputedStyle(ta).lineHeight) || 16;
       ta.scrollTop = Math.max(0, (line - 1) * lh - ta.clientHeight / 3);
+      showPos();
     };
     var draw = function () {
       var f = files[index];
@@ -3219,12 +3454,16 @@
         }).join("") + '</select></div>' +
         (f && !f.scene ? '<div class="pkr">This file is also used by the other scenes of ' + esc(f.folder ? "'" + f.folder + "'" : "all the folders") + '.</div>' : '') +
         '<textarea id="cfxText" spellcheck="false" style="width:100%;box-sizing:border-box;height:52vh;font:12px Consolas,\'Cascadia Mono\',monospace;white-space:pre;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px"></textarea>' +
+        // (where the cursor is, and the line of the error: the messages of the JSON say "line X, position Y")
+        '<div class="pkr" style="display:flex;gap:12px"><span id="cfxPos"></span>' + (errorLine ? '<span>Error: line ' + errorLine + '</span>' : '') + '</div>' +
         '<div class="pkbtns"><span id="cfxMsg" class="' + (message && message.ok ? "pkr" : "pkerr") + '">' + esc(message ? message.text : "") + '</span>' +
         '<button class="mini primary" id="cfxSave">Save</button>' +
         '<button class="mini" id="cfxIgnore" title="' + esc(same.length > 1 ? "These " + same.length + " scenes are put aside (⏸ on hold) until 'Resume scene'" : "This scene is put aside (⏸ on hold) until 'Resume scene'") + '">Ignore' + (same.length > 1 ? " all (" + same.length + ")" : "") + '</button>' +
         '<button class="mini" id="cfxCancel">Cancel</button></div></div>';
       $("cfxText").value = f ? f.text : "";
-      $("cfxText").oninput = function () { dirty = true; };
+      $("cfxText").oninput = function () { dirty = true; showPos(); };
+      ["keyup", "click", "select", "focus"].forEach(function (ev) { $("cfxText").addEventListener(ev, showPos); });
+      showPos();
       $("cfxCancel").onclick = close;
       $("cfxFile").onchange = function () {
         if (dirty && !window.confirm("The changes of this file are not saved. Open the other file anyway (they are lost)?")) { $("cfxFile").value = index; return; }
@@ -3242,6 +3481,7 @@
             if (!res.ok) {
               files[index].text = $("cfxText").value;
               message = { ok: false, text: res.message };
+              errorLine = res.line || null;
               draw(); goToLine(res.line);
               return;
             }
@@ -3258,6 +3498,7 @@
         .then(function (d) {
           if (!d) { dlg.querySelector(".pkr").textContent = "Can't read this file."; return; }
           index = i; files[i].text = d.text.replace(/\r\n/g, "\n"); dirty = false; message = null;
+          errorLine = line || null;
           draw(); goToLine(line);
         });
     };
@@ -3348,7 +3589,7 @@
       cfgMark(d.tree, filter, false);
       var rows = [];
       var expandAll = !!filter || cfgOnlySome();
-      flowConfig.rows = {};
+      flowConfig.rows = {}; flowConfig.lists = {}; flowConfig.listItems = {};
       // (the type of the step (its '$type'), with the level where the step is defined: always shown, not editable)
       if (d.tree.ty)
         rows.push('<div class="cfrow" title="' + esc("The type of this step ($type).\n" + cfgTitle(d.tree)) + '"><span class="cfind" style="width:0"></span><span class="cftog"></span>' +
@@ -3624,6 +3865,12 @@
         "(running / on hold: at its next safe point). To do a step again: 'Redo this step', in its Items tab.";
   }
 
+  /// The title of the inspector: what the step does (its DisplayName, label), then its class and id (name) in small; no label: the name only
+  function setInspectorTitle(label, name, loading) {
+    var el = $("fiTitle"), suffix = loading ? " (reading...)" : "";
+    el.innerHTML = label ? esc(label + suffix) + '<span class="fisub">' + esc(name) + '</span>' : esc((name || "") + suffix);
+    el.title = label ? label + "\n" + name : (name || "");
+  }
   function renderInspector() {
     var d = flowInspect.sceneId === selectedId ? flowInspect.data : null, body = $("fiBody");
     if (!body) return;
@@ -3657,7 +3904,8 @@
       }
       var target = cfgTarget();
       var cd = flowConfig.sceneId === target.sceneId && flowConfig.key === target.key ? flowConfig.data : null;
-      $("fiTitle").textContent = (cd && cd.title ? cd.title : hasBox && d ? d.title : hasBox ? flowInspect.key : "The whole configuration of the scene") + (flowConfig.loading ? " (reading...)" : "");
+      setInspectorTitle(cd && cd.title ? cd.label : hasBox && d ? d.label : null,
+        cd && cd.title ? cd.title : hasBox && d ? d.title : hasBox ? flowInspect.key : "The whole configuration of the scene", flowConfig.loading);
       if (!cd && !flowConfig.loading) loadFlowConfig(false);
       renderConfig(body);
       return;
@@ -3667,7 +3915,7 @@
       body.innerHTML = flowInspect.loading && flowInspect.sceneId === selectedId ? '<div class="empty">Reading...</div>' : '<div class="empty">Click on a box of the graph: what it receives and what it produced are shown here.</div>';
       return;
     }
-    $("fiTitle").textContent = d.title + (flowInspect.loading ? " (reading...)" : "");
+    setInspectorTitle(d.label, d.title, flowInspect.loading);
     var filter = (flowInspect.search || "").trim().toLowerCase();
     var html = "";
     // (a step that produced a track (transcription / translation): 'Redo this step', on the line of its type: done again (what it produced kept
@@ -3808,8 +4056,9 @@
     var viewer = r && r.kind !== "General" && r.viewer
       ? '<button class="mini" data-viewer="' + r.id + '" title="Opens the Viewer: the video, the waveform and the subtitles of this scene (its tracks, its .srt files, its reviews), several of them in rows under the waveform. Read only.">&#128065; Viewer</button>'
       : "";
-    // '📂 Open folder': the folder of the scene, its subtitles selected when there are some (opened by the application)
-    var openFolder = r && r.kind !== "General"
+    // '📂 Open folder': the folder of the scene, its subtitles selected when there are some (opened by the application; not in server
+    // mode: it would open on the computer of the application, not the one of the page)
+    var openFolder = r && r.kind !== "General" && !state.server
       ? '<button class="mini" data-openfolder="' + r.id + '" title="Opens the folder of this scene' + (r.results ? ', its subtitles selected' : '') + '">&#128194; Open folder</button>'
       : "";
     var head = '<div class="hl"><div class="path">' + esc(r && r !== n ? sceneName(r) + " > " + detail.path.split(" > ").slice(1).join(" > ") : detail.path) + '</div>' + cost + openFolder + viewer + pause + retry + '</div><div class="sub">' + esc(n.state) +
@@ -3949,7 +4198,8 @@
   /// '🔑 Enter key' of a scene that needs you: the API key, saved in the .private.config (never shown again in the page); then the
   /// blocked scenes are checked again (Rescan: all those that wait for this key continue)
   /// names: the API keys asked, separated by ',' (several: the engines of a collection, none has its key; at least one is needed)
-  function askPrivateKey(names, reason) {
+  /// onSaved: called once the key is saved (ex. the 'API keys' window, read again)
+  function askPrivateKey(names, reason, onSaved) {
     var old = $("pkDialog");
     if (old) old.remove();
     var list = (names || "").split(",").filter(function (n) { return n.length; });
@@ -3984,6 +4234,7 @@
           if (err) { $("pkErr").textContent = err; $("pkSave").disabled = false; return; }
           rescanClickedUntil = Date.now() + 3000;   // ('Rescanning...' until the server takes it)
           close();
+          if (onSaved) onSaved();
         })
         .catch(function (ex) { $("pkErr").textContent = "Can't save it: " + ex; $("pkSave").disabled = false; });
     };
@@ -4003,6 +4254,60 @@
     inputs.forEach(function (inp) { inp.addEventListener("keydown", function (e) { if (e.key === "Enter") save(); else if (e.key === "Escape") close(); }); });
     dlg.addEventListener("click", function (e) { if (e.target === dlg) close(); });
   }
+  /// '🔑 API keys' (top bar): every key the configuration knows (the ones of its engines, see SetupAssistant.GetInfo: allKeys), set or
+  /// not (the values never come to the page), the workflows that use it now; Set / Replace (askPrivateKey), Test the saved one (free)
+  function showApiKeys() {
+    var old = $("akDialog");
+    if (old) old.remove();
+    var dlg = document.createElement("div");
+    dlg.id = "akDialog"; dlg.className = "pkdlg";
+    dlg.innerHTML = '<div class="pkbox"><div class="pkt">API keys</div><div class="pkr">Reading…</div></div>';
+    document.body.appendChild(dlg);
+    var close = function () { dlg.remove(); };
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) close(); });
+    dlg.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+    fetch("/api/setup").then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      var keys = (d && d.allKeys) || [];
+      var box = dlg.querySelector(".pkbox");
+      if (!d) { box.querySelector(".pkr").textContent = "Not possible here."; return; }
+      box.innerHTML = '<div class="pkt">API keys</div>' +
+        (keys.length ? keys.map(function (k) {
+          var help = NS_KEYS[k.name];
+          var used = (k.workflows || []).length;
+          var state = k.present ? '<span class="nsok">&#10004; set</span>'
+            : '<span class="' + (used ? "pkerr" : "") + '">missing</span>';
+          return '<div class="akrow"><div><b>' + esc(help ? help[0] : k.name) + '</b> <span class="pkr">' + esc(k.name) + '</span> &middot; ' + state +
+            (help ? ' &middot; <a href="' + esc(help[1]) + '" target="_blank" rel="noopener">get a key</a>' : '') + '</div>' +
+            '<div class="pkr" title="' + esc(used ? "The steps of these workflows (with their choices made, or suggested) use it" : "Its engines are defined, but no step of the workflows uses them now") + '">' +
+            (used ? "Used by: " + esc(k.workflows.join(", ")) : "Not used by any step yet") + '</div>' +
+            '<div class="pktest">' +
+            '<button class="mini' + (!k.present && used ? " primary" : "") + '" data-akset="' + esc(k.name) + '">' + (k.present ? "Replace" : "Set") + '</button>' +
+            (k.present ? '<button class="mini" data-aktest="' + esc(k.name) + '" title="Free: asks the provider for its list of models, with the saved key">Test</button>' : '') +
+            '<span class="pkr" data-akmsg="' + esc(k.name) + '"></span></div></div>';
+        }).join("") : '<div class="pkr">No engine of the configuration uses an API key.</div>') +
+        '<div class="pkr">Saved in ' + esc(d.privateConfigFile || ".private.config") + ', never shown here. A key alone changes nothing: to use another provider for a step, choose its Engine in the Config tab (&#9998;).</div>' +
+        '<div class="pkbtns"><button class="mini" id="akClose">Close</button></div>';
+      $("akClose").onclick = close;
+      box.querySelectorAll("[data-akset]").forEach(function (b) {
+        var name = b.getAttribute("data-akset");
+        var key = keys.filter(function (k) { return k.name === name; })[0];
+        b.onclick = function () { askPrivateKey(name, key && key.present ? "Replaces the key saved now." : null, showApiKeys); };
+      });
+      box.querySelectorAll("[data-aktest]").forEach(function (b) {
+        b.onclick = function () {
+          var name = b.getAttribute("data-aktest"), msg = box.querySelector('[data-akmsg="' + name + '"]');
+          msg.className = "pkr"; msg.textContent = "Testing…";
+          fetch("/api/setup/testkey", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name, value: "" }) })
+            .then(function (r) { return r.json(); })
+            .then(function (res) { msg.className = res.ok === true ? "pkr nsok" : res.ok === false ? "pkerr" : "pkr"; msg.textContent = res.message; })
+            .catch(function (ex) { msg.className = "pkerr"; msg.textContent = String(ex); });
+        };
+      });
+      $("akClose").focus();
+    }).catch(function (ex) { var r = dlg.querySelector(".pkr"); if (r) r.textContent = "Can't read them: " + ex; });
+  }
+  $("keysBtn").addEventListener("click", showApiKeys);
+
   function onCancelClick(e) {
     // ('Pause after this request' / its Undo: 'Pause scene' / 'Resume scene')
     var pauseValue = e.target.getAttribute && e.target.getAttribute("data-scenepause");
@@ -4194,8 +4499,20 @@
     // 'Config' tab of a choice (◇): the step that runs, chosen with a click
     var chooseBtn = e.target.closest && e.target.closest("[data-cfchoose]");
     if (chooseBtn) { cfgChoose(chooseBtn.getAttribute("data-cfchoose"), chooseBtn.getAttribute("data-cfchoice")); return; }
+    // 'Config' tab: a list / a dictionary changed (+ / ⇅ / ✕, then Add / Move / Remove; ↶ on a removed item)
+    var clbtn = e.target.closest && e.target.closest("[data-cladd], [data-clmove], [data-clremove], [data-clrevert], [data-clsave]");
+    if (clbtn) {
+      if (clbtn.hasAttribute("data-clsave")) { cfgListSave(); return; }
+      var clop = ["add", "move", "remove", "revert"].filter(function (o) { return clbtn.hasAttribute("data-cl" + o); })[0];
+      var clpath = clbtn.getAttribute("data-cl" + clop);
+      // (the same button again: closed)
+      var cur = flowConfig.edit;
+      if (cur && cur.listOp && cur.path === clpath && !cur.busy && cur.listOp.replace(/Key$/, "") === clop) { flowConfig.edit = null; renderInspector(); return; }
+      cfgOpenListEditor(clop, clpath);
+      return;
+    }
     // 'Config' tab: a value changed (✎, then Save / Remove / Cancel)
-    var cfbtn = e.target.closest && e.target.closest("[data-cfedit], [data-cfrevert], [data-cfsave], [data-cfremove], [data-cfcancel]");
+    var cfbtn =e.target.closest && e.target.closest("[data-cfedit], [data-cfrevert], [data-cfsave], [data-cfremove], [data-cfcancel]");
     if (cfbtn) {
       if (cfbtn.hasAttribute("data-cfrevert")) cfgRevert(cfbtn.getAttribute("data-cfrevert"));
       else if (cfbtn.hasAttribute("data-cfedit")) {
@@ -4494,11 +4811,13 @@
   $("flowPanel").addEventListener("input", function (e) {
     if (flowConfig.edit && e.target.hasAttribute && e.target.hasAttribute("data-cfval")) flowConfig.edit.value = e.target.value;
     if (flowConfig.edit && e.target.hasAttribute && e.target.hasAttribute("data-cfnewid")) flowConfig.edit.newId = e.target.value;
+    if (flowConfig.edit && e.target.hasAttribute && e.target.hasAttribute("data-clkey")) flowConfig.edit.itemKey = e.target.value;
+    if (flowConfig.edit && flowConfig.edit.fields && e.target.hasAttribute && e.target.hasAttribute("data-clfield")) flowConfig.edit.fields[e.target.getAttribute("data-clfield")] = e.target.value;
   });
   $("flowPanel").addEventListener("keydown", function (e) {
     if (!flowConfig.edit || !e.target.closest || !e.target.closest(".cfeditor")) return;
     if (e.key === "Escape") { flowConfig.edit = null; renderInspector(); e.preventDefault(); }
-    else if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.type === "text") { cfgSave(false); e.preventDefault(); }
+    else if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.type === "text") { if (flowConfig.edit.listOp) cfgListSave(); else cfgSave(false); e.preventDefault(); }
   });
   $("flowPanel").addEventListener("change", function (e) {
     var ed = flowConfig.edit, t = e.target;
@@ -4512,6 +4831,9 @@
       else if (t.hasAttribute("data-cfnewtype")) { ed.newType = t.value; ed.copyFrom = ""; renderInspector(); }
       else if (t.hasAttribute("data-cfcopy")) { ed.copyFrom = t.value; renderInspector(); }
       else if (t.hasAttribute("data-cfnewid")) ed.newId = t.value;
+      else if (t.hasAttribute("data-clkey")) ed.itemKey = t.value;
+      else if (t.hasAttribute("data-clfield")) ed.fields[t.getAttribute("data-clfield")] = t.value;
+      else if (t.hasAttribute("data-clpos")) ed.pos = t.value;
       return;
     }
     var opt = e.target.getAttribute && e.target.getAttribute("data-fopt");
@@ -4563,15 +4885,15 @@
   function renderCloseButton(scenes) {
     nbActiveScenes = scenes.filter(function (x) { return !terminal[x.root.state]; }).length;
     var closing = !!state.closing;
-    // (--runasserver: no 'Close' button at all, 'Pause all' / 'Resume all' instead)
+    // (--runasserver: no 'Close' button at all; 'Pause all' / 'Resume all' in both modes, not while closing: it already pauses)
     var canClose = state.canClose !== false;
     $("closeBtn").style.display = closing || !canClose ? "none" : "";
     $("serverBox").style.display = state.server ? "inline-flex" : "none";
-    $("pauseAllBtn").style.display = state.pausedAll ? "none" : "";
-    $("resumeAllBtn").style.display = state.pausedAll ? "" : "none";
+    $("pauseAllBtn").style.display = state.pausedAll || closing ? "none" : "";
+    $("resumeAllBtn").style.display = state.pausedAll && !closing ? "" : "none";
     var nbPaused = state.pausedForClose || 0, nbStillBusy = Math.max(0, nbActiveScenes - nbPaused);
     var pausedText = "⏸ Paused: " + nbPaused + " scene(s) paused" + (nbStillBusy ? ", " + nbStillBusy + " finishing their current step" : "");
-    $("pausedText").style.display = state.pausedAll ? "" : "none";
+    $("pausedText").style.display = state.pausedAll && !closing ? "" : "none";
     if (state.pausedAll && $("pausedText").textContent !== pausedText) $("pausedText").textContent = pausedText;
     $("closeBtn").className = "mini" + (state.finished ? " primary" : "");
     $("closeBtn").title = nbActiveScenes > 0
@@ -4857,7 +5179,7 @@
     if (!text && S.viewer && S.analysis && S.subs[S.sel] && S.subs[S.sel].d) text = "#" + (S.sel + 1) + " · " + S.subs[S.sel].d;
     if (!text && S.info) {
       text = S.subs.length + " subtitles" + (S.viewer ? (S.analysis ? " (" + S.analysis.name + ", read only)" : S.source ? " (" + sourceLabel(S.source) + ", read only)" : "") : " (" + validatedCount() + " with the timing validated)") +
-        " · " + (S.mode === "video" ? (S.videoWarning ? "video: original (no " + S.info.lightVideoSuffix + ", can be choppy)" : "video: " + S.info.lightVideoSuffix) : "audio only")
+        " · " + (S.mode === "video" ? (S.videoWarning ? "video: original (no " + (S.info.lightVideoSuffix || "light video") + ", can be choppy)" : "video: " + (S.info.lightVideoSuffix || "light video")) : "audio only")
         + (S.terrain ? " · terrain: " + (S.terrain.settingsFrom ? "settings of " + S.terrain.settingsFrom : "default settings") : "");
     }
     // (the time of work on the review: always shown, beside the messages; not in the Viewer)
@@ -5826,21 +6148,20 @@
       startManualViewer(prefs);
     }).catch(function (ex) { if (S === my) fail(ex); });
   }
-  /// Without analyst: the subtitles and the rows chosen by the user
+  /// Without analyst: the subtitles chosen by the user ('Subtitles' at the top), with the waveform; no rows (only an analyst has rows)
   function startManualViewer(prefs) {
     S.analyst = null; S.analysis = null; S.anaFilter = null; $("teAna").value = "";
     layoutOverviewAna();
+    applyViewerWave();
     $("teSrcL").style.display = "";
+    S.rows = []; S.rowSel = null;
+    layoutRows();
     if (!S.sources.length) { status("Nothing to show: no track in the .wipsubtitles, no .srt file next to the scene.", true); return; }
     // (the one shown the last time for this scene; otherwise the first .srt file (ex. the final result), otherwise the last track)
     var first = S.sources.filter(function (x) { return x.kind === "srt"; })[0] || S.sources.filter(function (x) { return x.kind === "track"; }).slice(-1)[0] || S.sources[0];
     var main = sourceOf(prefs.source) ? prefs.source : first.id;
-    S.rows = (prefs.rows || []).filter(function (id) { return sourceOf(id) && id !== main; }).map(function (id) { return { id: id, subs: null }; });
-    S.rowSel = null;
     fillSourceSelect();
     setViewerSource(main);
-    S.rows.forEach(loadRow);
-    layoutRows();
   }
   function fillAnalystSelect() {
     $("teAna").innerHTML = '<option value="">(none: you choose)</option>' + S.analysts.map(function (a) {
@@ -5854,6 +6175,8 @@
     var my = S;
     S.analyst = id; S.analysis = null; S.anaFilter = null; $("teAna").value = id;
     layoutOverviewAna();
+    // (an analyst: the waveform can be hidden, see its bar)
+    applyViewerWave();
     saveViewerPrefs();
     $("teSrcL").style.display = "none";
     S.rows = []; S.rowSel = null;
@@ -5989,11 +6312,11 @@
     layoutRows();
     renderPass();
   }
-  /// The Viewer without the waveform: its place is given back (only the ruler and the subtitles of the list, in a thin band);
-  /// otherwise (and the Review editor) the height chosen by the user
+  /// The Viewer of an analyst without the waveform ('〰 Waveform' of its bar): its place is given back (only the ruler and the subtitles of
+  /// the list, in a thin band); otherwise (the Viewer without analyst: always, and the Review editor) the height chosen by the user
   var NO_WAVE_H = 46;
   function applyViewerWave() {
-    var hide = !!(S && S.viewer && viewerNoWave);
+    var hide = !!(S && S.viewer && S.analyst && viewerNoWave);
     $("teWaveSplit").style.display = hide ? "none" : "";
     if (hide) { $("teCanvas").style.height = NO_WAVE_H + "px"; fitCanvas(); }
     else { var wh = parseInt(loadPref("fstTimingWaveH"), 10); setWaveHeight(wh > 0 ? wh : 210); }
@@ -6093,8 +6416,11 @@
     fitCanvas();
     S.dirty = true;
   }
-  /// The line above the list, in the Viewer: the sources to show in rows (the one in the list: chosen at the top), the waveform, refresh
+  /// The line above the list, in the Viewer of an analyst: its filters, its numbers, the waveform, refresh. Without analyst: none (the
+  /// subtitles of the list: chosen at the top, 'Subtitles'; the waveform always shown)
   function renderViewerBar() {
+    $("tePass").style.display = S.analyst ? "" : "none";
+    if (!S.analyst) { $("tePass").innerHTML = ""; return; }
     var tools = '<span style="margin-left:auto"></span>' +
       '<button class="mini' + (viewerNoWave ? "" : " on") + '" data-viewact="wave" title="The waveform (under the subtitles of the list)">〰 Waveform</button>' +
       '<button class="mini" data-viewact="refresh" title="' + (S.analyst ? "Runs the analyst again" : "Reads the subtitles again") + ' (a step running: its track changes)">⟳</button>';
@@ -6297,7 +6623,8 @@
   }, { passive: false });
 
   // ---- Playing: the light video of the part (the time is remapped), or the audio ----
-  function lightName(p) { return p.filename.replace(/\.[^.\\\/]*$/, "") + S.info.lightVideoSuffix; }
+  // (no light video in the configuration (lightVideoSuffix null): its name is not known)
+  function lightName(p) { return S.info.lightVideoSuffix ? p.filename.replace(/\.[^.\\\/]*$/, "") + S.info.lightVideoSuffix : "a light video"; }
   /// The video of each part: its light video (.FAST.mp4), otherwise the video itself (a warning: it can be choppy); no video at all: the audio
   function setupMedia() {
     var parts = S.info.parts;
@@ -6307,7 +6634,7 @@
       "No video (" + missing.map(function (p) { return p.filename; }).join(", ") + "): only the audio is played.");
     var warn = $("teVideoWarn");
     S.videoWarning = S.mode === "video" && originals.length
-      ? "⚠ No light video (" + originals.map(lightName).join(", ") + "): the original video is played, it can be choppy (the 'fast-video' output makes the light video)."
+      ? "⚠ No light video (" + originals.map(lightName).join(", ") + "): the original video is played, it can be choppy (the 'video-processing' step makes the light video)."
       : null;
     warn.style.display = S.videoWarning ? "" : "none";
     warn.title = S.videoWarning || "";
@@ -6512,7 +6839,7 @@
     v.onloadedmetadata = null; v.removeAttribute("src"); v.load();
     S.pendingSeek = null; S.part = -1;
     setMediaMode("audio", "The browser can't play the video of '" + (p ? p.filename : "?") + "'" + (p && p.video === "original" ? " (no light video: the original is used, its format / codec is not supported)" : "") +
-      ": only the audio is played." + (p && p.video === "original" ? " Make its light video ('fast-video' output: " + lightName(p) + ")." : ""));
+      ": only the audio is played." + (p && p.video === "original" ? " Make its light video ('video-processing' step: " + lightName(p) + ")." : ""));
     status("The video can't be played by the browser: only the audio is played (see the video area).", true);
     if (S.audioId) { var el = $("teAudioEl"); el.src = url("audio.wav", { audio: S.audioId }); el.currentTime = t / 1000; if (wasPlaying) { var pr = el.play(); if (pr && pr.catch) pr.catch(function () { }); } }
     S.dirty = true;
@@ -6940,8 +7267,10 @@
   function renderPass() {
     var el = $("tePass");
     if (!S || !S.info) { el.innerHTML = ""; return; }
-    // (the Viewer: no passes, the rows to show instead)
+    // (the Viewer: no passes, the bar of the analyst instead (none without analyst))
     if (S.viewer) { renderViewerBar(); return; }
+    // (the Review editor: always shown, see renderViewerBar)
+    el.style.display = "";
     var pass = currentPass(), n = S.subs.length, nTiming = validatedCount();
     var tree = {}, nOpen = 0, nAll = 0;
     S.subs.forEach(function (sub) {
@@ -10996,7 +11325,8 @@
       '<div class="gsnote">Ideally, everything is validated: the timings, the gaps and, with several people, who speaks each subtitle. But it\'s up to you to judge the time you spend against the quality of the final subtitles: the timings matter most. ' +
         'Identifying every speaker is usually not worth it: with a visual training of each person (<i>VisualTraining</i>), the AI finds who speaks, and even when it\'s wrong, the translation rarely changes.</div><ol class="tegd">' +
       '<li><b>First, the first subtitle</b>: its properties (Subtitle tab) are for the whole scene. <b>OngoingContext</b>: what the scene is about, in a few words (ex. <i>A convenience store, her first day at work</i>). ' +
-        'No need to say much: the AI already gets the audio, images of the video and the lines before. <b>OngoingSpeakers</b>: the people present (ex. <i>Woman</i>, or <i>A, B</i>). ' +
+        'No need to say much: the AI already gets the audio, images of the video and the lines before. ' +
+        'To avoid the refusals of the AI: say that they are consenting adults (with their age), and write <i>woman</i>, not <i>girl</i>. <b>OngoingSpeakers</b>: the people present (ex. <i>Woman</i>, or <i>A, B</i>). ' +
         '"Ongoing": in effect from that subtitle on, until a later subtitle changes it (ex. another place, someone arrives).</li>' +
       '<li><b>&#9654; Session</b> (above the list, ' + esc(keyName("session")) + '): goes through the subtitles whose timing is not finalized yet, in the order of the list. ' +
         'Each one is played: played to its end, it\'s finalized (&#9201;), and the next one starts. ' + esc(keyName("sesFinalize")) + ': finalized now, on to the next one. ' +

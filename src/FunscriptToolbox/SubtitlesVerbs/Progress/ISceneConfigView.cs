@@ -63,6 +63,35 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         public string CopyFrom { get; set; }
 
         public bool IsObjectChange => Ref != null || NewType != null || CopyFrom != null;
+
+        // --- A list merged by key, a dictionary of simple values, a list of texts (Path: the list / the dictionary itself) ---
+
+        /// <summary>
+        /// The change of the list / dictionary (null: a value, see above):
+        /// "add": a new item (its key: ItemKey, its values: Fields), at Target (null: at the end);
+        /// "remove": the item ItemKey removed (written as { key, "$remove": true }, or the item deleted from the file when it was added there);
+        /// "move": the item ItemKey before / after (After) Target;
+        /// "revert": what the file does to the item ItemKey (a change, a removal, a move, the item itself when it was added there), removed;
+        /// "addKey": the key ItemKey of the dictionary, with Value; "removeKey": the key ItemKey removed; "revertKey": what the file does
+        /// to the key ItemKey, removed;
+        /// "setList": the list of texts replaced by Values (written as a whole).
+        /// </summary>
+        public string ListOp { get; set; }
+
+        /// <summary>The key of the item (its 'Name', 'Id'...) / of the dictionary.</summary>
+        public string ItemKey { get; set; }
+
+        /// <summary>"add" / "move": the key of the item it goes next to (null: at the end).</summary>
+        public string Target { get; set; }
+
+        /// <summary>"add" / "move": after Target (otherwise before).</summary>
+        public bool After { get; set; }
+
+        /// <summary>"add": the values of the new item, as typed, by the name of their field (a list of texts: one per line).</summary>
+        public System.Collections.Generic.Dictionary<string, string> Fields { get; set; }
+
+        /// <summary>"setList": the texts of the list.</summary>
+        public string[] Values { get; set; }
     }
 
     /// <summary>A change refused, with a message for the user (nothing was changed).</summary>

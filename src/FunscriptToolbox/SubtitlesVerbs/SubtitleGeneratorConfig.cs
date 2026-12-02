@@ -58,7 +58,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
     {
         [ConfigDoc("How many of each kind of work can run at the same time, all the scenes together (the short names shown in the web UI):\n" +
             "  GPU = the local machine (Purfview whisper, local AI), VID = ffmpeg reading the videos, AUD = ffmpeg on a whole audio,\n" +
-            "  PREP = preparation of the AI requests, ENC = ffmpeg creating a whole video (ex. '.FAST.mp4').\n" +
+            "  PREP = preparation of the AI requests, ENC = ffmpeg reading whole videos (the light '.FAST.mp4' and the title cards).\n" +
             "A kind not listed keeps its default value. ('USER' is always 1: one prompt / dialog at a time.)",
             Advice = "Keep GPU at 1 unless your GPU has the memory for two models. Raise AUD / VID if your disk and CPU keep up (more scenes progress at the same time).")]
         [JsonProperty(Order = 1)]
@@ -105,6 +105,10 @@ namespace FunscriptToolbox.SubtitlesVerbs
     /// <summary>A rule of <see cref="SubtitleGeneratorGlobalSharedSettings.ScenePriorities"/>.</summary>
     public class ScenePriorityRule
     {
+        [ConfigDoc("The name of the rule (ex. \"G4 first\"): how an override file finds it, to change, remove or move it (the items of the list by their name). " +
+            "A list whose items have no name can only be replaced as a whole.")]
+        [JsonProperty(Order = 0)]
+        public string Name { get; set; }
         [ConfigDoc("The name of a metadata of the scene (ex. \"Type\", see Global.SceneMetadata; \"FileName\" always exists).")]
         [JsonProperty(Order = 1, Required = Required.Always)]
         public string Metadata { get; set; }

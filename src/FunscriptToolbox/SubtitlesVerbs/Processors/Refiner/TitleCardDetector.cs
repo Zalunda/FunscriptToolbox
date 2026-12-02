@@ -13,11 +13,16 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
 {
     public sealed record TitleCardSegment(TimeSpan StartTime, TimeSpan EndTime);
 
+    [ConfigDoc("Looks for title cards (text on a black background) while the video is processed (see VideoProcessor): the cards found are its track, and the " +
+        "preparer adds a subtitle for each (with {GrabOnScreenText}: its text is read later by the AI).")]
     public sealed class TitleCardDetectorOptions
     {
-        [ConfigDoc("Looks for title cards (text on a black background) in the videos, in the background, and adds a subtitle for each (with {GrabOnScreenText}: its text is read later by the AI).\n" +
-            "false: not done (the other settings are not used).")]
-        public bool Enabled { get; init; } = true;
+        [ConfigDoc("The ffmpeg filter that shrinks the image first (less to analyse), before FfmpegFilter: it depends on what decodes the video (see " +
+            "'video-decoder-choice'), and it must give frames in the memory (ex. with a graphic card: shrunk there, then 'hwdownload'). null: not shrunk " +
+            "(the video decoded in the memory only).",
+            Advice = "Keep the exact levels of the pixels ('neighbor' / 'nearest') and a width of 2048: measured on IPVR-399 (8K), the same cards as the full image " +
+                "(the same starts, the ends 50-100 ms earlier); 1024, or a shrink that averages the pixels ('area'), lost the thin text of a card.")]
+        public string ShrinkFilter { get; init; }
 
         [ConfigDoc("How many frames per second are looked at. null: every frame of the video.")]
         public double? SampleFps { get; init; }
@@ -53,75 +58,58 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
         // Fades: the brightness of the text is averaged over this many frames to follow its trend.
         private const int FadeSmoothingFrames = 5;
 
-        private readonly string _ffmpegPath;
         private readonly TitleCardDetectorOptions _o;
         private readonly string _videoFilter;
 
-        /// <param name="ffmpegPath">The ffmpeg executable (see FfmpegHelper.FfmpegPath).</param>
-        public TitleCardDetector(string ffmpegPath, TitleCardDetectorOptions options = null)
+        /// <summary>The frames are read by AnalyzeFramesAsync, from the ffmpeg of VideoProcessor (see GetFramesFilter).</summary>
+        public TitleCardDetector(TitleCardDetectorOptions options)
         {
-            _ffmpegPath = ffmpegPath ?? throw new ArgumentNullException(nameof(ffmpegPath));
-            _o = options ?? new();
+            _o = options ?? throw new ArgumentNullException(nameof(options));
             _videoFilter = _o.FfmpegFilter; // fails now, not in the middle of the detection
         }
 
         /// <summary>
-        /// Detects the title cards of a video, starting at 'startAt' (to resume).
-        /// Times are in the video (not in the timeline of all the parts).
+        /// The ffmpeg filter that gives the frames the detection analyses, from the decoded video: shrunk (ShrinkFilter: it depends on what
+        /// decodes the video), the frames per second, the zone of the cards (FfmpegFilter), in grey. Its output: 'rawvideo', 'gray'.
         /// </summary>
-        /// <param name="onProgress">
-        /// About every minute of video: the cards that are now final (not reported before) and the time up to which everything is final.
-        /// Resuming at that time gives the same result as not stopping (a card still in progress is detected again from its start).
-        /// </param>
-        /// <param name="onScanned">
-        /// About every second (real time): how far the scan is in the video. Only to show the progress: a big video can take
-        /// minutes to decode one minute of video, onProgress alone would stay at the same place for a long time.
-        /// </param>
-        /// <returns>All the cards found by this call.</returns>
-        public async Task<List<TitleCardSegment>> DetectAsync(
-            string videoPath,
+        public string GetFramesFilter(double fps)
+            => string.Create(CultureInfo.InvariantCulture,
+                $"{(string.IsNullOrWhiteSpace(_o.ShrinkFilter) ? string.Empty : _o.ShrinkFilter + ",")}fps={fps},{_videoFilter},format=gray");
+
+        /// <summary>The frames per second analysed for a video (SampleFps, otherwise the one of the video).</summary>
+        public async Task<double> GetFpsAsync(string videoPath, CancellationToken ct = default)
+        {
+            var info = await FFmpeg.GetMediaInfo(videoPath, ct);
+            var video = info.VideoStreams.FirstOrDefault()
+                ?? throw new InvalidOperationException("No video stream found.");
+            double fps = _o.SampleFps ?? video.Framerate;
+            return fps <= 0 || double.IsNaN(fps) ? 25 : fps;
+        }
+
+        /// <summary>
+        /// The size (in bytes, one byte per pixel) of a frame given by GetFramesFilter for this video, decoded with these ffmpeg options
+        /// (before the input, ex. a graphic card; null: none).
+        /// </summary>
+        public async Task<int> GetFrameSizeAsync(string videoPath, double fps, string inputOptions, CancellationToken ct = default)
+        {
+            var (w, h) = await GetFilteredSizeAsync(videoPath, GetFramesFilter(fps), ct, inputOptions);
+            return w * h;
+        }
+
+        /// <summary>
+        /// Detects the title cards in frames read from a stream ('rawvideo', 'gray', frameSize bytes each, at fps frames per second, the
+        /// first one at startAt): ex. the output of an ffmpeg that also makes another video of the same input (see VideoProcessor).
+        /// Times are in the video. The stream ends: the end of the video. (see DetectAsync for onProgress / onScanned)
+        /// </summary>
+        public async Task<List<TitleCardSegment>> AnalyzeFramesAsync(
+            Stream stream,
+            int frameSize,
+            double fps,
             TimeSpan startAt,
             Action<IReadOnlyList<TitleCardSegment>, TimeSpan> onProgress,
             CancellationToken ct = default,
             Action<TimeSpan> onScanned = null)
         {
-            var info = await FFmpeg.GetMediaInfo(videoPath, ct);
-            var video = info.VideoStreams.FirstOrDefault()
-                ?? throw new InvalidOperationException("No video stream found.");
-
-            double fps = _o.SampleFps ?? video.Framerate;
-            if (fps <= 0 || double.IsNaN(fps)) fps = 25;
-
-            var (w, h) = await GetFilteredSizeAsync(videoPath, ct);
-            int frameSize = w * h;
-
-            var psi = new ProcessStartInfo(_ffmpegPath)
-            {
-                // (its own input, closed, and -nostdin: ffmpeg reads its input for keys ('q'...); the one of the application (which waits
-                //  for ENTER, see WebUiServer.StartConsoleExitListener), inherited, blocked it at its start: 0 %, nothing read, forever)
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            var args = new List<string> { "-hide_banner", "-nostdin", "-loglevel", "error" };
-            if (startAt > TimeSpan.Zero)
-            {
-                args.Add("-ss");
-                args.Add(startAt.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture));
-            }
-            args.AddRange(new[] {
-                "-i", videoPath,
-                "-vf", string.Create(CultureInfo.InvariantCulture, $"fps={fps},{_videoFilter},format=gray"),
-                "-an", "-sn", "-dn", "-f", "rawvideo", "-pix_fmt", "gray", "-" });
-            foreach (var a in args)
-                psi.ArgumentList.Add(a);
-
-            using var proc = Process.Start(psi)!;
-            proc.StandardInput.Close();
-            var errTask = proc.StandardError.ReadToEndAsync(); // prevents pipe deadlock
-
             var raw = new List<TitleCardSegment>();
             var buf = new byte[frameSize];
             var prev = new bool[frameSize];
@@ -218,10 +206,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
                 onProgress(fresh, boundary);
             }
 
-            var stream = proc.StandardOutput.BaseStream;
             var scanWatch = Stopwatch.StartNew();
             var nextScanReport = TimeSpan.FromSeconds(1);
-            try
             {
                 while (await ReadFullAsync(stream, buf, ct))
                 {
@@ -279,17 +265,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
                     }
                 }
             }
-            catch
-            {
-                try { if (!proc.HasExited) proc.Kill(true); } catch { }
-                throw;
-            }
             var videoEnd = TimeAt(index);
             Close(index); // video ended during a card
-
-            await proc.WaitForExitAsync(ct);
-            if (proc.ExitCode != 0)
-                throw new InvalidOperationException($"ffmpeg failed: {await errTask}");
 
             Report(videoEnd, final: true);
             return Cleanup(raw);
@@ -345,15 +322,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
             return result;
         }
 
-        // Runs the user's filter on 1 frame via Xabe and reads the resulting image size.
-        private async Task<(int w, int h)> GetFilteredSizeAsync(string videoPath, CancellationToken ct)
+        // Runs the filter on 1 frame via Xabe and reads the resulting image size.
+        private static async Task<(int w, int h)> GetFilteredSizeAsync(string videoPath, string filter, CancellationToken ct, string inputOptions = null)
         {
             var tmp = Path.Combine(Path.GetTempPath(), $"tc_{Guid.NewGuid():N}.png");
             try
             {
                 await FFmpeg.Conversions.New()
                     .SetOverwriteOutput(true)
-                    .AddParameter($"-i \"{videoPath}\" -frames:v 1 -vf \"{_videoFilter}\"")
+                    .AddParameter($"{(string.IsNullOrWhiteSpace(inputOptions) ? string.Empty : inputOptions + " ")}-i \"{videoPath}\" -frames:v 1 -vf \"{filter}\"")
                     .SetOutput(tmp)
                     .Start(ct);
 

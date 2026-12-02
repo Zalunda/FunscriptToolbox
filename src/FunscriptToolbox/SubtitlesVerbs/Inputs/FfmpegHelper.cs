@@ -6,6 +6,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Xabe.FFmpeg;
 
 namespace FunscriptToolbox.SubtitlesVerbs.Inputs
@@ -169,75 +171,130 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
         }
 
         /// <summary>
-        /// Creates a new video from a video (ex. a light version of it), with the progress (%) on the current task. Long: one at a time (lock 'ENC'),
-        /// and it can be stopped (the current task shows a 'Stop' button): 'shouldStop' is asked regularly, on the calling thread.
+        /// Makes videos from a video (ex. the light video of a part) and / or gives its frames to an analysis while ffmpeg runs (ex. the title
+        /// card detection), the video decoded once. ffmpeg is started here, not by Xabe.FFmpeg: stopped, Xabe asks ffmpeg to quit and returns
+        /// without waiting for it (ffmpeg went on writing the output); here, it's killed (with its children) and waited for.
+        /// inputOptions: before the input (ex. the decoding by a graphic card); filterComplex: '-filter_complex' (its outputs used with '-map').
+        /// Each output: its path, its container (null: from its name) and its parameters (ex. '-map "[light]"', the codecs).
+        /// The frames: 'framesOutputOptions' (ex. '-map "[cards]"'), 'rawvideo' 'gray', on the standard output, read by 'readFrames' (on another
+        /// thread; ffmpeg waits for it). 'outputs' can be empty (only the analysis); framesOutputOptions / readFrames null: no frames (only the
+        /// outputs). The progress (%, speed) on the current task, from the standard error (the standard output has the frames). Long: one at a
+        /// time (lock 'ENC', held by the caller), and it can be stopped (the current task shows a 'Stop' button): 'shouldStop' is asked regularly.
         /// </summary>
-        /// <param name="ffmpegParameters">What is between the input (-i) and the output, ex. the filters and the codecs.</param>
-        /// <param name="outputFormat">The container (ffmpeg -f), when the name of the output doesn't tell it (ex. a temporary name).</param>
-        /// <exception cref="OperationCanceledException">Stopped: what was written is incomplete.</exception>
-        /// <remarks>The caller holds the lock 'ENC' (SharedLocks.VideoEncoding): ex. for all the parts of a scene, one after the other.</remarks>
-        internal void CreateVideo(string inputPath, string outputPath, string outputFormat, string ffmpegParameters, TimeSpan inputDuration, string stopHint, Func<bool> shouldStop)
+        /// <exception cref="OperationCanceledException">Stopped: what was written is incomplete, the analysis is cancelled.</exception>
+        internal void CreateVideosWithFrames(
+            string inputPath,
+            string inputOptions,
+            string filterComplex,
+            IReadOnlyList<(string OutputPath, string OutputFormat, string FfmpegParameters)> outputs,
+            string framesOutputOptions,
+            Func<Stream, CancellationToken, Task> readFrames,
+            TimeSpan inputDuration,
+            string stopHint,
+            Func<bool> shouldStop)
         {
-            // (ffmpeg is started here, not by Xabe.FFmpeg: stopped, Xabe asks ffmpeg to quit and returns without waiting for it, ffmpeg went on
-            //  in the background, still writing the output (it couldn't be deleted). Here, it's killed (with its children) and waited for)
+            if ((framesOutputOptions == null) != (readFrames == null))
+                throw new ArgumentException("The frames: both their options and their reader, or none.");
             var node = TaskScope.Current;
-            var formatParameter = outputFormat == null ? string.Empty : $" -f {outputFormat}";
+            var outputArguments = string.Join(" ", outputs.Select(o =>
+                $"{o.FfmpegParameters}{(o.OutputFormat == null ? string.Empty : $" -f {o.OutputFormat}")} \"{o.OutputPath}\""));
+            var inputArguments = string.IsNullOrWhiteSpace(inputOptions) ? string.Empty : inputOptions + " ";
+            var filterArguments = string.IsNullOrWhiteSpace(filterComplex) ? string.Empty : $" -filter_complex \"{filterComplex}\"";
+            var framesArguments = framesOutputOptions == null ? string.Empty : $" {framesOutputOptions} -f rawvideo -pix_fmt gray pipe:1";
             var psi = new ProcessStartInfo(this.FfmpegPath)
             {
-                // (-progress pipe:1: the position reached, on the standard output; -nostdin: never waits for a key)
-                Arguments = $"-hide_banner -nostdin -y -i \"{inputPath}\" {ffmpegParameters}{formatParameter} -progress pipe:1 -nostats \"{outputPath}\"",
+                // (-progress pipe:2: the position reached, with the errors; -nostdin and its own input, closed: never waits for a key)
+                Arguments = $"-hide_banner -nostdin -y -progress pipe:2 -nostats {inputArguments}-i \"{inputPath}\"{filterArguments} {outputArguments}{framesArguments}",
+                RedirectStandardInput = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
-            // (the end of the errors of ffmpeg: for the message when it fails)
             var errorLines = new Queue<string>();
             node.SetCancellable(stopHint);
             using var process = new Process { StartInfo = psi };
+            using var cancellation = new CancellationTokenSource();
+            Task reading = null;
             try
             {
                 process.ErrorDataReceived += (_, e) =>
                 {
                     if (e.Data == null) return;
+                    // The lines of the progress ('key=value', ex. 'out_time_us=', 'speed=', 'frame='); the other lines: the end of the
+                    // errors, for the message when it fails
+                    if (e.Data.Contains('=') && !e.Data.Contains(' '))
+                    {
+                        ReportProgressLine(node, e.Data, inputDuration);
+                        return;
+                    }
                     lock (errorLines)
                     {
                         errorLines.Enqueue(e.Data);
                         if (errorLines.Count > 20) errorLines.Dequeue();
                     }
                 };
-                process.OutputDataReceived += (_, e) =>
-                {
-                    // out_time_us=<microseconds> (also out_time_ms, in microseconds too)
-                    if (e.Data == null || inputDuration <= TimeSpan.Zero || !e.Data.StartsWith("out_time_us=")) return;
-                    if (long.TryParse(e.Data.Substring("out_time_us=".Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out var us) && us >= 0)
-                        node.SetProgress(Math.Max(0, Math.Min(100, (int)(100 * us / 1_000_000.0 / inputDuration.TotalSeconds))), 100, "%");
-                };
                 process.Start();
+                process.StandardInput.Close();
                 process.BeginErrorReadLine();
-                process.BeginOutputReadLine();
+                var stream = process.StandardOutput.BaseStream;
+                reading = readFrames == null ? Task.CompletedTask : Task.Run(() => readFrames(stream, cancellation.Token));
                 while (!process.WaitForExit(250))
                 {
                     if (shouldStop())
                     {
+                        cancellation.Cancel();
                         KillAndWait(process);
-                        throw new OperationCanceledException("The creation of the video was stopped.");
+                        throw new OperationCanceledException("The processing of the video was stopped.");
+                    }
+                    if (reading.IsFaulted)
+                    {
+                        // (the analysis failed: ffmpeg would wait for it forever)
+                        KillAndWait(process);
+                        reading.GetAwaiter().GetResult();
                     }
                 }
-                // (the end of the redirected output / errors)
                 process.WaitForExit();
                 if (process.ExitCode != 0)
                 {
+                    cancellation.Cancel();
                     string errors;
                     lock (errorLines) { errors = string.Join(Environment.NewLine, errorLines); }
-                    throw new Exception($"ffmpeg failed (exit code {process.ExitCode}) creating '{Path.GetFileName(outputPath)}':{Environment.NewLine}{errors}");
+                    var names = string.Join("', '", outputs.Select(o => Path.GetFileName(o.OutputPath)));
+                    throw new Exception($"ffmpeg failed (exit code {process.ExitCode}) processing '{Path.GetFileName(inputPath)}'{(names.Length > 0 ? $" ('{names}')" : string.Empty)}:{Environment.NewLine}{errors}");
                 }
+                // (the end of the frames: the analysis finishes what it read)
+                reading.GetAwaiter().GetResult();
             }
             finally
             {
-                // (an exception of ours, ex. the application closing: ffmpeg doesn't stay behind)
+                // (an exception of ours, ex. the application closing: ffmpeg doesn't stay behind, the analysis stops)
+                cancellation.Cancel();
                 KillAndWait(process);
+                try { reading?.Wait(TimeSpan.FromSeconds(10)); } catch (AggregateException) { }
                 node.SetCancellable(null);
+            }
+        }
+
+        /// <summary>
+        /// A line of '-progress': 'out_time_us=' (the position reached, in microseconds) gives the %, 'speed=' (ex. '1.23x': seconds of video
+        /// per second; 'N/A' at the start) the status of the task. The other lines are ignored.
+        /// </summary>
+        private static void ReportProgressLine(ITaskNode node, string line, TimeSpan inputDuration)
+        {
+            if (line == null)
+                return;
+            if (line.StartsWith("out_time_us="))
+            {
+                if (inputDuration > TimeSpan.Zero
+                    && long.TryParse(line.Substring("out_time_us=".Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out var us) && us >= 0)
+                    node.SetProgress(Math.Max(0, Math.Min(100, (int)(100 * us / 1_000_000.0 / inputDuration.TotalSeconds))), 100, "%");
+            }
+            else if (line.StartsWith("speed="))
+            {
+                var speed = line.Substring("speed=".Length).Trim();
+                if (speed.EndsWith("x") && double.TryParse(speed.TrimEnd('x'), NumberStyles.Float, CultureInfo.InvariantCulture, out var factor))
+                    node.SetStatus(string.Create(CultureInfo.InvariantCulture, $"speed {factor:0.00}x"));
             }
         }
 
@@ -261,16 +318,18 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
             }
         }
 
-        internal byte[] TakeScreenshotAsBytes(string videoPath, TimeSpan time, string extension = ".jpg", string filter = null)
+        /// <param name="inputOptions">Before the input: what decodes the video (ex. a graphic card, see BinaryDataExtractorImage.InputOptions). null: the CPU.</param>
+        internal byte[] TakeScreenshotAsBytes(string videoPath, TimeSpan time, string extension = ".jpg", string filter = null, string inputOptions = null)
         {
             using var localLock = r_locks.VideoSource.Acquire("ffmpeg: taking screenshot");
             var tempFile = PathExtension.GetTempFileName(extension);
             try
             {
                 var filterAddon = filter == null ? string.Empty : $"-vf \"{filter}\"";
+                var inputAddon = string.IsNullOrWhiteSpace(inputOptions) ? string.Empty : inputOptions + " ";
                 FFmpeg.Conversions.New()
                     .SetOverwriteOutput(true)
-                    .AddParameter($"-ss {time} -i \"{videoPath}\" -frames:v 1 -update 1 {filterAddon}")
+                    .AddParameter($"{inputAddon}-ss {time} -i \"{videoPath}\" -frames:v 1 -update 1 {filterAddon}")
                     .SetOutput(tempFile)
                     .Start()
                     .Wait();

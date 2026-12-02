@@ -21,8 +21,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
     /// </summary>
     internal class SceneTimingEditor : ITimingEditor
     {
-        /// <summary>Suffix of the light video of a part, next to it, replacing its extension (ex. "video.FAST.mp4"), like the 'Speakers' UI.</summary>
-        public const string LightVideoSuffix = ".FAST.mp4";
+        /// <summary>
+        /// The suffix of the light video of a part, next to it, replacing its extension (ex. "video.FAST.mp4"): the one of the step that
+        /// makes it (VideoProcessor, enabled or not: a light video made before is played). null: none in the configuration.
+        /// </summary>
+        private string LightVideoSuffix => (r_context.Config?.Workers ?? Array.Empty<SubtitleWorker>())
+            .OfType<Processors.VideoProcessor>()
+            .Select(w => w.LightVideoFileSuffix)
+            .FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
 
         private const int MaxNbBins = 8000;
 
@@ -118,7 +124,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     return new
                     {
                         id = w.Id,
-                        worker = w.DisplayName,
+                        worker = w.TypeAndId,
                         fileSuffix = w.FileSuffix,
                         state = jobState == null ? "not started" : jobState.IsDone ? "done" : "to review"
                     };
@@ -132,27 +138,31 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 terrainSources = terrainWorkers.Select(w => new
                 {
                     audioId = w.RefineTiming.SourceAudioIdForTerrain,
-                    worker = w.DisplayName,
+                    worker = w.TypeAndId,
                     valleyReach = w.RefineTiming.ValleyReach
                 }).ToArray()
             };
         }
 
-        private static string GetLightVideoFullPath(WorkInProgressSubtitles wip, TimelineSegment part)
-            => Path.ChangeExtension(Path.Combine(wip.ParentPath, part.Filename), LightVideoSuffix);
+        /// <summary>The light video of a part (null: no light video in the configuration).</summary>
+        private string GetLightVideoFullPath(WorkInProgressSubtitles wip, TimelineSegment part)
+        {
+            var suffix = LightVideoSuffix;
+            return suffix == null ? null : Path.ChangeExtension(Path.Combine(wip.ParentPath, part.Filename), suffix);
+        }
 
         /// <summary>
-        /// The video played for a part: its light video ('.FAST.mp4', made by the 'fast-video' output), otherwise the video itself
+        /// The video played for a part: its light video (made by the 'video-processing' step), otherwise the video itself
         /// (ex. a 2D video doesn't need a light one; a big one, ex. 8K, can be choppy, and the browser may not be able to play its codec).
         /// preferOriginal (chosen by the user, ex. for a sharper image): the video itself first, otherwise its light video.
         /// </summary>
-        private static (string path, string kind) GetPlayedVideo(WorkInProgressSubtitles wip, TimelineSegment part, bool preferOriginal)
+        private (string path, string kind) GetPlayedVideo(WorkInProgressSubtitles wip, TimelineSegment part, bool preferOriginal)
         {
             var light = GetLightVideoFullPath(wip, part);
             var original = Path.Combine(wip.ParentPath, part.Filename);
             if (preferOriginal && File.Exists(original))
                 return (original, "original");
-            if (File.Exists(light))
+            if (light != null && File.Exists(light))
                 return (light, "light");
             if (File.Exists(original))
                 return (original, "original");
@@ -758,7 +768,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         {
             var worker = GetTerrainWorkers().FirstOrDefault(w => w.RefineTiming.SourceAudioIdForTerrain == audioId);
             return worker != null
-                ? (worker.RefineTiming.ValleyReach, worker.DisplayName)
+                ? (worker.RefineTiming.ValleyReach, worker.TypeAndId)
                 : ((float?)null, null);
         }
 

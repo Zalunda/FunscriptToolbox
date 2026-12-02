@@ -21,18 +21,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
     /// (all disabled: the result is a clone of the source):
     ///   - RefineTiming: snaps the boundaries of each subtitle on the terrain of the audio.
     ///   - Validation: checks the snapped subtitles and flags what needs a look.
-    ///   - TitleCardDetection: adds a node for each title card found in the videos.
+    ///   - TitleCardsSource: adds a node for each title card found in the videos (the track of the step VideoProcessor).
     /// </summary>
-    [ConfigDoc("Prepares the subtitles of a transcription for the manual-input file: snaps their timings on the audio terrain (RefineTiming), adds the title cards (TitleCardDetection), " +
+    [ConfigDoc("Prepares the subtitles of a transcription for the manual-input file: snaps their timings on the audio terrain (RefineTiming), adds the title cards (TitleCardsSource), " +
         "and flags what needs a look (Validation: '[REVIEW:Code:Detail] reason' lines, checked one by one in the Review editor). All three disabled: a clone of the source.")]
     public class TransformManualInputPreparer : Transform, IProvidesDebugLayers
     {
-        public class JobState
-        {
-            /// <summary>By filename of the video.</summary>
-            public Dictionary<string, TitleCardProgress> TitleCards = new Dictionary<string, TitleCardProgress>();
-        }
-
         // ---------------------------------------------------------------------
         // Settings: the task does up to three things, each with its own settings and its own Enabled.
         // All three disabled: the output is a clone of the source.
@@ -60,9 +54,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         [JsonProperty(Order = 29)]
         public bool IncludeTextInVoiceTextForManualReview { get; set; } = true;
 
-        [ConfigDoc("Looks for title cards (text on a black background) in the videos and adds a subtitle for each (with {GrabOnScreenText}: its text is read later). null or not Enabled: not done.")]
+        [ConfigDoc("The step that finds the title cards (a VideoProcessor, ex. \"video-processing\"): a subtitle is added for each card of its track " +
+            "(with {GrabOnScreenText}: its text is read later). That step disabled: no title cards. null: no title cards.")]
         [JsonProperty(Order = 30)]
-        public TitleCardDetectorOptions TitleCardDetection { get; set; }
+        public string TitleCardsSource { get; set; }
 
         [ConfigDoc("Snaps the Start and End of each subtitle on the terrain of the audio.")]
         [JsonProperty(Order = 31)]
@@ -73,7 +68,21 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         [JsonProperty(Order = 32)]
         public TimingValidatorSettings Validation { get; set; } = new TimingValidatorSettings();
 
-        private bool IsTitleCardDetectionEnabled => this.TitleCardDetection?.Enabled == true;
+        /// <summary>
+        /// The step that finds the title cards (TitleCardsSource), when it's enabled. null: no title cards (none asked, or that step disabled).
+        /// A TitleCardsSource that is not a VideoProcessor of the config: an error (a typo must not silently remove the title cards).
+        /// </summary>
+        private VideoProcessor GetTitleCardsStep(SubtitleGeneratorContext context)
+        {
+            if (string.IsNullOrWhiteSpace(this.TitleCardsSource))
+                return null;
+            var step = (context.Config.Workers ?? Array.Empty<SubtitleWorker>())
+                .OfType<VideoProcessor>()
+                .FirstOrDefault(w => w.Id == this.TitleCardsSource)
+                ?? throw new InvalidOperationException(
+                    $"'{this.Id}': TitleCardsSource '{this.TitleCardsSource}' is not a step of the config that finds the title cards (a VideoProcessor). Use its Id, or null for no title cards.");
+            return step.Enabled ? step : null;
+        }
 
         /// <summary>A clear error when the settings can't work (a missing setting, or a combination that makes no sense).</summary>
         private void ValidateConfiguration()
@@ -165,6 +174,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             {
                 flow.Input(DataKind.Audio, this.RefineTiming.SourceAudioIdForTerrain, "terrain");
             }
+            if (!string.IsNullOrWhiteSpace(this.TitleCardsSource))
+            {
+                flow.Input(DataKind.Track, this.TitleCardsSource, "title cards");
+            }
         }
 
         protected override bool IsPrerequisitesMet(
@@ -187,6 +200,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                 return false;
             }
 
+            // (the title cards, when the step that finds them is enabled: its track must be finished; not for the preparer already done)
+            var titleCardsStep = GetTitleCardsStep(context);
+            if (titleCardsStep != null && !IsFinished(context) && !context.WIP.Tracks.Any(t => t.Id == titleCardsStep.Id && t.IsFinished))
+            {
+                reason = $"The title cards ('{titleCardsStep.Id}') are not found yet.";
+                return false;
+            }
+
             reason = null;
             return true;
         }
@@ -205,370 +226,35 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         protected override void DoWorkInternal(SubtitleGeneratorContext context, Track transcription)
         {
             ValidateConfiguration();
-
-            var jobState = GetOrCreateJobState(transcription);
-
-            TitleCardRun titleCardRun = null;
-            try
-            {
-                titleCardRun = StartTitleCardDetection(context, jobState);
-                RefineAndExport(context, transcription, jobState, titleCardRun);
-            }
-            finally
-            {
-                // Interrupted or failed: the detection must not go on (what it found is in the job state)
-                if (titleCardRun != null)
-                {
-                    titleCardRun.Cancellation.Cancel();
-                    try { titleCardRun.Task.Wait(TimeSpan.FromSeconds(10)); } catch (AggregateException) { }
-                    titleCardRun.Cancellation.Dispose();
-                }
-            }
+            RefineAndExport(context, transcription);
         }
 
         // ---------------------------------------------------------------------
-        // Title cards: detected in the background, spliced in at the end
+        // Title cards: found by the step TitleCardsSource (its track), spliced in at the end
         // ---------------------------------------------------------------------
 
-        /// <summary>What the title card detection did on one video: it is saved in the job state, to resume where it stopped.</summary>
-        public class TitleCardProgress
-        {
-            /// <summary>The settings used: when they change, the video is done again.</summary>
-            public string OptionsSignature;
-
-            /// <summary>Everything before this time (in the video) is done and in Segments.</summary>
-            public TimeSpan ProcessedUntil;
-
-            public bool Done;
-
-            /// <summary>
-            /// 'No more title cards' (a choice of the user): Done without being scanned after ProcessedUntil (considered to have no title card there).
-            /// </summary>
-            public bool SkippedByUser;
-
-            /// <summary>The cards found, in the time of the video.</summary>
-            public List<TitleCardSegment> Segments = new List<TitleCardSegment>();
-        }
-
-        /// <summary>The title card detection running in the background, and what the main thread needs to follow it.</summary>
-        private class TitleCardRun
-        {
-            private long m_processedTicks;
-            private int m_found;
-
-            /// <summary>Gives the title cards in the time of the whole timeline (the ones found so far, when stopped).</summary>
-            public Task<List<TitleCardSegment>> Task;
-
-            public CancellationTokenSource Cancellation = new CancellationTokenSource();
-
-            /// <summary>The length of the whole timeline.</summary>
-            public TimeSpan Total;
-
-            /// <summary>
-            /// True when the user stopped the detection ('Stop'): the worker stops, the detection continues from where it stopped at the next run.
-            /// </summary>
-            public volatile bool StoppedByUser;
-
-            /// <summary>
-            /// True when the user chose 'No more title cards': what is after Processed is considered to have no title card (also in the next runs).
-            /// </summary>
-            public volatile bool SkippedByUser;
-
-            /// <summary>True while the detection waits for the lock 'VID' (the step that waits for the detection is shown as waiting too).</summary>
-            public volatile bool IsWaitingForLock;
-
-            /// <summary>How far the detection went in the whole timeline.</summary>
-            public TimeSpan Processed => TimeSpan.FromTicks(Interlocked.Read(ref m_processedTicks));
-
-            public int Found => Volatile.Read(ref m_found);
-
-            /// <summary>The task of the detection (in the task tree / console progress line).</summary>
-            public ITaskNode Node;
-
-            private long m_scannedTicks;
-
-            /// <summary>
-            /// How far the scan is in the whole timeline (only to show the progress: it can be ahead of Processed,
-            /// what is after Processed would be scanned again when resuming).
-            /// </summary>
-            public TimeSpan Scanned => TimeSpan.FromTicks(Math.Max(Interlocked.Read(ref m_scannedTicks), Interlocked.Read(ref m_processedTicks)));
-
-            public void Report(TimeSpan processed, int found)
-            {
-                Interlocked.Exchange(ref m_processedTicks, processed.Ticks);
-                Volatile.Write(ref m_found, found);
-                ShowProgress();
-                Node?.SetStatus($"{found} title card(s) found");
-            }
-
-            public void ReportScanned(TimeSpan scanned)
-            {
-                Interlocked.Exchange(ref m_scannedTicks, scanned.Ticks);
-                ShowProgress();
-            }
-
-            private void ShowProgress()
-            {
-                if (Total > TimeSpan.Zero)
-                {
-                    Node?.SetProgress((long)Scanned.TotalSeconds, (long)Total.TotalSeconds, "%");
-                }
-            }
-        }
-
-        /// <returns>null when the detection is not turned on.</returns>
-        private TitleCardRun StartTitleCardDetection(SubtitleGeneratorContext context, JobState jobState)
-        {
-            if (!IsTitleCardDetectionEnabled)
-                return null;
-
-            var options = this.TitleCardDetection;
-
-            // Fails right here (and not later in the background) when ffmpeg or the options are not configured
-            var detector = new TitleCardDetector(context.FfmpegHelper.FfmpegPath, options);
-            var signature = JsonConvert.SerializeObject(options);
-            var timelineSegments = context.WIP.TimelineMap.Segments;
-            var parentPath = context.WIP.ParentPath;
-
-            var run = new TitleCardRun { Total = context.WIP.TimelineMap.Duration };
-            var ct = run.Cancellation.Token;
-
-            context.WriteInfo("  Starting title card detection (in the background)...");
-            // Its own task, started and disposed by the background code (the 'current task' of the main work is not changed)
-            var backgroundNode = context.PlanBackgroundStep("Title card detection");
-            run.Node = backgroundNode;
-            run.Task = Task.Run(async () =>
-            {
-                // (lower priority on the shared ffmpeg locks than the requests being prepared, see LockPriority)
-                LockPriority.MarkAsBackgroundWork();
-                backgroundNode.Start();
-                try
-                {
-                    var foundCards = await DetectTitleCardsAsync();
-                    if (ct.IsCancellationRequested)
-                        backgroundNode.SetState(TaskState.Skipped,
-                            run.StoppedByUser ? "stopped by the user (it continues at the next run)"
-                            : run.SkippedByUser ? "'No more title cards' (the rest is not scanned)"
-                            : "stopped");
-                    return foundCards;
-                }
-                catch (Exception ex)
-                {
-                    backgroundNode.Fail(ex.Message);
-                    throw;
-                }
-                finally
-                {
-                    backgroundNode.Dispose();
-                }
-            });
-            return run;
-
-            async Task<List<TitleCardSegment>> DetectTitleCardsAsync()
-            {
-                var cards = new List<TitleCardSegment>();
-                // The lock 'VID' (reading the original video: limited like the other ffmpeg work on the video, when several videos are
-                // processed in parallel): taken for the first part to scan, kept until the last one. Once a scene has started its
-                // detection, it finishes all its parts before another scene can start (the scenes don't take the lock from each other
-                // between two parts, and none is left half done, waiting).
-                IDisposable videoLock = null;
-                // 'No more title cards' (a choice of the user): the parts after it are done without being scanned
-                var isRestSkipped = false;
-                try
-                {
-                    foreach (var timelineSegment in timelineSegments)
-                    {
-                        // What the background thread changes in the job state is changed while no save is in progress
-                        TitleCardProgress progress = null;
-                        context.WIP.ExecuteLocked(() =>
-                        {
-                            if (!jobState.TitleCards.TryGetValue(timelineSegment.Filename, out progress) || progress.OptionsSignature != signature)
-                            {
-                                progress = new TitleCardProgress { OptionsSignature = signature };
-                                jobState.TitleCards[timelineSegment.Filename] = progress;
-                            }
-                        });
-
-                        // Resuming: the progress shown starts from where the previous run stopped
-                        run.Report(timelineSegment.Offset + progress.ProcessedUntil, cards.Count + progress.Segments.Count);
-
-                        if (isRestSkipped && !progress.Done)
-                        {
-                            context.WIP.ExecuteLocked(() =>
-                            {
-                                progress.Done = true;
-                                progress.SkippedByUser = true;
-                            });
-                        }
-
-                        if (!progress.Done)
-                        {
-                            try
-                            {
-                                if (videoLock == null)
-                                {
-                                    var nbParts = timelineSegments.Count();
-                                    run.IsWaitingForLock = true;
-                                    try
-                                    {
-                                        // (the wait ends when the user stops / skips the detection meanwhile)
-                                        videoLock = context.Locks.VideoSource.Acquire(nbParts > 1
-                                            ? $"title card detection of the {nbParts} parts (ffmpeg)"
-                                            : "title card detection (ffmpeg)",
-                                            cancellationToken: ct);
-                                    }
-                                    finally
-                                    {
-                                        run.IsWaitingForLock = false;
-                                    }
-                                }
-
-                                await detector.DetectAsync(
-                                    Path.Combine(parentPath, timelineSegment.Filename),
-                                    progress.ProcessedUntil,
-                                    (found, processedUntil) =>
-                                    {
-                                        context.WIP.ExecuteLocked(() =>
-                                        {
-                                            progress.Segments.AddRange(found);
-                                            progress.ProcessedUntil = processedUntil;
-                                        });
-                                        run.Report(timelineSegment.Offset + processedUntil, cards.Count + progress.Segments.Count);
-                                    },
-                                    ct,
-                                    scannedUntil => run.ReportScanned(timelineSegment.Offset + scannedUntil));
-                                context.WIP.ExecuteLocked(() => progress.Done = true);
-                            }
-                            catch (OperationCanceledException) when (ct.IsCancellationRequested && run.SkippedByUser && !run.StoppedByUser)
-                            {
-                                // 'No more title cards' (a choice of the user): what was found so far is kept, the rest of this part and
-                                // the next parts are done without title cards (in the job state: not scanned again in the next runs)
-                                context.WIP.ExecuteLocked(() =>
-                                {
-                                    progress.Done = true;
-                                    progress.SkippedByUser = true;
-                                });
-                                isRestSkipped = true;
-                            }
-                            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                            {
-                                // Stopped: what was found so far is kept (and in the job state: the next run resumes from there)
-                                cards.AddRange(ToTimeline(progress.Segments, timelineSegment.Offset));
-                                break;
-                            }
-                        }
-
-                        cards.AddRange(ToTimeline(progress.Segments, timelineSegment.Offset));
-                        run.Report(timelineSegment.Offset + timelineSegment.Duration, cards.Count);
-                    }
-                }
-                finally
-                {
-                    videoLock?.Dispose();
-                }
-                return cards;
-            }
-        }
-
-        private static IEnumerable<TitleCardSegment> ToTimeline(IEnumerable<TitleCardSegment> segments, TimeSpan offset)
-            => segments.Select(s => new TitleCardSegment(offset + s.StartTime, offset + s.EndTime)).ToList();
-
-        /// <summary>
-        /// Waits for the detection (if it is not finished), with its progress, and adds a node for each title card.
-        /// Q stops the detection: the title cards of what was not scanned yet are then missing.
-        /// </summary>
+        /// <summary>Adds a node for each title card of the track of TitleCardsSource (when that step is enabled).</summary>
         private void SpliceTitleCards(
             SubtitleGeneratorContext context,
             TimingRefiner refiner,
-            TitleCardRun run)
+            VideoProcessor titleCardsStep)
         {
-            if (run == null)
-                return;
+            List<TimedItemWithMetadata> items = null;
+            context.WIP.ExecuteLocked(() =>
+                items = context.WIP.Tracks.FirstOrDefault(t => t.Id == titleCardsStep.Id && t.IsFinished)?.Items.ToList());
+            if (items == null)
+                throw new InvalidOperationException($"The title cards ('{titleCardsStep.Id}') are not found yet.");
 
-            if (!run.Task.IsCompleted)
-            {
-                context.WriteInfo("  Waiting for the title card detection to finish ('Stop': the worker stops, the detection continues at the next run; " +
-                    "'No more title cards': the rest of the scene is considered to have no title card, and the work continues)...");
-
-                var lastSave = DateTime.Now;
-                // Two buttons: 'Stop' (the worker stops, nothing is decided: the detection continues where it stopped at the next run,
-                // Retry or Rescan) and 'No more title cards' (a choice of the user: the rest is not scanned, now or in the next runs).
-                TaskScope.Current.SetCancellable("Stop the title card detection: the worker stops, and the detection continues where it stopped at the next run (Continue or Rescan).");
-                TaskScope.Current.SetSkippable(
-                    "No more title cards",
-                    "The title card detection stops here, as your choice: the title cards found so far are kept, the rest of the scene is " +
-                    "considered to have none (it's not scanned again in the next runs), and the work continues.");
-                // While the detection (in the background) waits for the lock 'VID', this step is shown as waiting too: nothing is done
-                // for the scene meanwhile (the web UI shows the scene in 'waiting', not in 'running').
-                var isShownWaiting = false;
-                while (!run.Task.IsCompleted)
-                {
-                    if (run.IsWaitingForLock != isShownWaiting)
-                    {
-                        isShownWaiting = run.IsWaitingForLock;
-                        if (isShownWaiting)
-                            TaskScope.Current.SetState(TaskState.WaitingForLock,
-                                $"waiting for the title card detection, which waits for '{context.Locks.VideoSource.Name}' (used by: {context.Locks.VideoSource.CurrentHolderDescription ?? "?"})");
-                        else
-                            TaskScope.Current.SetState(TaskState.Running);
-                    }
-
-                    var scanned = run.Scanned;
-                    var percent = run.Total > TimeSpan.Zero ? 100.0 * scanned.Ticks / run.Total.Ticks : 0;
-                    var stopText = run.StoppedByUser ? " Stopping..." : run.SkippedByUser ? " No more title cards: stopping..." : string.Empty;
-                    // (no '[TitleCardDetector]' before it: the step is already named 'Add the title cards')
-                    context.WriteInfo(
-                        $"    {percent:0}% scanned ({(int)scanned.TotalHours}:{scanned:mm\\:ss} of {(int)run.Total.TotalHours}:{run.Total:mm\\:ss}), {run.Found} title card(s) found.{stopText}",
-                        isProgress: true);
-
-                    if (context.PollStopRequest())
-                    {
-                        run.StoppedByUser = true;
-                        run.Cancellation.Cancel();
-                    }
-                    else if (TaskScope.Current.IsSkipRequested && !run.SkippedByUser && !run.StoppedByUser)
-                    {
-                        run.SkippedByUser = true;
-                        run.Cancellation.Cancel();
-                    }
-
-                    if (DateTime.Now - lastSave > TimeSpan.FromSeconds(30))
-                    {
-                        context.WIP.Save(); // keeps what the detection found so far, in case the program stops
-                        lastSave = DateTime.Now;
-                    }
-                    Task.WaitAny(new Task[] { run.Task }, TimeSpan.FromMilliseconds(250));
-                }
-                if (isShownWaiting)
-                    TaskScope.Current.SetState(TaskState.Running);
-                context.ClearProgressUpdate();
-                TaskScope.Current.SetCancellable(null);
-                TaskScope.Current.SetSkippable(null, null);
-            }
-
-            var cards = run.Task.GetAwaiter().GetResult() // throws what went wrong in the detection
+            var cards = items
                 .Where(c => IsIncludedInTest(c.StartTime, c.EndTime)) // (test mode: the cards outside of the test are left out)
                 .ToList();
-
-            if (run.StoppedByUser)
-            {
-                // 'Stop': nothing is decided, the worker stops (the answers of the AI and what the detection did are kept: the next run
-                // continues the detection where it stopped)
-                context.WIP.Save();
-                throw new UserStoppedWorkerException($"Title card detection stopped by the user at {run.Processed:hh\\:mm\\:ss}: it continues there at the next run.");
-            }
-
             refiner.SpliceTitleCards(cards.Select(c => (c.StartTime, c.EndTime)));
-            context.WriteInfo(run.SkippedByUser
-                ? $"  Title cards: {cards.Count} detected ('No more title cards' at {run.Processed:hh\\:mm\\:ss}: none after that, as chosen by the user)."
-                : $"  Title cards: {cards.Count} detected.");
+            context.WriteInfo($"  Title cards: {cards.Count} from '{titleCardsStep.Id}'.");
         }
 
         private void RefineAndExport(
             SubtitleGeneratorContext context,
-            Track transcription,
-            JobState jobState,
-            TitleCardRun titleCardRun)
+            Track transcription)
         {
             var inputs = context.RunStep("Load the subtitles to prepare", _ => LoadInputs(context));
 
@@ -598,8 +284,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                 }
             }
 
-            if (titleCardRun != null)
-                context.RunStep("Add the title cards", _ => SpliceTitleCards(context, refiner, titleCardRun));
+            var titleCardsStep = GetTitleCardsStep(context);
+            if (titleCardsStep != null)
+                context.RunStep("Add the title cards", _ => SpliceTitleCards(context, refiner, titleCardsStep));
+            else
+                context.WriteInfo(string.IsNullOrWhiteSpace(this.TitleCardsSource)
+                    ? "  No title cards (TitleCardsSource: none)."
+                    : $"  No title cards (the step '{this.TitleCardsSource}' is disabled).");
             if (this.Validation.Enabled)
                 context.RunStep("Validate the timings", _ => new TimingValidator(refiner, this.Validation).Run());
 
@@ -619,17 +310,6 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                 transcription.MarkAsFinished();
                 context.WIP.Save();
             });
-        }
-
-        private static JobState GetOrCreateJobState(Track transcription)
-        {
-            var jobState = transcription.CurrentJobState as JobState;
-            if (jobState == null)
-            {
-                jobState = new JobState();
-                transcription.CurrentJobState = jobState;
-            }
-            return jobState;
         }
 
         private TimingRefiner CreateRefiner(SubtitleGeneratorContext context, Track transcription)

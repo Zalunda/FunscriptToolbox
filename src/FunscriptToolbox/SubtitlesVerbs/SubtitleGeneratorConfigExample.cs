@@ -79,10 +79,10 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     MaxConcurrent = new Dictionary<string, int> { { "GPU", 1 }, { "VID", 1 }, { "AUD", 3 }, { "PREP", 1 }, { "ENC", 1 } },
                     ScenePriorities = new[]
                     {
-                        new ScenePriorityRule { Metadata = "Type", Pattern = "ManualHQWorkflow-G4" },
-                        new ScenePriorityRule { Metadata = "Type", Pattern = "ManualHQWorkflow" },
-                        new ScenePriorityRule { Metadata = "Type", Pattern = "AutomaticHQWorkflow" },
-                        new ScenePriorityRule { Metadata = "Type", Pattern = "Staging" }
+                        new ScenePriorityRule { Name = "ManualHQWorkflow-G4", Metadata = "Type", Pattern = "ManualHQWorkflow-G4" },
+                        new ScenePriorityRule { Name = "ManualHQWorkflow", Metadata = "Type", Pattern = "ManualHQWorkflow" },
+                        new ScenePriorityRule { Name = "AutomaticHQWorkflow", Metadata = "Type", Pattern = "AutomaticHQWorkflow" },
+                        new ScenePriorityRule { Name = "Staging", Metadata = "Type", Pattern = "Staging" }
                     }
                 },
                 Global = new SubtitleGeneratorGlobalSettings
@@ -107,6 +107,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new OutputUsedConfig()
                     {
                         Id = "used-config",
+                        DisplayName = "Configuration used (.used.config)",
                         CanBeUpdated = true,
                     },
                     //---------------------------------------------------
@@ -115,7 +116,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new Choice()
                     {
                         Id = "video-choice",
-                        DisplayName = "Video",
+                        DisplayName = "What kind of video?",
                         Selected = "[TOREPLACE-WITH-vr|2d]",
                         Suggested = "vr",
                         SaveIn = ChoiceSaveIn.Scene,
@@ -134,12 +135,10 @@ namespace FunscriptToolbox.SubtitlesVerbs
                                 NameTags = new[] { "2D" },
                                 Settings = new Dictionary<string, JObject>
                                 {
-                                    ["fast-video"] = new JObject
+                                    ["video-processing"] = new JObject
                                     {
-                                        ["FfmpegParameters"] = "-vf \"scale=-2:512\" -af \"highpass=f=300,lowpass=f=3500,loudnorm=I=-16:TP=-1\" -ar 48000 -c:v libx264 -g 1 -c:a aac -b:a 128k -movflags +faststart"
-                                    },
-                                    ["annotated-timings-proposal"] = new JObject
-                                    {
+                                        // (the whole image, after the shrink of 'video-decoder-choice')
+                                        ["LightVideoFilter"] = JValue.CreateNull(),
                                         ["TitleCardDetection"] = new JObject { ["FfmpegFilter"] = "crop=iw*0.40:ih*0.10:iw*0.30:ih*0.45" }
                                     },
                                     ["analysis-and-translation-en"] = new JObject
@@ -171,7 +170,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new Choice()
                     {
                         Id = "speakers-choice",
-                        DisplayName = "Speakers",
+                        DisplayName = "How many people talk?",
                         Selected = "[TOREPLACE-WITH-one|several]",
                         Suggested = "one",
                         SaveIn = ChoiceSaveIn.Scene,
@@ -215,11 +214,13 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new AudioExtractorFromVideo()
                     {
                         Id = "audio",
+                        DisplayName = "Audio extraction from the video",
                         Stage = "Preparation"
                     },
                     new AudioExtractorFromPcm()
                     {
                         Id = "audio-clean-waveform",
+                        DisplayName = "Voice-filtered audio (waveform, .wav)",
                         Stage = "Preparation",
                         SourceAudioId = "audio",
                         SaveAsFileSuffixe = ".wav",
@@ -228,40 +229,132 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new OutputAsig()
                     {
                         Id = "asig",
+                        DisplayName = "Audio signature for the sync (.asig)",
                         Stage = "Preparation",
                         SourceAudioId = "audio",
                         FileSuffix = ".asig",
                         SaveFullFileToo = true
                     },
-                    // The light video of each part ("<video>.FAST.mp4"), for the Review editor of the web UI and the speaker correction.
-                    // 'crop=iw/2:ih:0:0': the left eye of a VR video (side by side).
-                    new OutputFastVideo()
+                    // Each part read once (one ffmpeg): its light video ("<video>.FAST.mp4"), played by the Review editor of the web UI
+                    // ('crop=iw/2:ih:0:0': the left eye of a VR video, side by side), and its title cards (the track, used by the preparer: the
+                    // frames shrunk to 2048 'neighbor', then the zone of the cards). Both take the time of the decoding of the video (~1 s per s of
+                    // an 8K video; ~2.5x with an NVIDIA graphic card): the light video costs little more. Run or not: 'video-processing-choice';
+                    // what decodes the video: 'video-decoder-choice' (the values here: the CPU); VR / 2D: 'video-choice'.
+                    new VideoProcessor()
                     {
-                        Id = "fast-video",
+                        Id = "video-processing",
+                        DisplayName = "Video processing: light video and title cards (.FAST.mp4)",
                         Stage = "Preparation",
-                        FileSuffix = ".FAST.mp4",
-                        FfmpegParameters = "-vf \"crop=iw/2:ih:0:0,scale=-2:512\" -af \"highpass=f=300,lowpass=f=3500,loudnorm=I=-16:TP=-1\" -ar 48000 -c:v libx264 -g 1 -c:a aac -b:a 128k -movflags +faststart"
+                        InputOptions = null,
+                        MakeLightVideo = true,
+                        LightVideoFileSuffix = ".FAST.mp4",
+                        LightVideoShrinkFilter = "scale=-2:512",
+                        LightVideoFilter = "crop=iw/2:ih:0:0",
+                        LightVideoEncodingParameters = "-af \"highpass=f=300,lowpass=f=3500,loudnorm=I=-16:TP=-1\" -ar 48000 -c:v libx264 -g 1 -c:a aac -b:a 128k -movflags +faststart",
+                        TitleCardDetection = new TitleCardDetectorOptions()
+                        {
+                            ShrinkFilter = "scale='min(2048,iw)':-2:flags=neighbor",
+                            FfmpegFilter = "crop=iw*0.20:ih*0.10:iw*0.15:ih*0.45"
+                        }
                     },
-                    // (a choice that only decides if a step runs: 'no' runs nothing)
+                    // (only sets the values that depend on what decodes the video: all of them here, one answer per kind of decoder; 'video-processing'
+                    //  and the screenshots of 'analysis-and-translation-en' (a workflow that adds other steps with screenshots adds them to its answers).
+                    //  Asked when one of them runs)
                     new Choice()
                     {
-                        Id = "fast-video-choice",
-                        DisplayName = "Light video (.FAST.mp4)",
+                        Id = "video-decoder-choice",
+                        DisplayName = "What decodes the videos?",
+                        Selected = "[TOREPLACE-WITH-cpu|nvidia]",
+                        Suggested = "cpu",
+                        Choices = new[]
+                        {
+                            new ChoiceOption
+                            {
+                                Id = "cpu",
+                                DisplayName = "The CPU",
+                                Details = "Any computer. 8K: ~1.2x real time.",
+                                Settings = new Dictionary<string, JObject>
+                                {
+                                    ["video-processing"] = new JObject
+                                    {
+                                        ["InputOptions"] = JValue.CreateNull(),
+                                        ["LightVideoShrinkFilter"] = "scale=-2:512",
+                                        ["TitleCardDetection"] = new JObject { ["ShrinkFilter"] = "scale='min(2048,iw)':-2:flags=neighbor" }
+                                    },
+                                    // (the screenshots sent to the AI: decoded in the memory)
+                                    ["analysis-and-translation-en"] = new JObject
+                                    {
+                                        ["Options"] = new JObject
+                                        {
+                                            ["BinaryDataExtractors"] = new JArray
+                                            {
+                                                new JObject
+                                                {
+                                                    ["OutputFieldName"] = "Screenshot",
+                                                    ["InputOptions"] = JValue.CreateNull(),
+                                                    ["DecodeFilter"] = JValue.CreateNull()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            // (decoded and shrunk on the card, then copied to the memory: copying the full frames of an 8K video is slower than the
+                            //  CPU. Measured on IPVR-399: the same title cards, the ends 50-70 ms earlier)
+                            new ChoiceOption
+                            {
+                                Id = "nvidia",
+                                DisplayName = "An NVIDIA graphic card",
+                                Details = "~2x faster than the CPU (8K: ~2.5x real time). Needs an NVIDIA card (CUDA).",
+                                Settings = new Dictionary<string, JObject>
+                                {
+                                    ["video-processing"] = new JObject
+                                    {
+                                        ["InputOptions"] = "-hwaccel cuda -hwaccel_output_format cuda",
+                                        ["LightVideoShrinkFilter"] = "scale_cuda=-2:512:format=yuv420p,hwdownload,format=yuv420p",
+                                        ["TitleCardDetection"] = new JObject { ["ShrinkFilter"] = "scale_cuda='min(2048,iw)':-2:interp_algo=nearest:format=yuv420p,hwdownload,format=yuv420p" }
+                                    },
+                                    // (the screenshots sent to the AI: decoded on the card, the whole image copied to the memory (v360 needs all of
+                                    //  it). Measured on IPVR-399 (8K VR): 2.05 s per screenshot instead of 3.35 s, the same image)
+                                    ["analysis-and-translation-en"] = new JObject
+                                    {
+                                        ["Options"] = new JObject
+                                        {
+                                            ["BinaryDataExtractors"] = new JArray
+                                            {
+                                                new JObject
+                                                {
+                                                    ["OutputFieldName"] = "Screenshot",
+                                                    ["InputOptions"] = "-hwaccel cuda -hwaccel_output_format cuda",
+                                                    ["DecodeFilter"] = "scale_cuda=format=yuv420p,hwdownload,format=yuv420p"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    new Choice()
+                    {
+                        Id = "video-processing-choice",
+                        DisplayName = "Should the video be processed?",
                         Selected = "[TOREPLACE-WITH-yes|no]",
+                        Suggested = "yes",
                         Choices = new[]
                         {
                             new ChoiceOption
                             {
                                 Id = "yes",
-                                DisplayName = "Yes",
-                                Details = "A light copy of each video, smooth to play in the Review editor. Made by ffmpeg: takes time and disk space.",
-                                Step = "fast-video"
+                                DisplayName = "Yes: light video and title cards",
+                                Details = "The Review editor plays the light video (smooth), and the title cards are found. The video is read once.",
+                                Step = "video-processing"
                             },
                             new ChoiceOption
                             {
                                 Id = "no",
-                                DisplayName = "No",
-                                Details = "The Review editor plays the original video (can be choppy) or only the audio."
+                                DisplayName = "No (no title cards)",
+                                Details = "The title cards are not found. The Review editor plays the original video (can be choppy) or only the audio."
                             }
                         }
                     },
@@ -271,6 +364,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new TranscriberAudioFull()
                     {
                         Id = "transcription-from-whisper",
+                        DisplayName = "Full audio transcription with Whisper",
                         Stage = "Transcription",
                         SourceAudioId = "audio",
                         MetadataProduced = "VoiceText",
@@ -279,6 +373,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new TransformGoogleTranslate()
                     {
                         Id = "quick-translation-of-whisper-using-google",
+                        DisplayName = "Quick translation of Whisper (Google Translate)",
                         Stage = "Translation",
                         SourceId = "transcription-from-whisper",
                         Language = Language.FromString("en"),
@@ -288,6 +383,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new TransformAI()
                     {
                         Id = "quick-translation-of-whisper-using-local-api",
+                        DisplayName = "Quick translation of Whisper (local AI)",
                         Language = Language.FromString("en"),
                         Engine = defaultEngine,
                         Metadatas = new MetadataAggregator
@@ -312,6 +408,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new OutputSrt()
                     {
                         Id = "quick-translation-srt",
+                        DisplayName = "Quick subtitles (.srt)",
                         Stage = "Subtitles",
                         FileSuffix = ".srt",
                         IsResult = true,
@@ -320,19 +417,23 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new TranscriberAudioFullAI()
                     {
                         Id = "transcription-from-ai",
+                        DisplayName = "Full audio transcription with a multimodal AI",
                         Stage = "Transcription",
                         SourceAudioId = "audio",
                         Engine = defaultEngine,
                         SystemPrompt = transcriberAudioFullSystemPromptForG4,
                         UserPrompt = transcriberAudioFullUserPrompt,
                         MetadataProduced = "VoiceText",
-                        MaxChunkDuration = TimeSpan.FromMinutes(30)
+                        MaxChunkDuration = TimeSpan.FromMinutes(30),
+                        // (the chunks sent together, as many as fit in 95 MB: ~38 MB for 15 minutes of audio; needs an engine that sends a batch)
+                        BatchMaxMBSize = 95
                     },
                     // Full transcription by the transcription model of Google: verbatim, with the start / end of each word (good timings);
-                    // the subtitles are built from the words. Being tested: a workflow can choose it ('speech-transcription').
+                    // the subtitles are built from the words. Being tested: a workflow can choose it ('audio-transcription').
                     new TranscriberAudioFullAIGoogleTranscribe()
                     {
                         Id = "transcription-from-google-ai-transcribe",
+                        DisplayName = "Full audio transcription with Google Transcribe",
                         Stage = "Transcription",
                         SourceAudioId = "audio",
                         Engine = googleTranscribeEngine,
@@ -364,16 +465,18 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         ImproveTimingsOf = "transcription-from-ai"
                     },
                     // The choice of the transcription of the whole audio: the step of the choice made runs, the other ones don't (whatever their
-                    // 'Enabled'); the next steps use 'speech-transcription'. Enabled by each workflow, with its choice made or only suggested (then
-                    // asked to the user, 'needs you'). To use another one: { "Id": "speech-transcription-choice", "Selected": "<Id of a choice>" }.
+                    // 'Enabled'); the next steps use 'audio-transcription'. Enabled by each workflow, with its choice made or only suggested (then
+                    // asked to the user, 'needs you'). To use another one: { "Id": "audio-transcription-choice", "Selected": "<Id of a choice>" }.
                     new Choice()
                     {
-                        Id = "speech-transcription-choice",
-                        DisplayName = "Speech transcription",
-                        OutputId = "speech-transcription",
-                        Selected = "[TOREPLACE-WITH-whisper|ai|google|ai+google-1|ai+google-2]",
+                        Id = "audio-transcription-choice",
+                        DisplayName = "How should the transcription be done?",
+                        OutputId = "audio-transcription",
+                        Selected = "[TOREPLACE-WITH-whisper|ai|google|ai+google-1]",
                         Choices = new[]
                         {
+                            // (the cost: the audio sent, in times the duration of the audio (the input tokens); the output tokens: from the
+                            //  number of subtitles found)
                             new ChoiceOption
                             {
                                 Id = "whisper",
@@ -384,49 +487,39 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             new ChoiceOption
                             {
                                 Id = "ai",
-                                DisplayName = "Multimodal LLM AI (usually Google)",
-                                Details = "Input tokens: fixed, from the duration. Output tokens: from the number of subtitles found. Usually doesn't miss speech, imprecise timings.",
+                                DisplayName = "Multimodal LLM AI",
+                                Details = "Cost: ~1x the audio. Best text, rarely misses speech; starts often a bit early (to validate).",
                                 Step = "transcription-from-ai"
                             },
                             new ChoiceOption
                             {
                                 Id = "google",
                                 DisplayName = "Google Transcribe",
-                                Details = "Input tokens: fixed, from the duration and the number of passes. Output tokens: from the number of subtitles found. " +
-                                    "Might miss speech with only one pass. Timings a bit better than the LLM, still to validate.",
+                                Details = "Cost: ~3x the audio (2 passes + gap retries). Good starts, ends too early, the text is often wrong (names, kanji).",
                                 Step = "transcription-from-google-ai-transcribe"
                             },
                             // (both: the subtitles of the AI, with the timings of the words of Google Transcribe, see its ImproveTimingsOf)
                             new ChoiceOption
                             {
                                 Id = "ai+google-1",
-                                DisplayName = "Multimodal LLM AI + Google Transcribe (1 pass)",
-                                Details = "Same as Multimodal LLM AI + the cost of Transcribe. Most subtitles get better timings, a few get worse.",
+                                DisplayName = "Multimodal LLM AI + Google Transcribe, 1 pass (cheap)",
+                                Details = "Cost: ~2x the audio (the AI + 1 pass of Transcribe, no gap retries). The text of the AI with the starts of Transcribe.",
                                 Step = "transcription-from-google-ai-transcribe",
                                 AlsoRuns = new[] { "transcription-from-ai" },
                                 Settings = new Dictionary<string, JObject>
                                 {
-                                    ["transcription-from-google-ai-transcribe"] = new JObject { ["MainPassCount"] = 1 }
-                                }
-                            },
-                            new ChoiceOption
-                            {
-                                Id = "ai+google-2",
-                                DisplayName = "Multimodal LLM AI + Google Transcribe (2 passes)",
-                                Details = "Same as above, costs more. A few more subtitles might get better timings.",
-                                Step = "transcription-from-google-ai-transcribe",
-                                AlsoRuns = new[] { "transcription-from-ai" },
-                                Settings = new Dictionary<string, JObject>
-                                {
-                                    ["transcription-from-google-ai-transcribe"] = new JObject { ["MainPassCount"] = 2 }
+                                    ["transcription-from-google-ai-transcribe"] = new JObject { ["MainPassCount"] = 1, ["RetryGapMinDuration"] = JValue.CreateNull() }
                                 }
                             }
+                            // (no hybrid with 2 passes + gap retries (~4x the audio): measured on GOPJ-328 / IPVR-399, the same as this one,
+                            //  the lines come from the AI)
                         }
                     },
                     new TransformGoogleTranslate()
                     {
                         Id = "quick-translation-of-ai-using-google",
-                        SourceId = "speech-transcription",
+                        DisplayName = "Quick translation of the transcription (Google Translate)",
+                        SourceId = "audio-transcription",
                         Language = Language.FromString("en"),
                         MetadataNeeded = "VoiceText",
                         MetadataProduced = "TranslatedText"
@@ -434,29 +527,27 @@ namespace FunscriptToolbox.SubtitlesVerbs
 
                     //---------------------------------------------------
                     // The annotated timings: what will be processed (proposed from the transcription, reviewed by the user, with his annotations)
-                    // Prepares the subtitles of 'speech-transcription' for the manual-input file: snaps their timings on the terrain of the audio,
-                    // adds the title cards, and flags what needs a look ('[REVIEW:Code:Detail] reason' lines).
-                    // Enabled by the workflows (with 'transcription' using it as its source).
+                    // Prepares the subtitles of 'audio-transcription' for the manual-input file: snaps their timings on the terrain of the audio,
+                    // adds the title cards, and flags what needs a look ('[REVIEW:Code:Detail] reason' lines): what the review starts from
+                    // (in the Review editor, outside the application, or used as it is). Enabled by the workflows.
                     new TransformManualInputPreparer()
                     {
                         Id = "annotated-timings-proposal",
+                        DisplayName = "Timings proposed for the review (snapped on the audio)",
                         Stage = "Transcription",
                         PrivateMetadataNames = "TimingTrace",
                         Metadatas = new MetadataAggregator()
                         {
-                            TimingsSource = "speech-transcription",
-                            Sources = "speech-transcription"
+                            TimingsSource = "audio-transcription",
+                            Sources = "audio-transcription"
                         },
                         Options = new AIOptions()
                         {
                             MetadataNeeded = "VoiceText",
                             MetadataAlwaysProduced = "VoiceTextForManualReview"
                         },
-                        TitleCardDetection = new TitleCardDetectorOptions()
-                        {
-                            Enabled = true,
-                            FfmpegFilter = "crop=iw*0.20:ih*0.10:iw*0.15:ih*0.45"
-                        },
+                        // (found by 'video-processing': none when it doesn't run, see 'video-processing-choice')
+                        TitleCardsSource = "video-processing",
                         RefineTiming = new TimingRefinerSettings()
                         {
                             Enabled = true,
@@ -519,29 +610,17 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             }
                         }
                     },
-                    // The subtitles the next steps start from ('transcription'): the transcription as it is, or snapped by the preparer (then
-                    // reviewed). Enabled by each workflow, with its choice.
-                    new Choice()
-                    {
-                        Id = "transcription-choice",
-                        DisplayName = "Subtitles to start from",
-                        OutputId = "transcription",
-                        Selected = "[TOREPLACE-WITH-speech|proposal]",
-                        Choices = new[]
-                        {
-                            new ChoiceOption { Id = "speech", DisplayName = "The transcription as it is", Step = "speech-transcription" },
-                            new ChoiceOption { Id = "proposal", DisplayName = "The transcription snapped on the audio (for the review)", Step = "annotated-timings-proposal" }
-                        }
-                    },
-
-                    // (the manual-input file written by hand from the transcription, instead of the Review editor)
+                    // (the manual-input file written from the snapped timings, reviewed by hand outside the application, instead of the Review editor)
+                    // (the hint about the other metadata: in the line removed when the review is done, not as a text of the subtitle, see
+                    //  InputImportMetadatas.TextMetadata)
                     new OutputSrt()
                     {
                         Id = "annotated-timings-proposal-srt",
+                        DisplayName = "File for a review outside the app (.manual-input.srt)",
                         Stage = "Your review",
                         FileSuffix = ".manual-input.srt",
-                        TextSources = "transcription",
-                        AddToFirstSubtitle = "[USER-REVISION-NEEDED] <= remove this line when revision is done\n{OngoingContext:The scene takes place in...}\n{OngoingSpeakers:Woman}\nOther metadatas to use in the file:\n- GrabOnScreenText\n- VisualTraining (for visual-analyst)"
+                        TextSources = "annotated-timings-proposal",
+                        AddToFirstSubtitle = "[USER-REVISION-NEEDED] <= remove this line when revision is done (other metadata that can be added: GrabOnScreenText, VisualTraining)\n{OngoingContext:The scene takes place in...}\n{OngoingSpeakers:Woman}"
                     },
                     // The review of the manual-input file in the Review editor of the web UI (button 'Review' of the scene), instead of editing
                     // the file by hand (replaces 'annotated-timings-proposal-srt'). Kept in the .wipsubtitles; when the user clicks 'Review done',
@@ -549,6 +628,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new TransformReview()
                     {
                         Id = "annotated-timings-review-in-editor",
+                        DisplayName = "Timings review (Review editor)",
                         Stage = "Your review",
                         FileSuffix = ".manual-input.srt",
                         // (the text of each source: its own metadata, ex. VoiceTextForManualReview for the preparer, with its review warnings.
@@ -571,13 +651,13 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         SpeakerMetadata = "Speaker",
                         OngoingSpeakersMetadata = "OngoingSpeakers"
                     },
-                    // Where the manual-input file is reviewed: in the Review editor of the web UI, or outside the application (the file written
-                    // right away, edited by hand). Enabled by the workflows with a review.
+                    // Where the manual-input file is reviewed: in the Review editor of the web UI, outside the application (the file written
+                    // right away, edited by hand), or nowhere (no review: the snapped timings used as they are). Enabled by the workflows with a review.
                     new Choice()
                     {
                         Id = "review-choice",
-                        DisplayName = "Review",
-                        Selected = "[TOREPLACE-WITH-editor|outside]",
+                        DisplayName = "Where does the timings review occur?",
+                        Selected = "[TOREPLACE-WITH-editor|outside|none]",
                         Suggested = "editor",
                         Choices = new[]
                         {
@@ -594,21 +674,38 @@ namespace FunscriptToolbox.SubtitlesVerbs
                                 DisplayName = "Outside the application (ex. SubtitleEdit)",
                                 Details = "The '.manual-input.srt' is written right away: edit it, remove its [USER-REVISION-NEEDED] line when done, then Continue the scene.",
                                 Step = "annotated-timings-proposal-srt"
+                            },
+                            // (the step of the Review editor, without the review: its file written right away, from the snapped timings; no
+                            //  OngoingContext to fill, nobody would replace its placeholder)
+                            new ChoiceOption
+                            {
+                                Id = "none",
+                                DisplayName = "Nowhere: no review (automatic)",
+                                Details = "The snapped timings are used as they are: nothing to do, the scene goes on to the analysis and the translation. Lower quality.",
+                                Step = "annotated-timings-review-in-editor",
+                                Settings = new Dictionary<string, JObject>
+                                {
+                                    ["annotated-timings-review-in-editor"] = new JObject { ["ReviewNeeded"] = false, ["AddToFirstSubtitle"] = JValue.CreateNull() }
+                                }
                             }
                         }
                     },
                     new InputImportMetadatas()
                     {
                         Id = "annotated-timings",
+                        DisplayName = "Reviewed timings (.manual-input.srt)",
                         Stage = "Your review",
                         FileSuffix = ".manual-input.srt",
                         CanBeUpdated = true,
                         ProcessOnlyWhenStringIsRemoved = "[USER-REVISION-NEEDED]",
+                        // (the text as reviewed: the draft of the analysis, see analysis-and-translation-en)
+                        TextMetadata = "VoiceTextReviewed"
                     },
                     // (the times of the annotated timings, frozen; the annotations stay open to changes in the source, that the next steps list)
                     new TransformClone()
                     {
                         Id = "timings",
+                        DisplayName = "Final timings (frozen copy of the review)",
                         SourceId = "annotated-timings",
                         Metadatas = new MetadataAggregator()
                         {
@@ -622,6 +719,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new TransformAI()
                     {
                         Id = "analysis-and-translation-en",
+                        DisplayName = "Line-by-line analysis and English translation (audio + image)",
                         Stage = "Translation",
                         Language = Language.FromString("en"),
                         Engine = defaultEngine,
@@ -629,12 +727,14 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         Metadatas = new MetadataAggregator()
                         {
                             TimingsSource = "timings",
-                            Sources = "transcription,annotated-timings",
+                            Sources = "annotated-timings",
+                            // (the draft: the text of each line as reviewed (annotated-timings), not the one of the proposal found by its time)
                             MergeRules = new MergeRuleDictionary()
                             {
                                 { "VoiceText", null },
-                                { "VoiceTextValidated", "VoiceTextDraft" },
-                                { "VoiceTextForManualReview", null }
+                                { "VoiceTextValidated", null },
+                                { "VoiceTextForManualReview", null },
+                                { "VoiceTextReviewed", "VoiceTextDraft" }
                             }
                         },
                         Options = new AIOptions()
@@ -690,6 +790,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new TransformSubtitleConformer()
                     {
                         Id = "final-subtitles-en",
+                        DisplayName = "English subtitles, merged and split for reading",
                         Stage = "Subtitles",
                         Language = Language.FromString("en"),
                         MetadataSpeaker = "Speaker",
@@ -715,17 +816,18 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         SplitPatterns = new[]
                         {
                             // (the end of a sentence, a pause (comma, colon, dash), then the conjunctions, then any space)
-                            new TransformSubtitleConformer.SplitPattern(TransformSubtitleConformer.CutWhere.After, @"(?<!\.)\.(?![\d\.])|[?!…]+"),
-                            new TransformSubtitleConformer.SplitPattern(TransformSubtitleConformer.CutWhere.After, @"\.{3}|[,:：]+|\s*[-]+\s*"),
-                            new TransformSubtitleConformer.SplitPattern(TransformSubtitleConformer.CutWhere.Before, @"\b(because|if|since|while|although|until|unless|so|that)\b"),
-                            new TransformSubtitleConformer.SplitPattern(TransformSubtitleConformer.CutWhere.Before, @"\b(what|when|where|how|why)\b"),
-                            new TransformSubtitleConformer.SplitPattern(TransformSubtitleConformer.CutWhere.Before, @"\b(with|about|for|from|into)\b"),
-                            new TransformSubtitleConformer.SplitPattern(TransformSubtitleConformer.CutWhere.Before, @"\s")
+                            new TransformSubtitleConformer.SplitPattern(TransformSubtitleConformer.CutWhere.After, @"(?<!\.)\.(?![\d\.])|[?!…]+") { Name = "End of sentence" },
+                            new TransformSubtitleConformer.SplitPattern(TransformSubtitleConformer.CutWhere.After, @"\.{3}|[,:：]+|\s*[-]+\s*") { Name = "Pause" },
+                            new TransformSubtitleConformer.SplitPattern(TransformSubtitleConformer.CutWhere.Before, @"\b(because|if|since|while|although|until|unless|so|that)\b") { Name = "Connectors" },
+                            new TransformSubtitleConformer.SplitPattern(TransformSubtitleConformer.CutWhere.Before, @"\b(what|when|where|how|why)\b") { Name = "Question words" },
+                            new TransformSubtitleConformer.SplitPattern(TransformSubtitleConformer.CutWhere.Before, @"\b(with|about|for|from|into)\b") { Name = "Prepositions" },
+                            new TransformSubtitleConformer.SplitPattern(TransformSubtitleConformer.CutWhere.Before, @"\s") { Name = "Any space" }
                         }
                     },
                     new OutputSrt()
                     {
                         Id = "final-subtitles-en-srt",
+                        DisplayName = "English subtitle file (.final-ai.srt)",
                         Stage = "Subtitles",
                         TextSources = "final-subtitles-en",
                         FileSuffix = ".final-ai.srt",
@@ -737,11 +839,12 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new OutputSrt()
                     {
                         Id = "debug-srt",
+                        DisplayName = "Debug subtitle file (all the details)",
                         FileSuffix = ".final-ai-debug.srt",
                         Metadatas = new MetadataAggregator()
                         {
                             TimingsSource = "timings",
-                            Sources = "speech-transcription,analysis-and-translation-en,annotated-timings",
+                            Sources = "audio-transcription,analysis-and-translation-en,annotated-timings",
                         },
                         TextSources = "",
                         WaitForFinished = true
@@ -749,6 +852,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new OutputCostReport()
                     {
                         Id = "costs",
+                        DisplayName = "AI cost report (.cost.txt)",
                         FileSuffix = ".cost.txt",
                         OutputToConsole = false,
                         CanBeUpdated = true
@@ -758,6 +862,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     new OutputAnalysis()
                     {
                         Id = "analysis",
+                        DisplayName = "Transcription analysis file (.analysis.json)",
                         StepIds = "transcription-from-google-ai-transcribe",
                         CanBeUpdated = true
                     }

@@ -442,7 +442,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 }
                 else if (method == "POST" && (path == "/api/pause" || path == "/api/resume"))
                 {
-                    // 'Pause all' / 'Resume all' (server): the scenes pause at their next safe point, the application stays open
+                    // 'Pause all' / 'Resume all': the scenes pause at their next safe point, the application stays open
                     r_output.SetPausedAll(path == "/api/pause");
                     WriteResponse(context, 200, "text/plain", "OK");
                 }

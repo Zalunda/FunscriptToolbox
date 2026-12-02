@@ -53,9 +53,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         [JsonProperty(Order = 40)]
         public SplitPattern[] SplitPatterns { get; set; } = new[]
             {
-                new SplitPattern(CutWhere.After, @"([,.?!。、！:？-]+)"),
-                new SplitPattern(CutWhere.Before, @"\b(and|but|or)\b"),
-                new SplitPattern(CutWhere.Before, @"\s")
+                new SplitPattern(CutWhere.After, @"([,.?!。、！:？-]+)") { Name = "Punctuation" },
+                new SplitPattern(CutWhere.Before, @"\b(and|but|or)\b") { Name = "Conjunctions" },
+                new SplitPattern(CutWhere.Before, @"\s") { Name = "Any space" }
             };
 
         private const string FLAG_MISSING = "[!MISSING]";
@@ -332,6 +332,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
 
         public struct SplitPattern
         {
+            [ConfigDoc("The name of the pattern (ex. \"Connectors\"): how an override file finds it, to change, remove or move it (the items of the list by their name). " +
+                "A list whose items have no name can only be replaced as a whole.")]
+            [JsonProperty(Order = -2)]
+            public string Name { get; set; }
             [ConfigDoc("The line is broken before (\"Before\") or after (\"After\") what the Pattern finds.")]
             public CutWhere CutWhere { get; set; }
             [ConfigDoc("A regular expression (case ignored), ex. \"\\\\b(and|but|or)\\\\b\": the places where the line can be broken.")]
@@ -351,6 +355,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
 
             public SplitPattern(CutWhere cutWhere, string pattern)
             {
+                this.Name = null;
                 this.CutWhere = cutWhere;
                 this.Pattern = pattern;
                 _regex = null;

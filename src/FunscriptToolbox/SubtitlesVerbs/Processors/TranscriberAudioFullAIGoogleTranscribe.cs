@@ -479,7 +479,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                 {
                     PreviousTypeEndTime = transcription.Items.Count == 0 ? (TimeSpan?)null
                         : transcription.IsFinished ? audioEnd + TimeSpan.FromHours(1)
-                        : previous?.NextStartTime ?? transcription.Items.Max(i => i.EndTime)
+                        // (its batches: done until KeepFrom, the next chunk started earlier)
+                        : previous?.KeepFrom ?? previous?.NextStartTime ?? transcription.Items.Max(i => i.EndTime)
                 };
                 transcription.CurrentJobState = jobState;
             }

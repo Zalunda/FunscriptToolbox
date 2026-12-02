@@ -6,6 +6,10 @@ namespace FunscriptToolbox.Core
 {
     public class SubtitleToInject
     {
+        [ConfigDoc("The name of the subtitle (ex. \"Credits\"): how an override file finds it, to change, remove or move it (the items of the list by their name). " +
+            "A list whose items have no name can only be replaced as a whole.")]
+        [JsonProperty(Order = 0)]
+        public string Name { get; set; }
         [ConfigDoc("Where the subtitle is placed: \"Start\" (from the start of the video) or \"End\" (from its end). It never covers the first (Start) / the last (End) real subtitle: it's shortened instead.")]
         [JsonProperty(Order = 1, Required = Required.Always)]
         public SubtitleToInjectOrigin Origin { get; set; }

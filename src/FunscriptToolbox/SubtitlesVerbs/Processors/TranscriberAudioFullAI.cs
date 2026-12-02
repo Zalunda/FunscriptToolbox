@@ -19,8 +19,24 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
     {
         public class JobState
         {
+            /// <summary>The start of the audio of the next chunk to send.</summary>
             public TimeSpan NextStartTime { get; set; }
+
+            /// <summary>
+            /// The subtitles of the next chunk are kept from this time (the ones before are done: the chunk starts earlier, see ChunkLead).
+            /// null (one chunk at a time, or a job state of before): NextStartTime.
+            /// </summary>
+            public TimeSpan? KeepFrom { get; set; }
         }
+
+        /// <summary>The end of a chunk that is done again by the next one (a subtitle that starts there can be cut by the end of the audio).</summary>
+        internal static readonly TimeSpan ChunkBufferZone = TimeSpan.FromSeconds(10);
+
+        /// <summary>
+        /// BatchMaxMBSize: a chunk starts this long before the zone it keeps (not in the middle of a sentence; its first seconds are the
+        /// least reliable). One chunk at a time: not used (the next chunk starts where the subtitles kept end).
+        /// </summary>
+        internal static readonly TimeSpan ChunkLead = TimeSpan.FromSeconds(20);
 
         [ConfigDoc("The metadata the text goes in (ex. \"VoiceText\").")]
         [JsonProperty(Order = 20, Required = Required.Always)]
@@ -31,8 +47,16 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         [JsonProperty(Order = 21)]
         public TimeSpan MaxChunkDuration { get; set; } = TimeSpan.FromMinutes(15);
 
-        [ConfigDoc("Keeps the audio chunks sent to the AI in the backup folder of the scene.")]
+        [ConfigDoc("Sends several chunks in one call (a batch of the engine, ex. Google with UseBatchMode): as many as fit in this size, in MB (the whole batch, " +
+            "the audio encoded: ~38 MB for 15 minutes). The chunks are then planned in advance, each one starting 20 s before the zone it keeps (a subtitle " +
+            "already kept by the chunk before is left out). null: one chunk at a time, each one starting where the subtitles kept by the previous one end.",
+            Advice = "Batches: fewer waits in the queue of the engine (a 2-hour scene: 4 batches of 2 chunks at 95 MB, instead of 8 requests one after the other). " +
+                "Needs an engine that sends a batch (Google with UseBatchMode).")]
         [JsonProperty(Order = 22)]
+        public double? BatchMaxMBSize { get; set; }
+
+        [ConfigDoc("Keeps the audio chunks sent to the AI in the backup folder of the scene.")]
+        [JsonProperty(Order = 23)]
         public bool KeepTemporaryFiles { get; set; } = false;
 
         [ConfigDoc("The AI engine that transcribes the whole audio.",
@@ -101,8 +125,30 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                 transcription.CurrentJobState = jobState;
             }
 
+            if (this.BatchMaxMBSize == null)
+                TranscribeChunkByChunk(context, transcription, jobState, fullPcmAudio, binaryDataExtractors, processStartTime);
+            else
+                TranscribeInBatches(context, transcription, jobState, fullPcmAudio, binaryDataExtractors, processStartTime);
+
+            transcription.MarkAsFinished();
+            context.WIP.Save();
+        }
+
+        /// <summary>
+        /// One chunk at a time (BatchMaxMBSize null): each chunk starts where the subtitles kept by the previous one end (what starts in its
+        /// last ChunkBufferZone is done again by the next one).
+        /// </summary>
+        private void TranscribeChunkByChunk(
+            SubtitleGeneratorContext context,
+            Track transcription,
+            JobState jobState,
+            PcmAudio fullPcmAudio,
+            BinaryDataExtractorCachedCollection binaryDataExtractors,
+            DateTime processStartTime)
+        {
             var requestNumber = 1;
-            var nextStartTime = jobState.NextStartTime;
+            // (a job state of the batches: what is before KeepFrom is done)
+            var nextStartTime = TimeSpanExtensions.Max(jobState.NextStartTime, jobState.KeepFrom ?? TimeSpan.Zero);
             var isStopAfterRequested = false;
             while (nextStartTime < fullPcmAudio.EndTime)
             {
@@ -122,7 +168,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                         chunkStartTime,
                         chunkEndTime < fullPcmAudio.EndTime ? chunkEndTime : fullPcmAudio.EndTime);
                 // (the number of the chunk is the number of its request)
-                var chunkName = $"chunk #{requestNumber}, {chunkTiming.StartTime:hh\\:mm\\:ss} to {chunkTiming.EndTime:hh\\:mm\\:ss} of {fullPcmAudio.EndTime:hh\\:mm\\:ss}";
+                var chunkName = GetChunkName(requestNumber, chunkTiming, fullPcmAudio.EndTime);
                 var request = context.RunStep(
                     $"Prepare {chunkName}",
                     _ => CreateRequestForFullAudio(
@@ -133,67 +179,25 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                         binaryDataExtractors));
                 // A pause asked while the chunk was being prepared: it waits here, before the request is sent.
                 context.PauseIfClosing();
-                AIResponse response;
-                // (the name of the transcription is already the name of the parent task)
-                using (var requestNode = context.BeginTask("AI request", chunkName))
-                {
-                    requestNode.SetCancellable(AIEngineAPI.StopNowHint);
-                    requestNode.SetPauseAfterSupported();
-                    requestNode.SetStopNowWarning(AIEngineAPI.StopNowCostWarning);
-                    try
-                    {
-                        response = this.Engine.Execute(context, request);
-                        isStopAfterRequested = requestNode.IsStopAfterRequested;
-                    }
-                    catch (UserStoppedWorkerException)
-                    {
-                        requestNode.SetState(TaskState.Cancelled, "stopped by the user");
-                        throw;
-                    }
-                    catch (NeedsUserException ex)
-                    {
-                        // (not sent: the step waits for the user, ex. an API key)
-                        requestNode.SetState(TaskState.Skipped, ex.Message);
-                        throw;
-                    }
-                    catch (Exception ex)
-                    {
-                        requestNode.Fail(ex.Message);
-                        throw;
-                    }
-                }
-                if (response.AssistantMessage == null)
-                {
-                    throw new Exception($"'{this.GetType().Name}' does not support AIEngine type '{this.Engine.GetType().Name}'.");
-                }
-                if (response.Cost != null)
-                {
-                    dynamic customInfos = response.Cost.CustomInfos ?? new ExpandoObject();
-                    customInfos.ChunkStartTime = $"{chunkTiming.StartTime:hh\\:mm\\:ss\\.fff}";
-                    customInfos.ChunkEndTime = $"{chunkTiming.EndTime:hh\\:mm\\:ss\\.fff}";
-                    customInfos.Duration = $"{chunkTiming.Duration:hh\\:mm\\:ss\\.fff}";
-                    response.Cost.CustomInfos = customInfos;
-                }
-                var itemCountBeforeChunk = transcription.Items.Count;
-                context.RunStep("Read the response", _ => HandleResponse(context, transcription, response, chunkStartTime, chunkEndTime));
+                var response = SendRequests(context, new[] { request }, chunkName, out isStopAfterRequested)[0];
+                AddChunkInfoToCost(response, chunkTiming);
+                var chunkItems = context.RunStep("Read the response", _ => HandleResponse(context, transcription, response, chunkStartTime, chunkEndTime));
 
-                // Items produced by THIS chunk only (don't rely on list order or on previous chunks' items)
-                var chunkItems = transcription.Items.Skip(itemCountBeforeChunk).ToList();
-                context.WriteInfo($"Current number of subtitles: {transcription.Items.Count}");
                 var isLastChunk = chunkEndTime >= fullPcmAudio.EndTime;
                 if (isLastChunk)
                 {
+                    transcription.Items.AddRange(chunkItems);
                     nextStartTime = fullPcmAudio.EndTime;
                 }
                 else
                 {
-                    var startOfBufferZone = chunkEndTime - TimeSpan.FromSeconds(10);
+                    var startOfBufferZone = chunkEndTime - ChunkBufferZone;
 
                     // Only items that START inside the buffer zone are suspect (possibly cut at the chunk end).
                     // Anything starting before it is a complete subtitle (subtitles are assumed to be < 10s).
                     var itemsToRedo = chunkItems.Where(i => i.StartTime >= startOfBufferZone).ToList();
                     var itemsToKeep = chunkItems.Where(i => i.StartTime < startOfBufferZone).ToList();
-                    transcription.Items.RemoveAll(i => itemsToRedo.Contains(i));
+                    transcription.Items.AddRange(itemsToKeep);
 
                     // 1) Never before the buffer zone (redo <= 10s) and never inside the audio of a kept subtitle
                     var keptEnd = itemsToKeep.Count > 0 ? itemsToKeep.Max(i => i.EndTime) : chunkStartTime;
@@ -205,12 +209,252 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     }
                     context.WriteInfo($"Buffer zone: kept {itemsToKeep.Count}, will redo {itemsToRedo.Count} item(s), next chunk starts at {nextStartTime:hh\\:mm\\:ss\\.fff}.");
                 }
+                context.WriteInfo($"Current number of subtitles: {transcription.Items.Count}");
                 jobState.NextStartTime = nextStartTime;
+                jobState.KeepFrom = null;
                 context.WIP.Save();
             }
+        }
 
-            transcription.MarkAsFinished();
-            context.WIP.Save();
+        /// <summary>A chunk planned in advance (see PlanChunks): its audio, and the zone of the subtitles it keeps (by their start).</summary>
+        internal sealed record PlannedChunk(TimeSpan Start, TimeSpan End, TimeSpan KeepUntil)
+        {
+            public Timing Timing => new Timing(Start, End);
+        }
+
+        /// <summary>
+        /// The chunks from 'start' to the end of the audio, planned in advance (they don't depend on the answers: they can be sent together).
+        /// Each one keeps the subtitles that start before its last ChunkBufferZone (KeepUntil; the last one: all); the next one starts
+        /// ChunkLead before that.
+        /// </summary>
+        internal static List<PlannedChunk> PlanChunks(TimeSpan start, TimeSpan audioEnd, TimeSpan maxChunkDuration)
+        {
+            if (maxChunkDuration <= ChunkBufferZone + ChunkLead + TimeSpan.FromSeconds(30))
+                throw new InvalidOperationException($"MaxChunkDuration ({maxChunkDuration}) is too short for the batches: it must be more than {ChunkBufferZone + ChunkLead + TimeSpan.FromSeconds(30)} (the overlap of the chunks, and some audio).");
+            var chunks = new List<PlannedChunk>();
+            var chunkStart = start;
+            while (chunkStart < audioEnd)
+            {
+                var chunkEnd = chunkStart + maxChunkDuration;
+                if (chunkEnd >= audioEnd)
+                {
+                    chunks.Add(new PlannedChunk(chunkStart, audioEnd, TimeSpan.MaxValue));
+                    break;
+                }
+                var keepUntil = chunkEnd - ChunkBufferZone;
+                chunks.Add(new PlannedChunk(chunkStart, chunkEnd, keepUntil));
+                chunkStart = keepUntil - ChunkLead;
+            }
+            return chunks;
+        }
+
+        /// <summary>
+        /// The subtitles of a chunk that are kept: the ones that start in its zone (keepFrom - KeepUntil), except the ones already transcribed
+        /// by the chunk before (in 'done'), a subtitle kept that it overlaps and that has:
+        /// - its text (ex. the end of a sentence that started before keepFrom, heard again);
+        /// - or, when it's mostly inside it (more than half of it), a similar text (60% of its pairs of characters: the same speech, cut
+        ///   differently). A different text inside a long subtitle is kept: someone else talking at the same time (ex. a short "うん").
+        ///   When in doubt, kept (a duplicate is seen in the review, a line lost is not).
+        /// Not a subtitle that only touches one kept: two chunks don't give the same time to the same moment (ex. the next sentence, 300 ms
+        /// before the end of the last one kept).
+        /// </summary>
+        internal static List<TimedItemWithMetadata> MergeChunkItems(
+            IReadOnlyList<TimedItemWithMetadata> done,
+            IReadOnlyList<TimedItemWithMetadata> chunkItems,
+            TimeSpan keepFrom,
+            TimeSpan keepUntil,
+            string metadataName,
+            out int nbOutside,
+            out int nbAlreadyDone)
+        {
+            static string Normalize(string text) => new string((text ?? string.Empty).Where(c => !char.IsWhiteSpace(c) && !char.IsPunctuation(c) && !char.IsSymbol(c)).ToArray());
+            static TimeSpan Overlap(TimedItemWithMetadata a, TimedItemWithMetadata b)
+            {
+                var overlap = TimeSpanExtensions.Min(a.EndTime, b.EndTime) - TimeSpanExtensions.Max(a.StartTime, b.StartTime);
+                return overlap > TimeSpan.Zero ? overlap : TimeSpan.Zero;
+            }
+            // (the share of the pairs of characters of 'text' that are in 'other'; a text of one character: none)
+            static double PairsInOther(string text, string other)
+            {
+                if (text.Length < 2)
+                    return 0;
+                var pairs = Enumerable.Range(0, text.Length - 1).Select(i => text.Substring(i, 2)).ToList();
+                return (double)pairs.Count(p => other.Contains(p, StringComparison.Ordinal)) / pairs.Count;
+            }
+
+            // (the subtitles done that can overlap this chunk: the end of the chunk before)
+            var neighbors = done.Where(d => d.EndTime > keepFrom - TimeSpan.FromMinutes(1)).ToList();
+            var inZone = chunkItems.Where(i => i.StartTime >= keepFrom && i.StartTime < keepUntil).ToList();
+            nbOutside = chunkItems.Count - inZone.Count;
+            var kept = new List<TimedItemWithMetadata>();
+            nbAlreadyDone = 0;
+            foreach (var item in inZone)
+            {
+                var text = Normalize(item.Metadata.Get(metadataName));
+                var isAlreadyDone = neighbors.Any(d =>
+                {
+                    var overlap = Overlap(d, item);
+                    if (overlap <= TimeSpan.Zero)
+                        return false;
+                    var doneText = Normalize(d.Metadata.Get(metadataName));
+                    if (text.Length > 0 && doneText.Contains(text, StringComparison.Ordinal))
+                        return true;
+                    // (when in doubt, kept: a duplicate is seen in the review, a line lost is not; ex. measured: "そうね" inside "そうだよ、..."
+                    //  is at 0.5, the same words spelled otherwise (kana / kanji) at 0.33)
+                    return overlap.Ticks * 2 > (item.EndTime - item.StartTime).Ticks && PairsInOther(text, doneText) >= 0.6;
+                });
+                if (isAlreadyDone)
+                    nbAlreadyDone++;
+                else
+                    kept.Add(item);
+            }
+            return kept;
+        }
+
+        /// <summary>
+        /// BatchMaxMBSize: the chunks planned in advance (PlanChunks), sent in batches (as many as fit in BatchMaxMBSize), their subtitles
+        /// merged in the order of the chunks (MergeChunkItems). Saved after each batch: a stop continues with the next one.
+        /// </summary>
+        private void TranscribeInBatches(
+            SubtitleGeneratorContext context,
+            Track transcription,
+            JobState jobState,
+            PcmAudio fullPcmAudio,
+            BinaryDataExtractorCachedCollection binaryDataExtractors,
+            DateTime processStartTime)
+        {
+            const double MB = 1024 * 1024;
+            var maxBytes = (long)(this.BatchMaxMBSize.Value * MB);
+            var keepFrom = jobState.KeepFrom ?? jobState.NextStartTime;
+            var chunks = PlanChunks(jobState.NextStartTime, fullPcmAudio.EndTime, this.MaxChunkDuration);
+            context.WriteInfo($"{chunks.Count} chunk(s) planned, sent in batches of at most {this.BatchMaxMBSize:0.#} MB.");
+
+            var index = 0;
+            var isStopAfterRequested = false;
+            while (index < chunks.Count)
+            {
+                // (safe point: the previous batch is saved)
+                if (isStopAfterRequested)
+                {
+                    throw new UserStoppedWorkerException("Stopped after the request, as asked by the user.");
+                }
+                context.PauseIfClosing();
+
+                // The chunks of this batch: as many as fit in BatchMaxMBSize (at least one)
+                var batch = new List<(PlannedChunk Chunk, AIRequest Request)>();
+                long batchBytes = 0;
+                context.RunStep($"Prepare the batch from {GetChunkName(index + 1, chunks[index].Timing, fullPcmAudio.EndTime)}", _ =>
+                {
+                    while (index + batch.Count < chunks.Count)
+                    {
+                        var chunk = chunks[index + batch.Count];
+                        var request = CreateRequestForFullAudio(context, processStartTime, index + batch.Count + 1, chunk.Timing, binaryDataExtractors);
+                        var size = request.SystemParts.Concat(request.UserParts).Sum(p => p.EstimatedRequestBytes);
+                        if (size > maxBytes)
+                            throw new Exception($"'{this.Id}': one chunk is {size / MB:0.0} MB, more than BatchMaxMBSize ({this.BatchMaxMBSize:0.#} MB): lower MaxChunkDuration or raise BatchMaxMBSize.");
+                        if (batch.Count > 0 && batchBytes + size > maxBytes)
+                            break;
+                        batchBytes += size;
+                        batch.Add((chunk, request));
+                    }
+                    context.WriteInfo($"  {batch.Count} chunk(s), {batchBytes / MB:0.0} MB.");
+                });
+                // A pause asked while the batch was being prepared: it waits here, before it's sent.
+                context.PauseIfClosing();
+
+                var first = batch[0].Chunk;
+                var last = batch[batch.Count - 1].Chunk;
+                var name = batch.Count == 1
+                    ? GetChunkName(index + 1, first.Timing, fullPcmAudio.EndTime)
+                    : $"chunks #{index + 1} to #{index + batch.Count}, {first.Start:hh\\:mm\\:ss} to {last.End:hh\\:mm\\:ss} of {fullPcmAudio.EndTime:hh\\:mm\\:ss}";
+                var responses = SendRequests(context, batch.Select(b => b.Request).ToArray(), name, out isStopAfterRequested);
+                if (responses.Length != batch.Count)
+                    throw new Exception($"'{this.Id}': {batch.Count} chunk(s) sent, {responses.Length} response(s) received.");
+
+                // The subtitles, in the order of the chunks (each chunk: compared with what the chunk before kept)
+                for (var i = 0; i < batch.Count; i++)
+                {
+                    var (chunk, _) = batch[i];
+                    var response = responses[i];
+                    AddChunkInfoToCost(response, chunk.Timing);
+                    var chunkItems = context.RunStep(
+                        $"Read the response of {GetChunkName(index + i + 1, chunk.Timing, fullPcmAudio.EndTime)}",
+                        _ => HandleResponse(context, transcription, response, chunk.Start, chunk.End));
+                    var kept = MergeChunkItems(transcription.Items, chunkItems, keepFrom, chunk.KeepUntil, this.MetadataProduced, out var nbOutside, out var nbAlreadyDone);
+                    transcription.Items.AddRange(kept);
+                    context.WriteInfo($"Chunk #{index + i + 1}: {kept.Count} subtitle(s) kept, {nbOutside} outside of its zone (done by the chunk before / after), {nbAlreadyDone} already kept by the chunk before.");
+                    keepFrom = chunk.KeepUntil;
+                }
+
+                index += batch.Count;
+                context.WriteInfo($"Current number of subtitles: {transcription.Items.Count}");
+                jobState.NextStartTime = index < chunks.Count ? chunks[index].Start : fullPcmAudio.EndTime;
+                jobState.KeepFrom = index < chunks.Count ? keepFrom : (TimeSpan?)null;
+                context.WIP.Save();
+            }
+        }
+
+        private static string GetChunkName(int number, ITiming timing, TimeSpan audioEnd)
+            => $"chunk #{number}, {timing.StartTime:hh\\:mm\\:ss} to {timing.EndTime:hh\\:mm\\:ss} of {audioEnd:hh\\:mm\\:ss}";
+
+        /// <summary>Sends the requests (one call: a batch when there are several), in an 'AI request' task that can be stopped / paused after.</summary>
+        private AIResponse[] SendRequests(SubtitleGeneratorContext context, AIRequest[] requests, string name, out bool isStopAfterRequested)
+        {
+            AIResponse[] responses;
+            // (the name of the transcription is already the name of the parent task)
+            using (var requestNode = context.BeginTask("AI request", name))
+            {
+                requestNode.SetCancellable(AIEngineAPI.StopNowHint);
+                requestNode.SetPauseAfterSupported();
+                requestNode.SetStopNowWarning(AIEngineAPI.StopNowCostWarning);
+                try
+                {
+                    responses = this.Engine.Execute(context, requests);
+                    isStopAfterRequested = requestNode.IsStopAfterRequested;
+                }
+                catch (UserStoppedWorkerException)
+                {
+                    requestNode.SetState(TaskState.Cancelled, "stopped by the user");
+                    throw;
+                }
+                catch (NeedsUserException ex)
+                {
+                    // (not sent: the step waits for the user, ex. an API key)
+                    requestNode.SetState(TaskState.Skipped, ex.Message);
+                    throw;
+                }
+                catch (NotSupportedException ex) when (requests.Length > 1)
+                {
+                    requestNode.Fail(ex.Message);
+                    throw new Exception($"'{this.Id}': the engine can't send several chunks in one call ({ex.Message}). Use an engine that sends a batch " +
+                        "(Google with UseBatchMode), or set BatchMaxMBSize to null (one chunk at a time).", ex);
+                }
+                catch (Exception ex)
+                {
+                    requestNode.Fail(ex.Message);
+                    throw;
+                }
+            }
+            foreach (var response in responses)
+            {
+                if (response.AssistantMessage == null)
+                {
+                    throw new Exception($"'{this.GetType().Name}' does not support AIEngine type '{this.Engine.GetType().Name}'.");
+                }
+            }
+            return responses;
+        }
+
+        private static void AddChunkInfoToCost(AIResponse response, ITiming chunkTiming)
+        {
+            if (response.Cost != null)
+            {
+                dynamic customInfos = response.Cost.CustomInfos ?? new ExpandoObject();
+                customInfos.ChunkStartTime = $"{chunkTiming.StartTime:hh\\:mm\\:ss\\.fff}";
+                customInfos.ChunkEndTime = $"{chunkTiming.EndTime:hh\\:mm\\:ss\\.fff}";
+                customInfos.Duration = $"{chunkTiming.Duration:hh\\:mm\\:ss\\.fff}";
+                response.Cost.CustomInfos = customInfos;
+            }
         }
 
         private AIRequest CreateRequestForFullAudio(
@@ -252,7 +496,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             public string EndTime { get; set; }
         }
 
-        private void HandleResponse(
+        /// <summary>The subtitles of a response (all of them, or an error): the caller keeps the ones it wants. Its costs are added to the transcription.</summary>
+        private List<TimedItemWithMetadata> HandleResponse(
                    SubtitleGeneratorContext context,
                    Track transcription,
                    AIResponse response,
@@ -361,12 +606,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                         }
                     }
 
-                    // --- SUCCESS --- 
-                    // Only commit to the main transcription if the entire chunk was parsed perfectly
-                    transcription.Items.AddRange(pendingItems);
+                    // --- SUCCESS ---
+                    // (the entire chunk was parsed: the caller adds the subtitles it keeps)
                     response.Cost.NbItemsInResponse += pendingItems.Count;
-
-                    break; // Exit the retry loop
+                    return pendingItems;
                 }
                 catch (Exception ex)
                 {

@@ -95,6 +95,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 : engine is AIEngineAPI api ? new[] { api }
                 : Enumerable.Empty<AIEngineAPI>();
 
+        /// <summary>All the engines that call an API in a configuration: the ones of its steps (enabled or not) and its shared objects.</summary>
+        private static IEnumerable<AIEngineAPI> GetAllApiEngines(SubtitleGeneratorConfig config)
+            => (config.Workers ?? Array.Empty<SubtitleWorker>()).Where(w => w != null).SelectMany(GetEngines)
+                .Concat((config.SharedObjects ?? Array.Empty<object>()).OfType<AIEngine>())
+                .SelectMany(GetApiEngines);
+
         public object GetInfo()
         {
             var workflows = LoadWorkflows();
@@ -136,6 +142,22 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 workflows = g.Workflows.ToArray()
             }).ToArray();
 
+            // (every key the configuration knows: the ones of all its engines (the shared objects too, ex. a Poe engine no step uses yet), for
+            // the 'API keys' window of the page: set in advance, replaced; the workflows that use each one now)
+            var allKeys = workflows.Where(w => w.Config != null)
+                .SelectMany(w => GetAllApiEngines(w.Config))
+                .Select(e => e.APIKeyName)
+                .Where(n => !string.IsNullOrEmpty(n))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .Select(n => new
+                {
+                    name = n,
+                    present = !string.IsNullOrEmpty(r_privateConfig.GetValue(n)),
+                    workflows = keyGroups.Where(g => g.Names.Contains(n, StringComparer.OrdinalIgnoreCase)).SelectMany(g => g.Workflows).Distinct().ToArray()
+                })
+                .ToArray();
+
             var whisperConfigured = whisperPath != null && !Choice.IsPlaceholder(whisperPath);
             var whisperExists = whisperConfigured && File.Exists(whisperPath);
             whisperModel = string.IsNullOrWhiteSpace(whisperModel) ? null : whisperModel.Trim();
@@ -151,6 +173,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     whisper = whisperWorkflows.Contains(w.Folder)
                 }).ToArray(),
                 keys,
+                allKeys,
                 whisper = whisperWorkflows.Count == 0 ? null : new
                 {
                     workflows = whisperWorkflows.ToArray(),
@@ -201,13 +224,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             var key = string.IsNullOrWhiteSpace(value) ? r_privateConfig.GetValue(name) : value.Trim();
             if (string.IsNullOrEmpty(key))
                 return new { ok = false, message = "No key to test: enter it first." };
-            var engine = LoadWorkflows().Where(w => w.Config != null)
-                .SelectMany(w => GetPossibleSteps(w.Config))
-                .SelectMany(GetEngines)
-                .SelectMany(GetApiEngines)
+            // (the engine of a step that will run first; otherwise any engine of the configuration with this key, ex. a Poe engine no step
+            // uses yet: the key set in advance)
+            var configs = LoadWorkflows().Where(w => w.Config != null).Select(w => w.Config).ToList();
+            var engine = configs.SelectMany(GetPossibleSteps).SelectMany(GetEngines).SelectMany(GetApiEngines)
+                .Concat(configs.SelectMany(GetAllApiEngines))
                 .FirstOrDefault(e => string.Equals(e.APIKeyName, name, StringComparison.OrdinalIgnoreCase));
             if (engine == null)
-                return new { ok = false, message = $"No step of the workflows uses '{name}': nothing to test it with." };
+                return new { ok = false, message = $"No engine of the configuration uses '{name}': nothing to test it with." };
             using var request = engine.CreateKeyCheckRequest(key);
             if (request == null)
                 return new { ok = (bool?)null, message = $"Can't be checked for free with {engine.ToolName}: it's checked by the first request of a scene." };

@@ -19,7 +19,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         {
         }
 
-        [ConfigDoc("The Id of the track translated (ex. \"transcription-from-whisper\", or the name given by a choice, ex. \"speech-transcription\").")]
+        [ConfigDoc("The Id of the track translated (ex. \"transcription-from-whisper\", or the name given by a choice, ex. \"audio-transcription\").")]
         [JsonProperty(Order = 20, Required = Required.Always)]
         public string SourceId { get; set; }
         [ConfigDoc("The metadata of each item that is translated (ex. \"VoiceText\").")]

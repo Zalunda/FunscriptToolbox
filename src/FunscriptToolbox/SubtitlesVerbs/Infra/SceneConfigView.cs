@@ -37,8 +37,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         /// The lists merged by key in the override files whose values can be changed in the 'Config' tab, by the name of their property: the
         /// key of their items (see SubtitleGeneratorConfigLoader, its merge rules). null: a list replaced as a whole.
         /// </summary>
-        private static string KeyedListKey(string propertyName)
-            => string.Equals(propertyName, nameof(Processors.Choice.Choices), StringComparison.OrdinalIgnoreCase) ? nameof(Processors.ChoiceOption.Id) : null;
+        private static string KeyedListKey(string propertyName) => SubtitleGeneratorConfigLoader.GetListKey(propertyName);
 
         public object GetWorkerConfig(string workerKey)
         {
@@ -88,6 +87,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         private class LoadedTree
         {
             public string Title { get; set; }
+            /// <summary>The DisplayName of the step (null: none, or the whole configuration).</summary>
+            public string Label { get; set; }
             public SubtitleGeneratorConfigWithSources Loaded { get; set; }
             public object[] Sources { get; set; }
             public Node Tree { get; set; }
@@ -101,10 +102,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         private static object ToResult(LoadedTree loaded, string runningHash)
         {
             if (loaded.Tree == null)
-                return new { title = loaded.Title, error = loaded.Error, sources = loaded.Sources };
+                return new { title = loaded.Title, label = loaded.Label, error = loaded.Error, sources = loaded.Sources };
             return new
             {
                 title = loaded.Title,
+                label = loaded.Label,
                 error = loaded.Error,
                 // (the scene uses the configuration it read when it started: a change is used after a 'Retry')
                 changed = loaded.Loaded.Config != null && runningHash != null && loaded.Loaded.Config.MergedConfigHash != runningHash,
@@ -155,7 +157,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
         private static LoadedTree LoadTree(string baseConfigPath, string targetFullPath, SubtitleWorker runningWorker)
         {
-            var result = LoadSources(baseConfigPath, targetFullPath, runningWorker.DisplayName);
+            var result = LoadSources(baseConfigPath, targetFullPath, runningWorker.TypeAndId);
             var loaded = result.Loaded;
             if (loaded.Merged == null)
                 return result;
@@ -187,8 +189,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             }
 
             result.WorkerId = GetItemLabel(workerJson);
+            // (its DisplayName as in the files now (it can have changed since the scene started))
+            result.Label = workerObject != null ? workerObject.DisplayName : runningWorker.DisplayName;
             var builder = new TreeBuilder(loaded.Merged, loaded.Config);
-            result.Tree = builder.Build(runningWorker.DisplayName, workerJson, workerObject, runningWorker.GetType(), 0);
+            result.Tree = builder.Build(runningWorker.TypeAndId, workerJson, workerObject, runningWorker.GetType(), 0);
             result.Choices = builder.Choices;
             return result;
         }
@@ -247,8 +251,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 // The value, and the containers on its way (from the step)
                 var chain = FindChain(before.Tree, request.Path);
                 var leaf = chain[chain.Count - 1];
+                // (a list / a dictionary changed: an item added, removed, moved..., see ConfigChangeRequest.ListOp)
+                if (request.ListOp != null)
+                    return ApplyListOp(load, isWhole, runningHash, request, before, chain);
                 var isObjectProperty = leaf.ObjectChoices != null;
-                if (leaf.Kind != "val" && !isObjectProperty)
+                // (a list of texts: changed with "setList" (ListOp), but removed from a file like a value)
+                if (leaf.Kind != "val" && !isObjectProperty && !(leaf.EditType == "list" && request.Remove))
                     throw new ConfigChangeException("Only a value, or the object of a property that has choices, can be changed (not a list).");
                 if (request.IsObjectChange && !isObjectProperty)
                     throw new ConfigChangeException("This property has no objects to choose from.");
@@ -451,6 +459,215 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
             /// <summary>A '.override.user.config' written (with the comment lines at its top).</summary>
             private static void WriteConfigFile(string filePath, JObject file) => SubtitleGeneratorConfigLoader.WriteUserConfigFile(filePath, file);
+
+            /// <summary>
+            /// A change of a list merged by key, of a dictionary of simple values, or of a list of texts (see ConfigChangeRequest.ListOp): written
+            /// in a '.override.user.config' as small changes (an item / a key with its key, "$remove", "$insertBefore" / "$insertAfter"), not
+            /// the whole list, so a new version of the list (a new main configuration) is still used, with them. Like a value: refused when the
+            /// configuration can't be read anymore after it (the file put back).
+            /// </summary>
+            private static object ApplyListOp(Func<LoadedTree> load, bool isWhole, string runningHash, ConfigChangeRequest request, LoadedTree before, List<Node> chain)
+            {
+                var leaf = chain[chain.Count - 1];
+                var op = request.ListOp;
+                var isDictOp = op == "addKey" || op == "removeKey" || op == "revertKey";
+                if (op == "setList" ? leaf.EditType != "list" : isDictOp ? leaf.DictValue == null : leaf.Kind != "arr" || leaf.ListKey == null)
+                    throw new ConfigChangeException(op == "setList" ? "This is not a list of texts."
+                        : isDictOp ? "This is not a dictionary of simple values."
+                        : "This list is replaced as a whole by an override: its items can't be changed one by one here.");
+                var source = before.Loaded.Sources.FirstOrDefault(s => s.Level == request.Level && s.Kind == ConfigSource.KindUserOverride)
+                    ?? throw new ConfigChangeException($"'{request.Level}' is not a '.override.user.config' of this scene: only those can be changed (the other files are replaced by a new version).");
+
+                // Where the list / the dictionary is written: in its parent (the step, a shared object, the root...)
+                var containers = chain.Take(chain.Count - 1).ToList();
+                var (stepPlace, firstInside) = isWhole
+                    ? GetWholePlace(before, containers)
+                    : (before.WorkerId == null ? null : new Place(
+                        nameof(SubtitleGeneratorConfig.Workers), "Id", before.WorkerId, containers.Skip(1).ToList(), shared: false), 0);
+                var sharedPlace = Enumerable.Range(firstInside, containers.Count - firstInside).Reverse()
+                    .Where(i => containers[i].Reference != null)
+                    .Select(i => new Place(nameof(SubtitleGeneratorConfig.SharedObjects), "$id", containers[i].Reference, containers.Skip(i + 1).ToList(), shared: true))
+                    .FirstOrDefault();
+                var place = request.Shared
+                    ? sharedPlace ?? throw new ConfigChangeException("This is not in a shared object.")
+                    : stepPlace ?? throw new ConfigChangeException("The id of this step is not known.");
+                if (!IsWritablePath(place.Path))
+                    throw new ConfigChangeException("This is inside a list replaced as a whole by an override: it can't be changed here.");
+
+                var filePath = source.FilePath;
+                var previousText = File.Exists(filePath) ? File.ReadAllText(filePath) : null;
+                var file = previousText == null ? new JObject() : SubtitleGeneratorConfigLoader.ReadConfigFile(filePath);
+                var key = request.ItemKey?.Trim();
+                if (op != "setList" && string.IsNullOrEmpty(key))
+                    throw new ConfigChangeException("Which item? Its key is missing.");
+                static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+                if (op == "setList")
+                {
+                    Set(file, place, leaf.Name, new JArray((request.Values ?? Array.Empty<string>()).Select(v => v?.Trim()).Where(v => !string.IsNullOrEmpty(v))));
+                }
+                else if (isDictOp)
+                {
+                    // (the keys: in the dictionary itself, in the file)
+                    var dictPlace = new Place(place.RootArray, place.RootKey, place.RootId, place.Path.Concat(new[] { leaf }).ToList(), place.Shared);
+                    var keyNode = leaf.Children?.FirstOrDefault(c => Same(c.Name, key));
+                    if (op == "revertKey")
+                    {
+                        if (!TryRemove(file, dictPlace, key))
+                            throw new ConfigChangeException($"Nothing is written for '{key}' in {request.Level}.");
+                    }
+                    else if (op == "addKey")
+                    {
+                        if (keyNode != null)
+                            throw new ConfigChangeException($"'{key}' is already there: change its value.");
+                        if (leaf.DictKeys != null && !leaf.DictKeys.Any(k => Same(k, key)))
+                            throw new ConfigChangeException($"Expected one of: {string.Join(", ", leaf.DictKeys)}.");
+                        Set(file, dictPlace, leaf.DictKeys?.First(k => Same(k, key)) ?? key, ParseValue(leaf.DictValue, request.Value));
+                    }
+                    else
+                    {
+                        if (keyNode == null)
+                            throw new ConfigChangeException($"'{key}' is not there.");
+                        // (added by this file (no file read before has it): removed from it; otherwise written as removed, what this
+                        // file wrote for it replaced)
+                        if ((keyNode.History?.FirstOrDefault()?.Level ?? keyNode.Level) == request.Level)
+                            TryRemove(file, dictPlace, key);
+                        else
+                            Set(file, dictPlace, keyNode.Name, new JObject { [SubtitleGeneratorConfigLoader.RemoveMarker] = true });
+                    }
+                }
+                else
+                {
+                    var listKey = leaf.ListKey;
+                    string KeyOf(JObject o) => o.Property(listKey, StringComparison.OrdinalIgnoreCase)?.Value is JValue v && v.Type == JTokenType.String ? (string)v : null;
+                    var parent = Navigate(FindRoot(file, place.RootArray, place.RootKey, place.RootId, create: true), place, create: true)[^1].Obj;
+                    var property = parent.Property(leaf.Name, StringComparison.OrdinalIgnoreCase);
+                    if (!(property?.Value is JArray array))
+                    {
+                        array = new JArray();
+                        if (property != null) property.Value = array; else parent.Add(new JProperty(leaf.Name, array));
+                    }
+                    if (array.Any(t => !(t is JObject o) || KeyOf(o) == null))
+                        throw new ConfigChangeException($"In {request.Level}, this list is written as a whole (its items have no '{listKey}'): change it in the file.");
+                    var entry = array.OfType<JObject>().FirstOrDefault(o => Same(KeyOf(o), key));
+                    var merged = leaf.Children?.FirstOrDefault(c => Same(GetItemKeyValue(leaf, c), key));
+                    switch (op)
+                    {
+                        case "add":
+                            if (merged != null)
+                                throw new ConfigChangeException($"There is already an item '{key}'.");
+                            if (entry != null)
+                                throw new ConfigChangeException($"'{key}' is removed by {request.Level}: put it back (↶) instead.");
+                            var item = new JObject { [listKey] = key };
+                            foreach (var field in leaf.ItemFields ?? new List<Node>())
+                            {
+                                if (Same(field.Name, listKey))
+                                    continue;
+                                var text = request.Fields?.FirstOrDefault(f => Same(f.Key, field.Name)).Value;
+                                if (string.IsNullOrWhiteSpace(text))
+                                {
+                                    if (field.NotNull == true)
+                                        throw new ConfigChangeException($"'{field.Name}' is needed.");
+                                    continue;
+                                }
+                                item[field.Name] = field.EditType == "list"
+                                    ? new JArray(text.Replace("\r\n", "\n").Split('\n').Select(s => s.Trim()).Where(s => s.Length > 0))
+                                    : ParseValue(field, text);
+                            }
+                            if (!string.IsNullOrEmpty(request.Target))
+                                item[request.After ? SubtitleGeneratorConfigLoader.InsertAfterMarker : SubtitleGeneratorConfigLoader.InsertBeforeMarker] = request.Target;
+                            array.Add(item);
+                            break;
+                        case "remove":
+                            if (merged == null)
+                                throw new ConfigChangeException($"There is no item '{key}'.");
+                            // (added by this file: deleted from it; otherwise written as removed, what this file changed in it with it)
+                            // (where it's defined: the level of its key, see IsKey; not the last file that changed it)
+                            entry?.Remove();
+                            var definedAt = merged.Children?.FirstOrDefault(c => c.IsKey == true)?.Level ?? merged.Level;
+                            if (definedAt != request.Level)
+                                array.Add(new JObject { [listKey] = GetItemKeyValue(leaf, merged), [SubtitleGeneratorConfigLoader.RemoveMarker] = true });
+                            break;
+                        case "move":
+                            if (merged == null)
+                                throw new ConfigChangeException($"There is no item '{key}'.");
+                            if (string.IsNullOrEmpty(request.Target) || Same(request.Target, key))
+                                throw new ConfigChangeException("Moved next to which item?");
+                            if (entry == null)
+                            {
+                                entry = new JObject { [listKey] = GetItemKeyValue(leaf, merged) };
+                                array.Add(entry);
+                            }
+                            entry.Remove(SubtitleGeneratorConfigLoader.InsertBeforeMarker);
+                            entry.Remove(SubtitleGeneratorConfigLoader.InsertAfterMarker);
+                            entry[request.After ? SubtitleGeneratorConfigLoader.InsertAfterMarker : SubtitleGeneratorConfigLoader.InsertBeforeMarker] = request.Target;
+                            break;
+                        case "revert":
+                            if (entry == null)
+                                throw new ConfigChangeException($"Nothing is written for '{key}' in {request.Level}.");
+                            entry.Remove();
+                            break;
+                        default:
+                            throw new ConfigChangeException($"Unknown change '{op}'.");
+                    }
+                    // (nothing left in the list: removed, and what was only there for it)
+                    if (array.Count == 0)
+                        TryRemove(file, place, leaf.Name);
+                }
+
+                if (previousText != null)
+                    File.WriteAllText(filePath + ".bak", previousText, new System.Text.UTF8Encoding(true));
+                WriteConfigFile(filePath, file);
+                var after = load();
+                if (after.Tree == null || (after.Error != null && before.Error == null))
+                {
+                    RestoreFile(filePath, previousText);
+                    throw new ConfigChangeException($"Not saved: with this change, the configuration can't be read anymore: {after.Error}");
+                }
+                // (written, but without effect, ex. an item removed in a file read before the one that adds it: put back, refused)
+                var noEffect = GetListOpNoEffect(TryFindChain(after.Tree, request.Path)?.LastOrDefault(), request, key);
+                if (noEffect != null)
+                {
+                    RestoreFile(filePath, previousText);
+                    throw new ConfigChangeException($"Not saved: {noEffect} (a file read after {request.Level} decides it? Choose another file in 'In').");
+                }
+                return new
+                {
+                    ok = true,
+                    file = Path.GetFileName(filePath),
+                    warning = (string)null,
+                    config = ToResult(after, runningHash)
+                };
+            }
+
+            /// <summary>What a change of a list / a dictionary was meant to do and didn't, in the configuration read again; null: done (or nothing to check).</summary>
+            private static string GetListOpNoEffect(Node leafAfter, ConfigChangeRequest request, string key)
+            {
+                var op = request.ListOp;
+                if (op == "setList" || op == "revert" || op == "revertKey")
+                    return null;
+                if (leafAfter == null)
+                    return "the list is not there anymore";
+                static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+                var keys = (leafAfter.Children ?? new List<Node>())
+                    .Select(c => op.EndsWith("Key") ? c.Name : GetItemKeyValue(leafAfter, c))
+                    .ToList();
+                var at = keys.FindIndex(k => Same(k, key));
+                switch (op)
+                {
+                    case "add":
+                    case "addKey":
+                        return at < 0 ? $"'{key}' is not in the list" : null;
+                    case "remove":
+                    case "removeKey":
+                        return at >= 0 ? $"'{key}' is still in the list" : null;
+                    case "move":
+                        var target = keys.FindIndex(k => Same(k, request.Target));
+                        return at < 0 || target < 0 || at != (request.After ? target + 1 : target - 1) ? $"'{key}' is not {(request.After ? "after" : "before")} '{request.Target}'" : null;
+                    default:
+                        return null;
+                }
+            }
 
             /// <summary>
             /// The edits of a prompt ('my-edit-...' in its Transforms) removed from this place of the file (an empty Transforms too). Returns false
@@ -901,6 +1118,25 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             [JsonProperty("lk", NullValueHandling = NullValueHandling.Ignore)]
             public string ListKey { get; set; }
 
+            /// <summary>
+            /// A list merged by key / a dictionary: what an override file removed from it ({ "$remove": true }), by its key, with the level of
+            /// the file (see SubtitleGeneratorConfigLoader.RemovedEntry): shown in the 'Config' tab, '↶' puts it back.
+            /// </summary>
+            [JsonProperty("rm", NullValueHandling = NullValueHandling.Ignore)]
+            public List<RemovedItem> Removed { get; set; }
+
+            /// <summary>A list merged by key: the fields of a new item (the form of '+' in the 'Config' tab), each with its EditType / Options.</summary>
+            [JsonProperty("if", NullValueHandling = NullValueHandling.Ignore)]
+            public List<Node> ItemFields { get; set; }
+
+            /// <summary>A dictionary of simple values: how the value of a new key is edited ('+ key' in the 'Config' tab).</summary>
+            [JsonProperty("dv", NullValueHandling = NullValueHandling.Ignore)]
+            public Node DictValue { get; set; }
+
+            /// <summary>A dictionary whose keys are a fixed set (an enum, ex. the codes of 'Validations'): all of them.</summary>
+            [JsonProperty("dk", NullValueHandling = NullValueHandling.Ignore)]
+            public string[] DictKeys { get; set; }
+
             /// <summary>What the value doesn't say (ex. the 'Enabled' of a step decided by a choice, see Choice).</summary>
             [JsonProperty("note", NullValueHandling = NullValueHandling.Ignore)]
             public string Note { get; set; }
@@ -930,6 +1166,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         }
 
         /// <summary>The documentation of a type ('$type') that can be chosen (see ObjectChoiceList.TypeDocs).</summary>
+        /// <summary>What an override file removed from a list / a dictionary (see Node.Removed).</summary>
+        public class RemovedItem
+        {
+            [JsonProperty("k")]
+            public string Key { get; set; }
+            [JsonProperty("lv", NullValueHandling = NullValueHandling.Ignore)]
+            public string Level { get; set; }
+        }
+
         public class TypeDocItem
         {
             [JsonProperty("type")]
@@ -1368,6 +1613,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                         continue;
                     var value = obj == null ? null : property.ValueProvider.GetValue(obj);
                     var child = WithDoc(Build(jsonProperty?.Name ?? property.PropertyName, jsonProperty?.Value, value, property.PropertyType, depth + 1), property);
+                    // (a list: merged by the key of its items, or replaced as a whole, see SubtitleGeneratorConfigLoader.GetListKey; the form
+                    //  of a new item only for a list merged by key)
+                    if (child.Kind == "arr")
+                    {
+                        child.ListKey = KeyedListKey(property.PropertyName);
+                        if (child.ListKey == null)
+                            child.ItemFields = null;
+                    }
                     if (IsItemKey(obj?.GetType() ?? contract.UnderlyingType, property.PropertyName) && child.Kind == "val")
                     {
                         // (repeated by every file that changes the item: where the item is defined, not a chain of overrides)
@@ -1388,8 +1641,6 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             /// </summary>
             private void AddChoiceInfo(Node child, object obj, string propertyName)
             {
-                if (obj is Processors.Choice && propertyName == nameof(Processors.Choice.Choices) && child.Kind == "arr")
-                    child.ListKey = KeyedListKey(propertyName);
                 if (child.Kind != "val")
                     return;
                 if (obj is Processors.Choice choiceObject && propertyName == nameof(Processors.Choice.Selected))
@@ -1461,7 +1712,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 return itemType != null
                     && ((typeof(SubtitleWorker).IsAssignableFrom(itemType) && propertyName == nameof(SubtitleWorker.Id))
                         || (itemType == typeof(Processors.ChoiceOption) && propertyName == nameof(Processors.ChoiceOption.Id))
-                        || (typeof(BinaryDataExtractor).IsAssignableFrom(itemType) && propertyName == nameof(BinaryDataExtractor.OutputFieldName)));
+                        || (typeof(BinaryDataExtractor).IsAssignableFrom(itemType) && propertyName == nameof(BinaryDataExtractor.OutputFieldName))
+                        // (the items of the lists found by their 'Name', see SubtitleGeneratorConfigLoader.NamedList)
+                        || (propertyName == "Name" && (typeof(Processors.TranscriberAudioFullAI.TranscriptioToIgnorePattern).IsAssignableFrom(itemType)
+                            || itemType == typeof(Processors.TransformSubtitleConformer.SplitPattern)
+                            || itemType == typeof(FunscriptToolbox.Core.SubtitleToInject)
+                            || itemType == typeof(ScenePriorityRule))));
             }
 
             private void BuildDictionary(Node node, JObject json, IDictionary obj, JsonDictionaryContract contract, int depth)
@@ -1486,6 +1742,21 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                         ? Build(name, jsonProperty.Value, null, null, depth + 1)
                         : Build(name, jsonProperty?.Value, value, contract.DictionaryValueType, depth + 1));
                 }
+                // (a dictionary of simple values, ex. 'MetadataInContextLimits': a new key can be added; the keys removed by an override file.
+                //  Not the ones of objects, ex. 'Settings' of a choice, nor 'Transforms' of a prompt (its own editor))
+                if (!anyValue && contract.DictionaryValueType != typeof(PromptTransform))
+                {
+                    var valueNode = new Node { Name = "value", Kind = "val" };
+                    SetEditType(valueNode, contract.DictionaryValueType, null);
+                    if (valueNode.EditType != "any")
+                    {
+                        node.DictValue = valueNode;
+                        var keyType = Nullable.GetUnderlyingType(contract.DictionaryKeyType) ?? contract.DictionaryKeyType;
+                        if (keyType != null && keyType.IsEnum)
+                            node.DictKeys = Enum.GetNames(keyType);
+                        node.Removed = GetRemoved(json);
+                    }
+                }
             }
 
             private void BuildArray(Node node, JArray json, IEnumerable obj, JsonArrayContract contract, int depth)
@@ -1498,11 +1769,56 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 {
                     var itemJson = json != null && i < json.Count ? json[i] : null;
                     var itemObj = i < objItems.Count ? objItems[i] : null;
+                    // (an item of a list merged by 'Name' (ex. SplitPatterns): its name)
                     var label = itemObj is SubtitleWorker worker
-                        ? worker.DisplayName
-                        : (itemJson is JObject itemObject ? GetItemLabel(itemObject) : null);
+                        ? worker.TypeAndId
+                        : (itemJson is JObject itemObject ? GetItemLabel(itemObject)
+                            ?? (itemObject.Property("Name", StringComparison.OrdinalIgnoreCase)?.Value is JValue nameValue && nameValue.Type == JTokenType.String ? (string)nameValue : null) : null);
                     node.Children.Add(Build($"[{i}]" + (label == null ? string.Empty : $" {label}"), itemJson, itemObj, contract.CollectionItemType, depth + 1));
                 }
+                // (a list of texts, ex. 'NameTags': edited as a whole, one per line)
+                if (contract.CollectionItemType == typeof(string))
+                    node.EditType = "list";
+                node.Removed = GetRemoved(json);
+                // (the options of a choice: the structure of the workflow, changed in the files, not here; their values can still be changed)
+                node.ItemFields = contract.CollectionItemType == typeof(Processors.ChoiceOption) ? null : GetItemFields(contract.CollectionItemType);
+            }
+
+            /// <summary>What override files removed from this list / object (see SubtitleGeneratorConfigLoader.RemovedEntry), null: nothing.</summary>
+            private static List<RemovedItem> GetRemoved(JToken json)
+            {
+                var removed = json?.Annotations<SubtitleGeneratorConfigLoader.RemovedEntry>()
+                    .Select(r => new RemovedItem { Key = r.Key, Level = r.Source?.Level })
+                    .ToList();
+                return removed?.Count > 0 ? removed : null;
+            }
+
+            /// <summary>
+            /// The fields of a new item of a list (the form of '+'): its properties with a simple value (a text, a number, a choice, a list of
+            /// texts...), with how they're edited. Null: not an item that can be created there (ex. several types possible).
+            /// </summary>
+            private List<Node> GetItemFields(Type itemType)
+            {
+                if (itemType == null || itemType.IsAbstract || itemType.IsInterface || itemType == typeof(string) || itemType.IsPrimitive)
+                    return null;
+                if (!(rs_contracts.ResolveContract(itemType) is JsonObjectContract itemContract))
+                    return null;
+                var fields = new List<Node>();
+                foreach (var property in itemContract.Properties.Where(p => !p.Ignored && p.Writable && !p.PropertyName.StartsWith("$")))
+                {
+                    var field = new Node { Name = property.PropertyName, Kind = "val" };
+                    if (property.PropertyType == typeof(string[]) || property.PropertyType == typeof(List<string>))
+                        field.EditType = "list";
+                    else
+                    {
+                        SetEditType(field, property.PropertyType, null);
+                        if (field.EditType == "any")
+                            continue;   // (an object: not in the form)
+                    }
+                    field.NotNull = property.Required == Required.Always || property.Required == Required.DisallowNull ? true : (bool?)null;
+                    fields.Add(WithDoc(field, property));
+                }
+                return fields.Count > 0 ? fields : null;
             }
 
             /// <summary>Only the JSON (no class to read it with, ex. the 'RequestBodyExtension' sent as is to an AI).</summary>

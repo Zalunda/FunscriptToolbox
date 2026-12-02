@@ -63,6 +63,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// </summary>
         public SceneStage[] Stages { get; set; } = Array.Empty<SceneStage>();
 
+        /// <summary>
+        /// The names shown for the steps (their DisplayName), by the name of their task ("Class 'id'"): the lines of a scene in the page
+        /// (the task tree keeps the names of the tasks). A step without DisplayName: not in it.
+        /// </summary>
+        public Dictionary<string, string> StepDisplayNames { get; set; } = new Dictionary<string, string>();
+
         /// <summary>The priority of the scene on the shared resources (0 = the highest, see SubtitleGeneratorGlobalSharedSettings.ScenePriorities).</summary>
         public int PriorityLevel { get; set; }
 

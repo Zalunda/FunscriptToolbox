@@ -15,16 +15,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
     /// </summary>
     [ConfigDoc("A choice between several ways of doing something (Choices): the steps of the choice made (Selected) run, a step that is only in the other choices " +
         "doesn't (whatever its 'Enabled'), and the Settings of the choice made are applied to the steps. To do it another way, only Selected changes " +
-        "(ex. in an override: { \"Id\": \"speech-transcription-choice\", \"Selected\": \"google\" }). With an OutputId, the next steps use that name for " +
+        "(ex. in an override: { \"Id\": \"audio-transcription-choice\", \"Selected\": \"google\" }). With an OutputId, the next steps use that name for " +
         "the track of the choice made; without, it only chooses (ex. several presets of the same step, the next steps keep the id of the step).")]
     public class Choice : SubtitleWorker
     {
-        [ConfigDoc("What the user sees when the choice is asked (ex. \"Speakers\"). null: OutputId, otherwise its Id.")]
-        [JsonProperty(Order = 9)]
-        // ('new': the name in the files; SubtitleWorker.DisplayName (the class and the Id, for the logs) is still used through a SubtitleWorker)
-        public new string DisplayName { get; set; }
+        // (the question asked: SubtitleWorker.DisplayName)
 
-        [ConfigDoc("The name the next steps use (ex. \"speech-transcription\"): it stands for the track of the Step of the choice made. Not the id of a step, " +
+        [ConfigDoc("The name the next steps use (ex. \"audio-transcription\"): it stands for the track of the Step of the choice made. Not the id of a step, " +
             "nor of another choice. null: no name, the choice only decides what runs and with which settings.")]
         [JsonProperty(Order = 10)]
         public string OutputId { get; set; }
@@ -35,7 +32,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         public ChoiceSaveIn SaveIn { get; set; } = ChoiceSaveIn.Workflow;
 
         [ConfigDoc("The Id of the choice made (one of Choices). Still \"[TOREPLACE-...]\", or not one of Choices: nothing chosen, the steps keep their own " +
-            "'Enabled' and the steps that use OutputId ask you to choose ('needs you').")]
+            "'Enabled' and the steps that use OutputId, or the track of one of its steps, ask you to choose ('needs you').")]
         [JsonProperty(Order = 11, Required = Required.Always)]
         public string Selected { get; set; }
 
@@ -118,12 +115,16 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
 
         /// <summary>
         /// The first choice met from these ids (following an OutputId to the Step of the choice made, which can be the OutputId of another
-        /// choice) with nothing chosen (see NeedsChoice), or null.
+        /// choice) with nothing chosen (see NeedsChoice), or null. Also the id of a step that a choice with nothing chosen runs or not (ex.
+        /// 'video-processing' of 'video-processing-choice', read by the preparer): until it's chosen, what that step gives isn't known.
         /// </summary>
         internal static Choice FindNotChosen(SubtitleGeneratorConfig config, IEnumerable<string> ids)
         {
             foreach (var id in ids)
             {
+                if (FindChoiceOf(config, id) is Choice stepChoice && stepChoice.NeedsChoice)
+                    return stepChoice;
+
                 var seen = new HashSet<string>(StringComparer.Ordinal);
                 for (var choice = FindByOutputId(config, id); choice != null && seen.Add(choice.Id); choice = FindByOutputId(config, choice.ChosenOption?.Step))
                 {

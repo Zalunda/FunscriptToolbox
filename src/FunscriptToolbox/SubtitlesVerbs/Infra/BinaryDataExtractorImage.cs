@@ -1,4 +1,5 @@
 ﻿using Newtonsoft.Json;
+using System.Linq;
 
 namespace FunscriptToolbox.SubtitlesVerbs.Infra
 {
@@ -7,9 +8,27 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
     {
         public override BinaryDataType DataType => BinaryDataType.Image;
 
+        [ConfigDoc("The ffmpeg options before the input: what decodes the video (ex. an NVIDIA graphic card: \"-hwaccel cuda -hwaccel_output_format cuda\"). null: the CPU.",
+            Advice = "Set by 'video-decoder-choice', with DecodeFilter.")]
+        [JsonProperty(Order = 8)]
+        internal string InputOptions { get; set; }
+
+        [ConfigDoc("The ffmpeg filter right after the decoding, before FfmpegFilter: it depends on what decodes the video, and must give the whole image in the memory " +
+            "(ex. an NVIDIA graphic card: \"scale_cuda=format=yuv420p,hwdownload,format=yuv420p\"). null: none (the CPU).",
+            Advice = "Set by 'video-decoder-choice', with InputOptions. Measured on IPVR-399 (8K VR): 2.05 s per screenshot with an NVIDIA card instead of 3.35 s, the same image.")]
+        [JsonProperty(Order = 9)]
+        internal string DecodeFilter { get; set; }
+
         [ConfigDoc("The ffmpeg filter applied to each screenshot (taken in the middle of the subtitle): ex. a crop of the left eye of a VR video, a resize, the time written on the image " +
             "(drawtext with '[STARTTIME]', so that the AI can anchor what it sees to the right node).")]
         [JsonProperty(Order = 10)]
         internal string FfmpegFilter { get; set; }
+
+        /// <summary>The whole filter of a screenshot: DecodeFilter, then FfmpegFilter (its '[STARTTIME]' already replaced). null: none.</summary>
+        internal string GetFullFilter(string ffmpegFilter)
+        {
+            var parts = new[] { this.DecodeFilter, ffmpegFilter }.Where(p => !string.IsNullOrWhiteSpace(p)).ToArray();
+            return parts.Length == 0 ? null : string.Join(",", parts);
+        }
     }
 }

@@ -490,7 +490,7 @@ _______________________________________="
       ]
     },
     {
-      "Id": "speech-transcription-choice",
+      "Id": "audio-transcription-choice",
       "Enabled": true,
       "Suggested": "ai"
     },
@@ -500,12 +500,8 @@ _______________________________________="
     },
     {
       "Id": "annotated-timings-proposal",
-      "ExportMetadataSrt": true
-    },
-    {
-      "Id": "transcription-choice",
       "Enabled": true,
-      "Selected": "proposal"
+      "ExportMetadataSrt": true
     },
     {
       "Id": "review-choice",
@@ -513,9 +509,28 @@ _______________________________________="
       "Selected": "editor"
     },
     {
-      "Id": "fast-video-choice",
+      "Id": "video-decoder-choice",
       "Enabled": true,
-      "Selected": "no"
+      "Choices": [
+        {
+          "Id": "cpu",
+          "Settings": {
+            "on-screen-texts": { "Options": { "BinaryDataExtractors": [ { "OutputFieldName": "ScreenCapture", "InputOptions": null, "DecodeFilter": null } ] } },
+            "analysis-and-transcription": { "Options": { "BinaryDataExtractors": [ { "OutputFieldName": "Screenshot", "InputOptions": null, "DecodeFilter": null } ] } }
+          }
+        },
+        {
+          "Id": "nvidia",
+          "Settings": {
+            "on-screen-texts": { "Options": { "BinaryDataExtractors": [ { "OutputFieldName": "ScreenCapture", "InputOptions": "-hwaccel cuda -hwaccel_output_format cuda", "DecodeFilter": "scale_cuda=format=yuv420p,hwdownload,format=yuv420p" } ] } },
+            "analysis-and-transcription": { "Options": { "BinaryDataExtractors": [ { "OutputFieldName": "Screenshot", "InputOptions": "-hwaccel cuda -hwaccel_output_format cuda", "DecodeFilter": "scale_cuda=format=yuv420p,hwdownload,format=yuv420p" } ] } }
+          }
+        }
+      ]
+    },
+    {
+      "Id": "video-processing-choice",
+      "Enabled": true
     },
     {
       "Id": "annotated-timings-review-in-editor",
@@ -523,7 +538,8 @@ _______________________________________="
     },
     {
       "Id": "annotated-timings",
-      "Enabled": true
+      "Enabled": true,
+      "TextMetadata": null
     },
     {
       "Id": "timings",
@@ -533,8 +549,8 @@ _______________________________________="
       "$type": "TransformAI",
       "$insertAfter": "timings",
       "Id": "on-screen-texts",
+      "DisplayName": "On-screen texts read by the AI (title cards)",
       "Stage": "Analysis",
-      "Produces": "On-screen texts",
       "Enabled": true,
       "Engine": {
         "$ref": "AIEngineGemini3Flash"
@@ -567,17 +583,17 @@ _______________________________________="
       "$type": "TransformAI",
       "$insertAfter": "timings",
       "Id": "analysis-and-transcription",
+      "DisplayName": "Line-by-line analysis and transcription (audio + image)",
       "Stage": "Analysis",
-      "Produces": "Analysis & Transcription",
       "Enabled": true,
       "Engine": {
         "$ref": "AIEngineGemini3Pro"
       },
       "Metadatas": {
         "TimingsSource": "timings",
-        "Sources": "speech-transcription,on-screen-texts,annotated-timings",
+        "Sources": "audio-transcription,on-screen-texts,annotated-timings",
         "MergeRules": {
-          "speech-transcription,VoiceText": "full-VoiceText"
+          "audio-transcription,VoiceText": "full-VoiceText"
         }
       },
       "Options": {
@@ -627,8 +643,8 @@ _______________________________________="
       "$type": "TransformAI",
       "$insertAfter": "timings",
       "Id": "translation-en",
+      "DisplayName": "English translation (AI)",
       "Stage": "Translation",
-      "Produces": "Translation",
       "Language": "English",
       "Enabled": true,
       "Engine": {
@@ -698,7 +714,7 @@ _______________________________________="
       "Id": "debug-srt",
       "Enabled": true,
       "Metadatas": {
-        "Sources": "on-screen-texts,speech-transcription,analysis-and-transcription,translation-en,annotated-timings"
+        "Sources": "on-screen-texts,audio-transcription,analysis-and-transcription,translation-en,annotated-timings"
       }
     },
     {

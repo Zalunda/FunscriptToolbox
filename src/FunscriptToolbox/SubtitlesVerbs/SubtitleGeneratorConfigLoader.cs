@@ -509,17 +509,21 @@ namespace FunscriptToolbox.SubtitlesVerbs
             public string FallbackIdentifierKey { get; }
             public Action<JArray, List<JObject>, ArrayMergeRule> NewItemHandler { get; }
             public string[] RequiredPropertiesForNewItems { get; }
+            /// <summary>An override whose items have no key replaces the whole list (a list that had no key before: its old overrides work the same).</summary>
+            public bool ReplaceWhenNoKey { get; }
 
             public ArrayMergeRule(
                 string[] path,
                 string[] keys,
                 string fallbackIdentifierKey = null,
                 Action<JArray, List<JObject>, ArrayMergeRule> newItemHandler = null,
-                string[] requiredPropertiesForNewItems = null)
+                string[] requiredPropertiesForNewItems = null,
+                bool replaceWhenNoKey = false)
             {
                 Path = path;
                 Keys = keys;
                 FallbackIdentifierKey = fallbackIdentifierKey;
+                ReplaceWhenNoKey = replaceWhenNoKey;
                 RequiredPropertiesForNewItems = requiredPropertiesForNewItems ?? new string[0];
                 // Default behavior for new items is to simply append them.
                 NewItemHandler = newItemHandler ?? ((baseArray, newItems, rule) =>
@@ -558,8 +562,75 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 keys: new [] { "OutputFieldName" },
                 newItemHandler: HandleNewItemInsertions,
                 requiredPropertiesForNewItems: new[] { "$type" }
-            )
+            ),
+            // (lists of values found by their 'Name': an override that gives a 'Name' to all its items changes them one by one; one that
+            //  gives none replaces the whole list, as before, see ReplaceWhenNoKey)
+            NamedList(nameof(Processors.TransformSubtitleConformer.SplitPatterns)),
+            NamedList(nameof(Outputs.OutputSrt.SubtitlesToInject)),
+            NamedList(nameof(SubtitleGeneratorGlobalSharedSettings.ScenePriorities)),
+            NamedList(nameof(Processors.Refiner.TimingChecksSettings.MaybePointlessPatterns)),
+            NamedList(nameof(Processors.TranscriberAudioFullAI.TranscriptionToIgnorePatterns))
         };
+
+        private static ArrayMergeRule NamedList(string propertyName)
+            => new ArrayMergeRule(
+                path: new[] { "*", propertyName },
+                keys: new[] { "Name" },
+                newItemHandler: HandleNewItemInsertions,
+                requiredPropertiesForNewItems: new[] { "Name" },
+                replaceWhenNoKey: true);
+
+        /// <summary>
+        /// The key of the items of a list merged by key, by the name of its property (ex. "Id" for 'Choices', "Name" for 'SplitPatterns');
+        /// null: a list replaced as a whole. Not 'Workers' / 'SharedObjects' (their items are the steps / the shared objects). For the
+        /// 'Config' tab of the web UI: the same rules as the merge.
+        /// </summary>
+        internal static string GetListKey(string propertyName)
+        {
+            if (string.Equals(propertyName, nameof(SubtitleGeneratorConfig.Workers), StringComparison.OrdinalIgnoreCase)
+                || string.Equals(propertyName, nameof(SubtitleGeneratorConfig.SharedObjects), StringComparison.OrdinalIgnoreCase))
+                return null;
+            return s_arrayMergeRules.FirstOrDefault(r => string.Equals(r.Path[r.Path.Length - 1], propertyName, StringComparison.OrdinalIgnoreCase))?.Keys[0];
+        }
+
+        /// <summary>The marker of an override that removes an item of a list merged by key, or a property: { "$remove": true }.</summary>
+        internal const string RemoveMarker = "$remove";
+        internal const string InsertBeforeMarker = "$insertBefore";
+        internal const string InsertAfterMarker = "$insertAfter";
+
+        private static bool HasRemoveMarker(JObject obj)
+            => obj?.Property(RemoveMarker, StringComparison.OrdinalIgnoreCase)?.Value is JValue value && value.Type == JTokenType.Boolean && (bool)value;
+
+        /// <summary>{ "$remove": true } alone: the property is removed (ex. a key of a dictionary written by another file).</summary>
+        private static bool IsRemoveValue(JToken token)
+            => token is JObject obj && obj.Count == 1 && HasRemoveMarker(obj);
+
+        /// <summary>
+        /// What an override removed (an item of a list merged by key, a property), noted on the list / the object it was in: shown in the
+        /// 'Config' tab ("removed by ..."). Source: the file of the override (tracked loading only).
+        /// </summary>
+        internal sealed class RemovedEntry
+        {
+            public RemovedEntry(string key, ConfigSource source) { this.Key = key; this.Source = source; }
+            public string Key { get; }
+            public ConfigSource Source { get; }
+        }
+
+        /// <summary>The markers ($remove, $insertBefore / $insertAfter) of a list that is not merged with another one: the items removed are dropped.</summary>
+        private static void StripListMarkers(JArray array)
+        {
+            foreach (var item in array.OfType<JObject>().ToList())
+            {
+                if (HasRemoveMarker(item))
+                {
+                    item.Remove();
+                    continue;
+                }
+                item.Remove(RemoveMarker);
+                item.Remove(InsertBeforeMarker);
+                item.Remove(InsertAfterMarker);
+            }
+        }
         /// <summary>
         /// The public entry point for merging configurations. It starts the recursive merge process.
         /// </summary>
@@ -604,6 +675,29 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 // Find a rule that matches the full path to this property.
                 var matchingRule = s_arrayMergeRules.FirstOrDefault(r => IsPathMatch(r.Path, newPath));
 
+                // --- Property Removed --- ({ "$remove": true }: ex. a key of a dictionary written by another file; nothing if it's not there)
+                if (IsRemoveValue(userProp.Value))
+                {
+                    if (baseProp != null)
+                    {
+                        baseConfig.AddAnnotation(new RemovedEntry(baseProp.Name, userProp.Value.Annotation<ConfigSource>()));
+                        baseProp.Remove();
+                    }
+                    continue;
+                }
+
+                // (a list whose items can be found by a key, but none of them has one: the whole list is replaced, as before)
+                if (matchingRule != null && matchingRule.ReplaceWhenNoKey && userProp.Value is JArray candidateArray)
+                {
+                    var items = candidateArray.OfType<JObject>().ToList();
+                    var withKey = items.Count(i => GetItemId(i, matchingRule) != null);
+                    if (withKey > 0 && withKey < items.Count)
+                        throw new JsonException($"'{string.Join(".", newPath)}': some items have a '{matchingRule.Keys[0]}', others don't. " +
+                            $"All of them (to change the items one by one, by their '{matchingRule.Keys[0]}'), or none (to replace the whole list).");
+                    if (withKey == 0)
+                        matchingRule = null;
+                }
+
                 if (baseProp != null && userProp.Value is JArray userArray && baseProp.Value is JArray baseArray && matchingRule != null)
                 {
                     // --- Custom Array Merge ---
@@ -640,6 +734,9 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     // --- Simple Value Merge ---
                     // This is a simple value (string, int, etc.) or a property new to the base config.
                     // We can add or replace it directly.
+                    // (a list: its markers are not for a merge here, the items removed are dropped)
+                    if (userProp.Value is JArray copiedArray)
+                        StripListMarkers(copiedArray);
                     if (baseProp != null)
                     {
                         var oldValue = baseProp.Value;
@@ -794,15 +891,42 @@ namespace FunscriptToolbox.SubtitlesVerbs
         private static void MergeArraysByKey(JArray baseArray, JArray userArray, ArrayMergeRule rule, List<string> arrayPath)
         {
             var newItems = new List<JObject>();
+            // (an existing item moved: { key, "$insertBefore" / "$insertAfter": the key of another item })
+            var moves = new List<(JObject Item, string TargetId, bool After)>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var userItemToken in userArray)
             {
                 if (!(userItemToken is JObject userItem)) continue; // Skip non-object items.
 
+                // (two items with the same key in the same file: which one counts?)
+                var userId = GetItemId(userItem, rule);
+                if (userId != null && !seen.Add(userId))
+                    throw new JsonException($"'{string.Join(".", arrayPath)}': 2 items have the {rule.Keys[0]} '{userId}' in the same file.");
+
                 JObject baseItemToUpdate = FindMatchingItem(baseArray, userItem, rule);
+
+                // --- Item Removed --- ({ key, "$remove": true }; not there anymore (ex. renamed by a new version): nothing to remove)
+                if (HasRemoveMarker(userItem))
+                {
+                    if (baseItemToUpdate != null)
+                    {
+                        baseArray.AddAnnotation(new RemovedEntry(GetItemId(baseItemToUpdate, rule), userItem.Annotation<ConfigSource>()));
+                        baseItemToUpdate.Remove();
+                    }
+                    continue;
+                }
 
                 if (baseItemToUpdate != null)
                 {
+                    // (moved: done once all the items are merged)
+                    var before = userItem.GetValue(InsertBeforeMarker, StringComparison.OrdinalIgnoreCase);
+                    var after = userItem.GetValue(InsertAfterMarker, StringComparison.OrdinalIgnoreCase);
+                    userItem.Remove(InsertBeforeMarker);
+                    userItem.Remove(InsertAfterMarker);
+                    if (before != null || after != null)
+                        moves.Add((baseItemToUpdate, (before ?? after).ToString(), after != null));
+
                     // Found a matching item in the base array. Recursively merge its properties.
                     // This is crucial for handling nested rules, like BinaryDataExtractors inside a Worker.
                     MergeConfigs(baseItemToUpdate, userItem, arrayPath);
@@ -812,6 +936,19 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     // This is a new item that doesn't exist in the base array.
                     newItems.Add(userItem);
                 }
+            }
+
+            // The items moved: next to their target (not there anymore: they stay where they are)
+            foreach (var (item, targetId, isAfter) in moves)
+            {
+                var target = baseArray.OfType<JObject>().FirstOrDefault(i => i != item && string.Equals(GetItemId(i, rule), targetId, StringComparison.OrdinalIgnoreCase));
+                if (target == null)
+                    continue;
+                item.Remove();
+                if (isAfter)
+                    target.AddAfterSelf(item);
+                else
+                    target.AddBeforeSelf(item);
             }
 
             // Use the rule's specified handler to add the new items to the base array.
@@ -1250,6 +1387,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
 
                 newItem.Remove("$insertBefore");
                 newItem.Remove("$insertAfter");
+                newItem.Remove(RemoveMarker);
 
                 if (insertBefore != null)
                 {

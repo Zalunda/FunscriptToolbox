@@ -9,6 +9,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace FunscriptToolbox.SubtitlesVerbs
 {
@@ -131,20 +132,34 @@ namespace FunscriptToolbox.SubtitlesVerbs
 
         internal void PauseIfClosing()
         {
+            // (a step running in the background: its own safe point, see BackgroundRun)
+            if (rs_currentBackgroundRun.Value is BackgroundRun run)
+            {
+                PauseBackgroundAtSafePoint(run);
+                return;
+            }
+
             // ('Redo this step' while the scene runs or is on hold: it ends here, at a safe point, to be started again)
             ThrowIfRestartRequested();
+            SaveIfRequestedByBackground();
             var reason = this.Output.GetPauseAtSafePointReason(this.SceneNodeId);
             if (reason == null)
                 return;
 
             var node = TaskScope.Current;
             node.SetState(TaskState.WaitingForLock, reason);
-            using (var pauseForClose = this.Output.EnterPauseForClose())
+            // (the scene is counted as paused for 'Close' once its steps in the background are at a safe point too, ex. between two
+            //  parts of the video: a part being processed is finished first)
+            IDisposable pauseForClose = null;
+            try
             {
                 string currentReason;
                 while ((currentReason = this.Output.GetPauseAtSafePointReason(this.SceneNodeId)) != null)
                 {
                     ThrowIfRestartRequested();
+                    SaveIfRequestedByBackground();
+                    if (pauseForClose == null && AreBackgroundRunsAtSafePoint())
+                        pauseForClose = this.Output.EnterPauseForClose();
                     // (removed from the list, ex. its folder was moved: it never continues, and it's not counted anymore
                     // in the scenes paused for 'Close', since it's not in the list)
                     if (this.SceneNodeId is int sceneNodeId && this.Output.IsSceneRemoved(sceneNodeId))
@@ -162,7 +177,195 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     Thread.Sleep(250);
                 }
             }
+            finally
+            {
+                pauseForClose?.Dispose();
+            }
             node.SetState(TaskState.Running);
+        }
+
+        /// <summary>
+        /// A step waits for a choice (see SubtitleWorker.BlockForChoice): the scene stops after it, the next steps don't start (null: it goes on).
+        /// Answered ('Configure workflow' / 'Describe scene'), the scene starts again right away: nothing is running, no response to wait for.
+        /// </summary>
+        internal string SceneStoppedForChoice { get; private set; }
+
+        internal void StopSceneForChoice(string choiceName) => this.SceneStoppedForChoice ??= choiceName;
+
+        // ---- Steps running in the background (see SubtitleWorker.RunsInBackground) ----
+
+        /// <summary>
+        /// A step running in the background, beside the next steps of the scene: the steps that use what it produces wait for it
+        /// (WaitForBackgroundRuns), and so does the end of the scene (the scene is running until it's done).
+        /// </summary>
+        private sealed class BackgroundRun
+        {
+            public SubtitleWorker Worker;
+            public ITaskNode Node;
+            public Task Task;
+
+            /// <summary>The scene ends (an error, 'Redo this step'...): the step stops as soon as it can (see PollStopRequest, BackgroundCancellation).</summary>
+            public readonly CancellationTokenSource Cancellation = new CancellationTokenSource();
+
+            public bool IsCancelRequested => Cancellation.IsCancellationRequested;
+
+            /// <summary>Waiting at a safe point (paused) or done: 'Close' doesn't wait for it.</summary>
+            public volatile bool IsAtSafePoint;
+        }
+
+        private static readonly AsyncLocal<BackgroundRun> rs_currentBackgroundRun = new AsyncLocal<BackgroundRun>();
+        private readonly List<BackgroundRun> r_backgroundRuns = new List<BackgroundRun>();
+        private volatile bool m_isSaveRequestedByBackground;
+
+        /// <summary>True in the code of a step running in the background.</summary>
+        internal bool IsInBackground => rs_currentBackgroundRun.Value != null;
+
+        /// <summary>In the background: cancelled when the scene ends (ex. to stop waiting for a lock). Otherwise: never cancelled.</summary>
+        internal CancellationToken BackgroundCancellation => rs_currentBackgroundRun.Value?.Cancellation.Token ?? CancellationToken.None;
+
+        /// <summary>
+        /// Runs the work of a step in the background: the scene continues with the next steps. Its node (started, the current task) is
+        /// given to the background: it ends it (Dispose) when the work is done; here, the current task is the one before it again.
+        /// </summary>
+        internal void StartBackgroundRun(SubtitleWorker worker, ITaskNode node, ITaskNode previousCurrent, Action work)
+        {
+            var run = new BackgroundRun { Worker = worker, Node = node };
+            lock (r_backgroundRuns)
+                r_backgroundRuns.Add(run);
+            // (the web UI: its own line ('bg'), the next step is the main work of the scene; its 'waiting for a lock' doesn't make the scene 'waiting')
+            node.MarkAsBackground();
+            // (the flow of the task: its node as the current task, see TaskScope; its own thread: it can wait hours for the lock 'ENC',
+            //  the pool is kept for the short work, ex. the AI requests in parallel)
+            run.Task = Task.Factory.StartNew(() =>
+            {
+                rs_currentBackgroundRun.Value = run;
+                TaskScope.Current = node;
+                try
+                {
+                    work();
+                }
+                catch (Exception ex)
+                {
+                    // (what the work doesn't report itself: not shown as a success, and the task never faults)
+                    node.Fail(ex.Message);
+                    WriteError($"An error occured in the background ({worker.TypeAndId}):\n{ex.Message}");
+                    WriteLog(ex.ToString());
+                }
+                finally
+                {
+                    run.IsAtSafePoint = true;
+                    m_isSaveRequestedByBackground = true;
+                    node.Dispose();
+                }
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            TaskScope.Current = previousCurrent;
+        }
+
+        /// <summary>
+        /// Saves the .wipsubtitles: right away, or, in the background, by the scene at its next safe point (WaitForBackgroundRuns,
+        /// PauseIfClosing): the other steps change it meanwhile, without the lock of the save.
+        /// </summary>
+        internal void SaveWip()
+        {
+            if (IsInBackground)
+                m_isSaveRequestedByBackground = true;
+            else
+                this.WIP.Save();
+        }
+
+        private void SaveIfRequestedByBackground()
+        {
+            if (m_isSaveRequestedByBackground && this.WIP != null)
+            {
+                m_isSaveRequestedByBackground = false;
+                this.WIP.Save();
+            }
+        }
+
+        private bool AreBackgroundRunsAtSafePoint()
+        {
+            lock (r_backgroundRuns)
+                return r_backgroundRuns.All(r => r.IsAtSafePoint || r.Task.IsCompleted);
+        }
+
+        /// <summary>
+        /// Waits for the steps running in the background with these ids (null: all of them), shown on the current task. A safe point:
+        /// paused meanwhile ('Pause scene', 'Close'...).
+        /// </summary>
+        internal void WaitForBackgroundRuns(IEnumerable<string> ids)
+        {
+            var wanted = ids == null ? null : new HashSet<string>(ids, StringComparer.Ordinal);
+            var node = TaskScope.Current;
+            string shown = null;
+            while (true)
+            {
+                BackgroundRun running;
+                lock (r_backgroundRuns)
+                    running = r_backgroundRuns.FirstOrDefault(r => !r.Task.IsCompleted && (wanted == null || wanted.Contains(r.Worker.Id)));
+                if (running == null)
+                    break;
+
+                PauseIfClosing();
+                var reason = $"waiting for {running.Worker.TypeAndId} (in the background)";
+                if (reason != shown)
+                {
+                    node.SetState(TaskState.WaitingForLock, reason);
+                    shown = reason;
+                }
+                // (without throwing: what went wrong is on its node)
+                ((IAsyncResult)running.Task).AsyncWaitHandle.WaitOne(250);
+            }
+            if (shown != null)
+                node.SetState(TaskState.Running);
+            SaveIfRequestedByBackground();
+        }
+
+        /// <summary>The end of the scene (finished or not): its steps still in the background are stopped and waited for.</summary>
+        internal void StopBackgroundRuns()
+        {
+            BackgroundRun[] runs;
+            lock (r_backgroundRuns)
+                runs = r_backgroundRuns.ToArray();
+            foreach (var run in runs)
+                run.Cancellation.Cancel();
+            foreach (var run in runs)
+            {
+                try { run.Task.Wait(); } catch (AggregateException) { }
+            }
+            lock (r_backgroundRuns)
+                r_backgroundRuns.Clear();
+            try { SaveIfRequestedByBackground(); } catch (Exception ex) { WriteError($"Can't save the .wipsubtitles: {ex.Message}"); }
+        }
+
+        /// <summary>A safe point of a step in the background: paused there like the scene ('Pause scene', 'Close'...), not counted on its own for 'Close'.</summary>
+        private void PauseBackgroundAtSafePoint(BackgroundRun run)
+        {
+            if (run.IsCancelRequested || (this.SceneNodeId is int id && this.Output.IsSceneRestartRequested(id)))
+                throw new OperationCanceledException("The scene ends: the step in the background is stopped.");
+            var reason = this.Output.GetPauseAtSafePointReason(this.SceneNodeId);
+            if (reason == null)
+                return;
+            run.IsAtSafePoint = true;
+            try
+            {
+                string shown = null;
+                while ((reason = this.Output.GetPauseAtSafePointReason(this.SceneNodeId)) != null)
+                {
+                    if (run.IsCancelRequested || (this.SceneNodeId is int sceneId && this.Output.IsSceneRestartRequested(sceneId)))
+                        throw new OperationCanceledException("The scene ends: the step in the background is stopped.");
+                    if (reason != shown)
+                    {
+                        run.Node.SetState(TaskState.WaitingForLock, reason);
+                        shown = reason;
+                    }
+                    Thread.Sleep(250);
+                }
+            }
+            finally
+            {
+                run.IsAtSafePoint = false;
+            }
+            run.Node.SetState(TaskState.Running);
         }
 
         internal void ThrowIfRestartRequested()
@@ -265,7 +468,9 @@ namespace FunscriptToolbox.SubtitlesVerbs
         internal void WriteStreamLine(string text = "") => this.Output.WriteStreamLine(text);
 
         /// <summary>True once each time the user asks to stop what is currently done ('Stop' button of the task in the web UI).</summary>
-        internal bool PollStopRequest() => this.Output.PollStopRequest();
+        /// <remarks>In the background: also when the scene ends (see StopBackgroundRuns).</remarks>
+        internal bool PollStopRequest()
+            => this.Output.PollStopRequest() || rs_currentBackgroundRun.Value?.IsCancelRequested == true;
 
         /// <summary>The id that an id really is: for the name given by a choice, the track of the choice made (see <see cref="Processors.Choice"/>), or the id itself.</summary>
         internal string ResolveSourceId(string id) => Processors.Choice.Resolve(this.Config, id);

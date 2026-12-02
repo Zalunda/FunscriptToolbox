@@ -130,7 +130,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 workerItems.Add(new
                 {
                     key = workerKey,
-                    name = worker.DisplayName,
+                    name = worker.TypeAndId,
+                    // (what it does, in plain words: the title of its box (null: its class))
+                    label = string.IsNullOrWhiteSpace(worker.DisplayName) ? null : worker.DisplayName,
                     id = worker.Id,
                     type = worker.GetType().Name,
                     enabled = worker.Enabled,
@@ -413,7 +415,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             var outputs = flow.Outputs.Select(o => $"{o.Kind} '{o.Id}'").Distinct().ToArray();
             return new
             {
-                title = worker.DisplayName,
+                title = worker.TypeAndId,
+                label = string.IsNullOrWhiteSpace(worker.DisplayName) ? null : worker.DisplayName,
                 type = worker.GetType().Name,
                 enabled = worker.Enabled,
                 inputs,
@@ -506,7 +509,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             var middleTime = TimeSpan.FromMilliseconds((start.TotalMilliseconds + end.TotalMilliseconds) / 2);
             var (_, filename, middleTimeInRightFile) = wip.TimelineMap.GetPathAndPosition(middleTime);
             var videoPath = System.IO.Path.GetFullPath(System.IO.Path.Combine(wip.ParentPath, filename));
-            var filter = extractor.FfmpegFilter?.Replace("[STARTTIME]", context.FfmpegHelper.EscapeFfmpegDrawtext(start.ToString(@"hh\:mm\:ss\.fff")));
+            // (the same screenshot as the one sent to the AI: see TransformAI, decoded the same way)
+            var filter = extractor.GetFullFilter(extractor.FfmpegFilter?.Replace("[STARTTIME]", context.FfmpegHelper.EscapeFfmpegDrawtext(start.ToString(@"hh\:mm\:ss\.fff"))));
             var cacheKey = $"{videoPath}|{middleTimeInRightFile.Ticks}|{filter}";
             if (rs_images.TryGetValue(cacheKey, out var cached))
                 return cached;
@@ -518,7 +522,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             var image = System.IO.File.Exists(backupFilePath)
                 ? System.IO.File.ReadAllBytes(backupFilePath)
                 // 2. Otherwise, taken now with ffmpeg
-                : context.FfmpegHelper.TakeScreenshotAsBytes(videoPath, middleTimeInRightFile, ".jpg", filter);
+                : context.FfmpegHelper.TakeScreenshotAsBytes(videoPath, middleTimeInRightFile, ".jpg", filter, extractor.InputOptions);
 
             if (image != null)
             {

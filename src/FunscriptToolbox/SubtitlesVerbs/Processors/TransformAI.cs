@@ -254,7 +254,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                                         Path.GetFullPath(Path.Combine(context.WIP.ParentPath, filename)),
                                         middleTimeInRightFile,
                                         ".jpg",
-                                        extractorImage.FfmpegFilter?.Replace("[STARTTIME]", text == null ? string.Empty : context.FfmpegHelper.EscapeFfmpegDrawtext(text)));
+                                        extractorImage.GetFullFilter(extractorImage.FfmpegFilter?.Replace("[STARTTIME]", text == null ? string.Empty : context.FfmpegHelper.EscapeFfmpegDrawtext(text))),
+                                        extractorImage.InputOptions);
 
                                     if (image == null)
                                     {

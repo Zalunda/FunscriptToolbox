@@ -17,22 +17,27 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         [JsonProperty(Order = 1, Required = Required.Always)]
         public string Id { get; set; }
 
-        [ConfigDoc("false: the step is skipped (and the steps that need what it produces wait). The main configuration defines the steps disabled; each workflow override enables the ones it uses.")]
+        [ConfigDoc("What the step does, in plain words: the title of its box in the 'Flow' view and of its 'Config' tab (ex. \"Full audio transcription with Whisper\"). " +
+            "A choice: the question asked (ex. \"How many people talk?\"). null: its class and its Id (a choice: its OutputId, otherwise its Id).")]
         [JsonProperty(Order = 2)]
+        public string DisplayName { get; set; }
+
+        [ConfigDoc("false: the step is skipped (and the steps that need what it produces wait). The main configuration defines the steps disabled; each workflow override enables the ones it uses.")]
+        [JsonProperty(Order = 3)]
         public bool Enabled { get; set; } = false;
 
         [ConfigDoc("The stage of the work this step is part of, shown on the scene in the web UI in plain words (ex. \"Transcription\", \"Your review\"): " +
             "the stages in the order of their first step, done / now / to come. null: not shown.")]
-        [JsonProperty(Order = 3)]
+        [JsonProperty(Order = 4)]
         public string Stage { get; set; }
 
         [ConfigDoc("What the step does, in the logs: '<Verb> '<Id>'...' (ex. \"Translating\"). null: the verb of its kind of step (ex. \"Transcribing\").")]
-        [JsonProperty(Order = 4)]
+        [JsonProperty(Order = 5)]
         public string Verb { get; set; }
 
         [ConfigDoc("true: the step runs again each time the scene is processed, even when it's already done (ex. an output file written again with the latest data).",
             Advice = "Leave false. Set it to true temporarily to see the effect of a change on a step that is already done (or use 'Redo this step' in the Flow view).")]
-        [JsonProperty(Order = 5)]
+        [JsonProperty(Order = 6)]
         public bool CanBeUpdated { get; set; } = false;
 
         protected string GetId() => this.Id;
@@ -45,9 +50,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         /// <summary>False: the worker is not run and has no task (ex. a choice, applied when the configuration is read).</summary>
         internal virtual bool IsTask => true;
 
-        /// <summary>How the worker is shown in the web UI (the task tree, the inspector of the 'Flow' view) and in the logs: its class, like its
-        /// box in the graph, and its Id, ex. "TranscriberAudioFullAI 'transcription-from-ai'".</summary>
-        internal string DisplayName => $"{GetType().Name} '{GetId()}'";
+        /// <summary>How the worker is named in the logs and the task tree (and under its DisplayName in the web UI): its class and its Id,
+        /// ex. "TranscriberAudioFullAI 'transcription-from-ai'" (how it's found in the files).</summary>
+        internal string TypeAndId => $"{GetType().Name} '{GetId()}'";
 
         /// <summary>What the worker uses and produces (the 'Flow' view of the web UI).</summary>
         internal WorkerDataFlow GetDataFlow()
@@ -73,29 +78,57 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 return;
             }
 
-            using var node = context.BeginWorkerTask(this, DisplayName);
-
-            // The name of a choice that it uses (ex. 'transcription') with nothing chosen yet: blocked, the user is asked to choose ('needs
-            // you': a popup with the choices). Also when the step was done before: what it uses isn't known until a choice is made.
+            var previousCurrent = TaskScope.Current;
+            var node = context.BeginWorkerTask(this, TypeAndId);
+            var isHandedToBackground = false;
+            try
             {
-                var choiceWithPlaceholder = Processors.Choice.FindNotChosen(
-                    context.Config,
-                    GetDataFlow().Inputs.SelectMany(input => (input.Id ?? string.Empty).Split(',').Select(s => s.Trim())));
+                isHandedToBackground = ExecuteInNode(context, node, previousCurrent);
+            }
+            finally
+            {
+                // (in the background: its node is ended by the background, see SubtitleGeneratorContext.StartBackgroundRun)
+                if (!isHandedToBackground)
+                    node.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// true: the work of the step runs in the background (see RunsInBackground), the scene continues with the next steps; the steps that
+        /// use what it produces wait for it (see SubtitleGeneratorContext.WaitForBackgroundRuns).
+        /// </summary>
+        internal virtual bool RunsInBackground => false;
+
+        /// <returns>true when the work was handed to the background (its node too).</returns>
+        private bool ExecuteInNode(SubtitleGeneratorContext context, ITaskNode node, ITaskNode previousCurrent)
+        {
+            var inputIds = GetDataFlow().Inputs.SelectMany(input => (input.Id ?? string.Empty).Split(',').Select(s => s.Trim())).ToArray();
+
+            // The name of a choice that it uses (ex. 'transcription'), or a step that a choice runs or not (ex. 'video-processing'), with
+            // nothing chosen yet: blocked, the user is asked to choose ('needs you': a popup with the choices). Also when the step was done
+            // before: what it uses isn't known until a choice is made.
+            {
+                var choiceWithPlaceholder = Processors.Choice.FindNotChosen(context.Config, inputIds);
                 if (choiceWithPlaceholder != null)
                 {
                     BlockForChoice(context, node, choiceWithPlaceholder);
-                    return;
+                    return false;
                 }
             }
+
+            // What it uses that a step in the background is still producing (ex. the title cards of 'video-processing'): waits for it,
+            // when it can run (a step already done doesn't wait, ex. the preparer of a scene already reviewed)
+            if (!IsFinished(context) || this.CanBeUpdated || HasChangedSinceLastRun(context, out _))
+                context.WaitForBackgroundRuns(inputIds.Concat(inputIds.Select(context.ResolveSourceId)).Where(id => !string.IsNullOrEmpty(id)));
 
             // (in the page, the start / end of the worker are shown from its task: "Started: ...", "Finished: ... (duration)",
             //  "Skipped: ...: already done", "Blocked: ...: reason". The same messages here only go in the log file)
             if (!IsPrerequisitesMet(context, out var reasonPrerequisites))
             {
-                context.WriteLog($"{DisplayName} can't be done yet: {reasonPrerequisites}");
+                context.WriteLog($"{TypeAndId} can't be done yet: {reasonPrerequisites}");
                 node.SetState(TaskState.Blocked, reasonPrerequisites);
-                context.AddBlockedWorker(DisplayName);
-                return;
+                context.AddBlockedWorker(TypeAndId);
+                return false;
             }
 
             // --- Core Execution Logic ---
@@ -128,7 +161,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 if (notChosen != null)
                 {
                     BlockForChoice(context, node, notChosen);
-                    return;
+                    return false;
                 }
             }
 
@@ -140,7 +173,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     BlockForUser(context, node, new NeedsUserException(
                         $"'{placeholderPath}' must be set: its value is still '{placeholderValue}' (set it in the Config tab, or in a .override.user.config).",
                         NeedsUserException.ConfigActionPrefix + placeholderPath));
-                    return;
+                    return false;
                 }
             }
 
@@ -150,6 +183,33 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 context.WriteLog($"{GetVerbLabel()} '{GetId()}'...{added}");
                 if (reasonNeedsToRun != null)
                     context.WriteInfo($"Done again: {reasonNeedsToRun}.");
+                if (this.RunsInBackground)
+                {
+                    // (its data object made here: the list of the .wipsubtitles is not changed by two threads)
+                    context.WIP.ExecuteLocked(() => EnsureDataObjectExists(context));
+                    context.WriteInfo($"{TypeAndId} runs in the background: the next steps start now (the ones that need it wait for it).");
+                    context.StartBackgroundRun(this, node, previousCurrent, () => DoWorkAndReport(context, node));
+                    return true;
+                }
+                DoWorkAndReport(context, node);
+            }
+            else
+            {
+                context.WriteLog($"{TypeAndId} has already been done.");
+                foreach (var line in GetAdditionalStatusLines(context))
+                {
+                    context.WriteInfoAlreadyDone(line);
+                }
+                AfterWork(context, wasAlreadyFinished: true);
+                node.SetState(TaskState.Skipped, "already done");
+            }
+            return false;
+        }
+
+        /// <summary>The work of the step, with what it tells at the end (finished, stopped, an error...): on the scene, or in the background.</summary>
+        private void DoWorkAndReport(SubtitleGeneratorContext context, ITaskNode node)
+        {
+            {
                 var watch = Stopwatch.StartNew();
                 try
                 {
@@ -170,7 +230,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 {
                     // (not an error: the user asked for it, like a pause of the scene)
                     node.SetState(TaskState.Cancelled, "stopped by the user");
-                    context.WriteInfo($"{DisplayName} stopped by the user: what was already received is kept, it continues at the next run (Continue or Rescan).", ConsoleColor.Yellow);
+                    context.WriteInfo($"{TypeAndId} stopped by the user: what was already received is kept, it continues at the next run (Continue or Rescan).", ConsoleColor.Yellow);
+                    context.WriteLog(ex.ToString());
+                }
+                catch (OperationCanceledException ex) when (context.BackgroundCancellation.IsCancellationRequested)
+                {
+                    // (in the background: the scene ended (an error, 'Redo this step'...); what was done is kept, it continues at the next run)
+                    node.SetState(TaskState.Cancelled, "the scene ended");
+                    context.WriteInfo($"{TypeAndId} stopped: the scene ended. What was done is kept, it continues at the next run.", ConsoleColor.Yellow);
                     context.WriteLog(ex.ToString());
                 }
                 catch (NeedsUserException ex)
@@ -195,27 +262,17 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     AfterWork(context, wasAlreadyFinished: false);
                 }
             }
-            else
-            {
-                context.WriteLog($"{DisplayName} has already been done.");
-                foreach (var line in GetAdditionalStatusLines(context))
-                {
-                    context.WriteInfoAlreadyDone(line);
-                }
-                AfterWork(context, wasAlreadyFinished: true);
-                node.SetState(TaskState.Skipped, "already done");
-            }
         }
 
 
         /// <summary>The step waits for the user (see NeedsUserException): blocked, with the action offered in the web UI ('needs you').</summary>
         private void BlockForUser(SubtitleGeneratorContext context, ITaskNode node, NeedsUserException ex)
         {
-            context.WriteInfo($"{DisplayName} needs you: {ex.Message}", ConsoleColor.Yellow);
+            context.WriteInfo($"{TypeAndId} needs you: {ex.Message}", ConsoleColor.Yellow);
             node.SetState(TaskState.Blocked, ex.Message);
             node.SetUserAction(ex.UserAction);
-            context.AddBlockedWorker(DisplayName);
-            context.AddUserTodo($"{DisplayName}: {ex.Message}");
+            context.AddBlockedWorker(TypeAndId);
+            context.AddUserTodo($"{TypeAndId}: {ex.Message}");
         }
 
         /// <summary>
@@ -229,6 +286,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             var suggested = options.FirstOrDefault(c => string.Equals(c.Id, choice.Suggested, StringComparison.OrdinalIgnoreCase));
             var open = new[] { choice }.Concat(Processors.Choice.GetChoices(context.Config).Where(c => c.NeedsChoice && c != choice)).ToArray();
             string IdsOf(Processors.ChoiceSaveIn saveIn) => string.Join(",", open.Where(c => c.SaveIn == saveIn).Select(c => c.Id));
+            // (the scene stops here, the next steps don't start: answered, it starts again right away, nothing running to wait for)
+            context.StopSceneForChoice(choice.ShownName);
             BlockForUser(context, node, new NeedsUserException(
                 (choice.HasPlaceholder ? "" : $"'{choice.Selected}' is not one of the choices of '{choice.Id}'. ") +
                 $"Choose '{choice.ShownName}':{string.Join(", ", options.Select(c => $"'{Processors.Choice.Label(c)}'"))}" +

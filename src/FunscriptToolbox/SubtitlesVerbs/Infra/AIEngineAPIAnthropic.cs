@@ -53,7 +53,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         {
             if (requests.Length > 1)
             {
-                throw new Exception($"This engine does not support batching multiple request.");
+                throw new NotSupportedException($"This engine does not support batching multiple request.");
             }
             var request = requests.First();
             using var localResourceLock = AcquireLocalResourceLockIfNeeded(context);

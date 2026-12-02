@@ -169,14 +169,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         public bool IsForceClose { get; private set; }
 
         /// <summary>
-        /// --runasserver: the page has no 'Close' button (its close requests are refused), only 'Pause all' / 'Resume all'.
+        /// --runasserver: the page has no 'Close' button (its close requests are refused), only 'Pause all' / 'Resume all' (also there without it).
         /// </summary>
         public bool IsServer { get; set; }
 
         /// <summary>False as a server: the page can't close the application.</summary>
         public bool AllowCloseFromPage => !IsServer;
 
-        /// <summary>'Pause all' (server): the scenes pause at their next safe point, until 'Resume all'. The application stays open.</summary>
+        /// <summary>'Pause all': the scenes pause at their next safe point, until 'Resume all'. The application stays open.</summary>
         public bool IsPausedAll { get; private set; }
 
         internal void SetPausedAll(bool isPaused)
@@ -353,10 +353,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
 
         /// <summary>
         /// Opens the folder of a scene in the file explorer (its first result selected, see RootNodeInfo.Results). The folder comes from the
-        /// scene, never from the page. False: unknown scene.
+        /// scene, never from the page. False: unknown scene, or server mode (the folder would open on the computer of the application,
+        /// not the one of the page: the page doesn't show the button).
         /// </summary>
         internal bool OpenSceneFolder(int rootNodeId)
         {
+            if (this.IsServer)
+                return false;
             string folder, selected;
             lock (this.Gate)
             {
@@ -818,7 +821,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             public bool IsSkipRequested => m_skipRequested;
             public string StopNowWarning { get; private set; }
             public int ErrorCount { get; private set; }
-            public bool IsBackground { get; }
+            public bool IsBackground { get; private set; }
             /// <summary>Only for the first-level nodes (videos): short name, metadata.</summary>
             public RootNodeInfo Info { get; set; }
             /// <summary>Only for the first-level nodes: see <see cref="SetSceneConfigChange"/>.</summary>
@@ -848,6 +851,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             public string GetPath() => Parent == null ? Name : $"{Parent.GetPath()} > {Name}";
 
             public ITaskNode AddPendingChild(string kind, string name, bool isBackground = false) => new UiNode(r_owner, this, kind, name, isBackground);
+
+            public void MarkAsBackground()
+            {
+                lock (r_owner.Gate)
+                {
+                    IsBackground = true;
+                    r_owner.Touch();
+                }
+            }
 
             public void Start() => StartInternal(setAsCurrent: true);
 
@@ -1271,6 +1283,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     workflow = Info?.Workflow,
                     // (the stages of its work in plain words: their names and the names of their steps)
                     stages = Info?.Stages?.Length > 0 ? Info.Stages.Select(s => new { name = s.Name, steps = s.Steps }).ToArray() : null,
+                    // (a list, not a dictionary: the camel case of the JSON of the page would change its keys, the names of the tasks)
+                    stepNames = Info?.StepDisplayNames?.Count > 0 ? Info.StepDisplayNames.Select(kv => new { step = kv.Key, name = kv.Value }).ToArray() : null,
                     configError = Info?.ConfigError,
                     configChange = ConfigChange
                 };

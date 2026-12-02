@@ -49,6 +49,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// <summary>True for a task that runs in the background, beside the main work (ex. audio clips generated in advance).</summary>
         bool IsBackground { get; }
 
+        /// <summary>The task continues in the background from now on (ex. a step handed to the background: the scene goes on beside it).</summary>
+        void MarkAsBackground();
+
         /// <summary>Creates a child that is not started yet (state Pending). Doesn't change the current node.</summary>
         /// <param name="isBackground">True for a task that will run in the background (it must be started and disposed by the background code itself).</param>
         ITaskNode AddPendingChild(string kind, string name, bool isBackground = false);
@@ -163,6 +166,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         private NullTaskNode() { }
 
         public bool IsBackground => false;
+        public void MarkAsBackground() { }
         public ITaskNode AddPendingChild(string kind, string name, bool isBackground = false) => this;
         public void Start() { }
         public void SetState(TaskState state, string reason = null) { }

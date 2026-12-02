@@ -19,7 +19,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         [ConfigDoc("Another transcription (the Id of its step, ex. \"transcription-from-ai\") whose subtitles become the ones of this step, with the timings " +
             "of the words heard here when they say the same thing (its text and its metadata are kept; a subtitle without a match keeps its timings). " +
             "Only when that step is enabled (this step then waits for it); disabled: the subtitles built from the words, as usual. null: never.",
-            Advice = "Enabled by a choice that runs both (ex. 'speech-transcription-choice': AI + Google Transcribe).")]
+            Advice = "Enabled by a choice that runs both (ex. 'audio-transcription-choice': AI + Google Transcribe).")]
         [JsonProperty(Order = 61)]
         public string ImproveTimingsOf { get; set; }
 
@@ -28,6 +28,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
 
         /// <summary>ImproveTimingsOf: the words match a subtitle when they say the same thing at least this much (F1 of their characters, see MatchScore).</summary>
         private const double ImproveTimingsMinScore = 0.6;
+
+        /// <summary>
+        /// ImproveTimingsOf: the words just before the ones that match, said without a pause longer than ImproveTimingsMaxPause, from this
+        /// much before the start of the subtitle, are its beginning too (see ImproveTimings).
+        /// </summary>
+        private static readonly TimeSpan ImproveTimingsStartReach = TimeSpan.FromSeconds(1);
+
+        /// <summary>ImproveTimingsOf: the longest pause between the words of the beginning of a subtitle (see ImproveTimingsStartReach).</summary>
+        private static readonly TimeSpan ImproveTimingsMaxPause = TimeSpan.FromMilliseconds(500);
 
         /// <summary>The step of ImproveTimingsOf, when it's enabled in this configuration (null: not used).</summary>
         /// <exception cref="Exception">ImproveTimingsOf is not the id of a step of the configuration.</exception>
@@ -115,7 +124,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                 .OrderBy(w => w.Start)
                 .ToList();
             var baseItems = track.GetItems().OrderBy(i => i.StartTime).ToList();
-            var results = ImproveTimings(baseItems.Select(i => (i.StartTime, i.EndTime, i.Metadata.Get(this.MetadataProduced))).ToList(), words, ImproveTimingsWindow, ImproveTimingsMinScore);
+            var results = ImproveTimings(baseItems.Select(i => (i.StartTime, i.EndTime, i.Metadata.Get(this.MetadataProduced))).ToList(), words, ImproveTimingsWindow, ImproveTimingsMinScore,
+                ImproveTimingsStartReach, ImproveTimingsMaxPause);
 
             var items = new List<TimedItemWithMetadata>();
             for (var index = 0; index < baseItems.Count; index++)
@@ -135,12 +145,17 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         /// For each subtitle (in the order of the time), the words that say the same thing: a span of consecutive words around it (from
         /// 'window' before its start to 'window' after its end), the best one by MatchScore, at least minScore; its start, and the later end
         /// (the words', the subtitle's) (null: no match, the subtitle keeps its timings). Each word is used once, in order: a span starts after the last word used by the subtitles before.
+        /// The start: the words just before the span are its beginning too when they are said without a pause longer than maxPause, from
+        /// startReach before the start of the subtitle (the two transcriptions often hear the first words differently, ex. 'うわー' / 'うわあ',
+        /// a stutter one of them left out: the span that says the same thing starts later than the speech).
         /// </summary>
         internal static List<(TimeSpan? Start, TimeSpan? End, double Score)> ImproveTimings(
             IReadOnlyList<(TimeSpan Start, TimeSpan End, string Text)> subtitles,
             IReadOnlyList<(TimeSpan Start, TimeSpan End, string Text)> words,
             TimeSpan window,
-            double minScore)
+            double minScore,
+            TimeSpan startReach,
+            TimeSpan maxPause)
         {
             var normalizedWords = words.Select(w => TextSimilarity.Normalize(w.Text)).ToArray();
             var results = new List<(TimeSpan?, TimeSpan?, double)>();
@@ -194,7 +209,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     // (the start of the words; the end: the later one, the last word of the model often ends too early. Measured on
                     // GOPJ-328 against the review: start 160 => 100 ms (median), end 230 => 220 ms; with the end of the words: 195 ms,
                     // but 47 subtitles worse by more than 0.3 s instead of 18)
-                    results.Add((words[bestI].Start, TimeSpanExtensions.Max(words[bestJ].End, subtitle.End), bestScore));
+                    // (the beginning heard differently: the words just before, without a pause, from about the start of the subtitle)
+                    var first = bestI;
+                    while (first - 1 >= firstFree
+                        && words[first - 1].Start >= subtitle.Start - startReach
+                        && words[first].Start - words[first - 1].End <= maxPause)
+                        first--;
+                    results.Add((words[first].Start, TimeSpanExtensions.Max(words[bestJ].End, subtitle.End), bestScore));
                     firstFree = bestJ + 1;
                 }
                 else

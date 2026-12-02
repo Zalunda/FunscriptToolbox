@@ -60,6 +60,23 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             return match ?? (reviews.Count == 1 ? reviews[0] : null);
         }
 
+        /// <summary>The step of ImproveTimingsOf when it's enabled (its subtitles are the ones of the track, with the timings of the words); null: not used.</summary>
+        private TrackProducer FindImproveTimingsStepForAnalysis(SubtitleGeneratorConfig config)
+            => string.IsNullOrWhiteSpace(this.ImproveTimingsOf)
+                ? null
+                : (config?.Workers ?? Array.Empty<SubtitleWorker>()).OfType<TrackProducer>().FirstOrDefault(w => w.Id == this.ImproveTimingsOf && w.Enabled);
+
+        /// <summary>
+        /// The steps that can have the final text of each line (ex. 'analysis-and-translation-en': the AI listens to each line again): the
+        /// enabled TransformAI after the review, in their order; the first one whose subtitles have MetadataProduced is used (see AnalyzeVersusReview).
+        /// </summary>
+        private static List<TransformAI> FindFinalTranscriptionCandidates(SubtitleGeneratorConfig config, TransformReview review)
+        {
+            var workers = (config?.Workers ?? Array.Empty<SubtitleWorker>()).ToList();
+            var index = workers.IndexOf(review);
+            return index < 0 ? new List<TransformAI>() : workers.Skip(index + 1).OfType<TransformAI>().Where(w => w.Enabled).ToList();
+        }
+
         /// <summary>The id of the step that produces a track (the name given by a choice: the Step of the choice made, see Choice).</summary>
         private static string ResolveAlias(SubtitleGeneratorConfig config, string id)
         {
@@ -436,6 +453,22 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                 ? ((string, string)?)null
                 : (ViewerAnalysisItem.ColorWarn, "not in the track"));
 
+            // (ImproveTimingsOf: the transcription whose timings are improved, with its own timings)
+            var aiStep = FindImproveTimingsStepForAnalysis(context.Config);
+            if (aiStep != null && context.WIP != null)
+            {
+                List<TimedItemWithMetadata> aiItems = null;
+                context.WIP.ExecuteLocked(() => aiItems = context.WIP.Tracks?.FirstOrDefault(t => t.Id == aiStep.Id && t.IsFinished)?.Items.ToList());
+                if (aiItems != null)
+                {
+                    var aiMetadata = aiStep is TranscriberAudioFullAI aiTranscriber ? aiTranscriber.MetadataProduced : this.MetadataProduced;
+                    var aiRow = new ViewerAnalysisRow($"{aiStep.Id} (AI alone)", $"The subtitles of '{aiStep.Id}' with its own timings (the track: the same ones, with the timings of the words).");
+                    foreach (var item in aiItems.Where(i => i.EndTime > snapshot.SearchStart).OrderBy(i => i.StartTime))
+                        aiRow.Items.Add(new ViewerAnalysisItem(item.StartTime, item.EndTime, item.Metadata.Get(aiMetadata) ?? string.Empty));
+                    analysis.Rows.Add(aiRow);
+                }
+            }
+
             // (the subtitles snapped by the preparer, when it ran: the last row above the waveform)
             var preparer = FindPreparer(context.Config);
             if (preparer != null && context.WIP != null)
@@ -531,8 +564,26 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             List<(TimeSpan Start, TimeSpan End, string[] Lines, bool Finalized)> reviewed = null;
             List<TimedItemWithMetadata> snapped = null;
             var hasReviewState = false;
+            // (the other transcriptions, to compare with: the one whose timings are improved (ImproveTimingsOf), the final text)
+            var aiStep = FindImproveTimingsStepForAnalysis(context.Config);
+            var finalCandidates = FindFinalTranscriptionCandidates(context.Config, review);
+            List<TimedItemWithMetadata> aiItems = null;
+            TransformAI finalStep = null;
+            List<TimedItemWithMetadata> finalItems = null;
             wip?.ExecuteLocked(() =>
             {
+                if (aiStep != null)
+                    aiItems = wip.Tracks?.FirstOrDefault(t => t.Id == aiStep.Id && t.IsFinished)?.Items.ToList();
+                foreach (var candidate in finalCandidates)
+                {
+                    var items = wip.Tracks?.FirstOrDefault(t => t.Id == candidate.Id)?.Items;
+                    if (items != null && items.Any(i => i.Metadata.Get(this.MetadataProduced) != null))
+                    {
+                        finalStep = candidate;
+                        finalItems = items.ToList();
+                        break;
+                    }
+                }
                 // (only a review done: before that, its subtitles are only the proposal of the preparer, not the truth)
                 var jobState = review.GetJobState(wip);
                 hasReviewState = jobState != null;
@@ -721,10 +772,46 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             AddRequestRows(analysis, analyst, item => reviewed.Any(r => IsSameLine(r.Start, r.End, item.StartTime, item.EndTime))
                 ? (ViewerAnalysisItem.ColorOk, "kept by you")
                 : (ViewerAnalysisItem.ColorMuted, "not in the review"));
+
+            // (the final text of each line of the review, to compare the texts of the transcriptions with)
+            var finalTexts = reviewed.Select(r => finalItems?
+                .Where(f => IsSameLine(f.StartTime, f.EndTime, r.Start, r.End))
+                .OrderByDescending(f => OverlapOf(f.StartTime, f.EndTime, r.Start, r.End))
+                .Select(f => f.Metadata.Get(this.MetadataProduced))
+                .FirstOrDefault(t => t != null)).ToList();
+            static List<(TimeSpan Start, TimeSpan End, string Text)> Texts(IEnumerable<TimedItemWithMetadata> items, string metadata, TimeSpan from)
+                => items.Where(i => i.EndTime > from).OrderBy(i => i.StartTime).Select(i => (i.StartTime, i.EndTime, i.Metadata.Get(metadata) ?? string.Empty)).ToList();
+            var comparison = new ReviewComparison(analysis, reviewed, finalTexts);
+            if (aiItems != null)
+            {
+                // (the track is the AI transcription with the timings of the words: each one alone, then both (the track))
+                var aiMetadata = aiStep is TranscriberAudioFullAI aiTranscriber ? aiTranscriber.MetadataProduced : this.MetadataProduced;
+                analysis.Rows.Add(comparison.Compare("google", "Google alone", $"The subtitles built from the words of '{this.Id}' alone (what the track would be without ImproveTimingsOf)",
+                    Texts(analyst.Final.Items, this.MetadataProduced, snapshot.SearchStart)));
+                analysis.Rows.Add(comparison.Compare("ai", $"{aiStep.Id} (AI alone)", $"The subtitles of '{aiStep.Id}' with its own timings",
+                    Texts(aiItems, aiMetadata, snapshot.SearchStart)));
+                comparison.Compare("combined", "AI + Google", $"The track: the subtitles of '{aiStep.Id}' with the timings of the words of '{this.Id}'",
+                    Texts(trackItems, this.MetadataProduced, snapshot.SearchStart), annotateMain: false);
+                analysis.Summary.Add($"The track is the transcription '{aiStep.Id}' with the timings of the words (ImproveTimingsOf): compared with the review, " +
+                    "Google alone, the AI alone, and both (the track).");
+            }
+            else if (finalItems != null)
+            {
+                comparison.Compare("google", "Google", $"The track '{this.Id}'", Texts(trackItems, this.MetadataProduced, snapshot.SearchStart), annotateMain: false);
+            }
             analysis.Rows.Add(trackRow);
 
             if (snapped != null)
                 analysis.Rows.Add(BuildSnappedRow(context, preparer, snapped, reviewed));
+
+            // (the final text of each line: the transcription the translation used)
+            if (finalItems != null)
+            {
+                analysis.Rows.Add(comparison.FinalRow(finalStep.Id, Texts(finalItems, this.MetadataProduced, snapshot.SearchStart)));
+                analysis.Steps.Add(finalStep);
+            }
+            if (aiStep != null)
+                analysis.Steps.Add(aiStep);
 
             static string Median(List<double> values)
             {
@@ -781,6 +868,161 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             analysis.Legend.Add((ViewerAnalysisItem.ColorError, "missed / deleted by you / a word not used"));
             analysis.Legend.Add((ViewerAnalysisItem.ColorMuted, "not in the review / a word left out"));
             return analysis;
+        }
+
+        /// <summary>
+        /// Other subtitles compared with the review (the truth), ex. the AI transcription alone, Google alone: for each line of the review, the
+        /// same line there or not, how far its start / end are, how close its text is to the final text of the line; a row, the metrics, the
+        /// numbers (under its key), the filter of the lines it missed.
+        /// </summary>
+        private sealed class ReviewComparison
+        {
+            private readonly ViewerAnalysis r_analysis;
+            private readonly List<(TimeSpan Start, TimeSpan End, string[] Lines, bool Finalized)> r_reviewed;
+            private readonly List<string> r_finalTexts;
+
+            /// <param name="reviewed">In the order of the subtitles of analysis.Main (one each).</param>
+            /// <param name="finalTexts">The final text of each line of the review (null: none).</param>
+            public ReviewComparison(ViewerAnalysis analysis, List<(TimeSpan Start, TimeSpan End, string[] Lines, bool Finalized)> reviewed, List<string> finalTexts)
+            {
+                r_analysis = analysis;
+                r_reviewed = reviewed;
+                r_finalTexts = finalTexts;
+            }
+
+            private static string MedianMs(List<double> values)
+                => values.Count == 0 ? "-" : $"{values.OrderBy(v => v).ElementAt(values.Count / 2):+0;-0;0} ms";
+
+            /// <param name="annotateMain">Its match written in the subtitles of the review (Info, the filter of what it missed); false: only the numbers.</param>
+            public ViewerAnalysisRow Compare(string key, string label, string description, List<(TimeSpan Start, TimeSpan End, string Text)> items, bool annotateMain = true)
+            {
+                var row = new ViewerAnalysisRow(label, description + ": green = kept by you, its timing close to yours; yellow = you changed its timing; red = not in the review.");
+                var matched = new HashSet<int>();
+                int found = 0, missed = 0;
+                var startDeltas = new List<double>();
+                var endDeltas = new List<double>();
+                var textRatios = new List<double>();
+                for (var r = 0; r < r_reviewed.Count; r++)
+                {
+                    var (start, end, _, finalized) = r_reviewed[r];
+                    var main = annotateMain ? r_analysis.Main.Items[r] : null;
+                    var matches = Enumerable.Range(0, items.Count).Where(i => IsSameLine(items[i].Start, items[i].End, start, end)).ToList();
+                    if (matches.Count == 0)
+                    {
+                        missed++;
+                        if (main != null)
+                        {
+                            main.Tags.Add(key + "-missed");
+                            main.Info[label] = "missed";
+                        }
+                        continue;
+                    }
+                    found++;
+                    matches.ForEach(i => matched.Add(i));
+                    var matchStart = matches.Min(i => items[i].Start);
+                    var matchEnd = matches.Max(i => items[i].End);
+                    // (what you changed: + = longer at that edge, like the track)
+                    var startDelta = matchStart - start;
+                    var endDelta = end - matchEnd;
+                    if (finalized)
+                    {
+                        startDeltas.Add(startDelta.TotalMilliseconds);
+                        endDeltas.Add(endDelta.TotalMilliseconds);
+                    }
+                    var textInfo = string.Empty;
+                    if (r_finalTexts[r] != null)
+                    {
+                        var ratio = Refiner.TextSimilarity.Ratio(string.Join(" ", matches.Select(i => items[i].Text)), r_finalTexts[r]);
+                        textRatios.Add(ratio);
+                        textInfo = string.Format(CultureInfo.InvariantCulture, ", text {0:0.00} of the final", ratio);
+                    }
+                    if (main != null)
+                        main.Info[label] = $"{matchStart:hh\\:mm\\:ss\\.fff}-{matchEnd:hh\\:mm\\:ss\\.fff} (start {Ms(startDelta)}, end {Ms(endDelta)}{textInfo})";
+                }
+
+                for (var i = 0; i < items.Count; i++)
+                {
+                    var (start, end, text) = items[i];
+                    var result = new ViewerAnalysisItem(start, end, text);
+                    var mine = r_reviewed.Where(rv => IsSameLine(rv.Start, rv.End, start, end)).ToList();
+                    if (mine.Count == 0)
+                    {
+                        result.Color = ViewerAnalysisItem.ColorError;
+                        result.Note = "not in the review";
+                    }
+                    else
+                    {
+                        var startDelta = start - mine.Min(m => m.Start);
+                        var endDelta = mine.Max(m => m.End) - end;
+                        var isOff = startDelta.Duration() > AnalystTimingTolerance || endDelta.Duration() > AnalystTimingTolerance;
+                        result.Color = isOff ? ViewerAnalysisItem.ColorWarn : ViewerAnalysisItem.ColorOk;
+                        result.Note = isOff ? $"you changed it: start {Ms(startDelta)}, end {Ms(endDelta)} (+ = longer)" : null;
+                        result.Info["StartΔ"] = Ms(startDelta);
+                        result.Info["EndΔ"] = Ms(endDelta);
+                    }
+                    row.Items.Add(result);
+                }
+
+                var notInReview = items.Count - matched.Count;
+                var textMedian = textRatios.Count == 0 ? (double?)null : textRatios.OrderBy(v => v).ElementAt(textRatios.Count / 2);
+                r_analysis.Metrics.Add((label,
+                    $"{found} / {r_reviewed.Count} (+{notInReview}) · Δ {MedianMs(startDeltas)} / {MedianMs(endDeltas)}" +
+                        (textMedian != null ? string.Format(CultureInfo.InvariantCulture, " · text {0:0.00}", textMedian) : string.Empty),
+                    $"{description}: {found} of your {r_reviewed.Count} subtitles found ({missed} missed), {notInReview} of its {items.Count} subtitles not in your review; " +
+                    "the validated ones: the median of what you changed to its start / end (+ = longer)" +
+                    (textMedian != null ? "; its text vs the final text of the line (1 = the same, median)." : ".")));
+                r_analysis.Numbers[key + ".count"] = items.Count;
+                r_analysis.Numbers[key + ".found"] = found;
+                r_analysis.Numbers[key + ".missed"] = missed;
+                r_analysis.Numbers[key + ".notInReview"] = notInReview;
+                AddDistribution(r_analysis, key + ".startDelta", startDeltas);
+                AddDistribution(r_analysis, key + ".endDelta", endDeltas);
+                if (textMedian != null)
+                {
+                    r_analysis.Numbers[key + ".textRatioToFinal.count"] = textRatios.Count;
+                    r_analysis.Numbers[key + ".textRatioToFinal.median"] = textMedian.Value;
+                    r_analysis.Numbers[key + ".textRatioToFinal.below80"] = textRatios.Count(v => v < 0.8);
+                }
+                if (annotateMain)
+                    r_analysis.Filters.Add(new ViewerAnalysisFilter(key + "-missed", $"{label} missed", ViewerAnalysisItem.ColorError, $"Kept by you, not in {label}: {description}."));
+                return row;
+            }
+
+            /// <summary>The final text of each line (ex. after 'analysis-and-translation-en'), compared with the text of your review.</summary>
+            public ViewerAnalysisRow FinalRow(string stepId, List<(TimeSpan Start, TimeSpan End, string Text)> items)
+            {
+                var row = new ViewerAnalysisRow($"{stepId} (final text)", $"The text of each line after '{stepId}' (the AI listened to each line again): green = close to the text of your review, yellow = changed (less than 80 % alike).");
+                var ratios = new List<double>();
+                foreach (var (start, end, text) in items)
+                {
+                    var result = new ViewerAnalysisItem(start, end, text);
+                    var mine = r_reviewed.Where(rv => IsSameLine(rv.Start, rv.End, start, end)).OrderByDescending(rv => OverlapOf(rv.Start, rv.End, start, end)).ToList();
+                    if (mine.Count > 0)
+                    {
+                        var reviewText = string.Join(" ", mine[0].Lines);
+                        var ratio = Refiner.TextSimilarity.Ratio(text, reviewText);
+                        ratios.Add(ratio);
+                        result.Info["Review"] = reviewText;
+                        result.Info["Alike"] = ratio.ToString("0.00", CultureInfo.InvariantCulture);
+                        result.Color = ratio >= 0.8 ? ViewerAnalysisItem.ColorOk : ViewerAnalysisItem.ColorWarn;
+                        if (ratio < 0.8)
+                            result.Note = "the text changed from the one of your review";
+                    }
+                    row.Items.Add(result);
+                }
+                for (var r = 0; r < r_reviewed.Count; r++)
+                    if (r_finalTexts[r] != null)
+                        r_analysis.Main.Items[r].Info["Final"] = r_finalTexts[r];
+                r_analysis.Numbers["final.count"] = items.Count;
+                if (ratios.Count > 0)
+                {
+                    r_analysis.Numbers["final.textRatioToReview.median"] = ratios.OrderBy(v => v).ElementAt(ratios.Count / 2);
+                    r_analysis.Numbers["final.textRatioToReview.below80"] = ratios.Count(v => v < 0.8);
+                }
+                r_analysis.Conventions["textRatio"] = "how alike two texts are, once normalized: 1 - edit distance / length of the longest (TextSimilarity.Ratio). " +
+                    "*.textRatioToFinal: the text of a transcription vs the final text of the line; the final text started from your review, itself from the track: biased toward the track.";
+                return row;
+            }
         }
 
         /// <summary>

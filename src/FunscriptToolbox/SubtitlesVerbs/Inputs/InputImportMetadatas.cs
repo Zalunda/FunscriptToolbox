@@ -1,6 +1,7 @@
 ﻿using FunscriptToolbox.SubtitlesVerbs.Infra;
 using Newtonsoft.Json;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace FunscriptToolbox.SubtitlesVerbs.Inputs
@@ -17,6 +18,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
         [ConfigDoc("A text that the file must not contain anymore before it's imported (ex. a marker written in the file prepared for the review, removed by the user when done). null: imported as soon as it exists.")]
         [JsonProperty(Order = 21)]
         public string ProcessOnlyWhenStringIsRemoved { get; internal set; }
+
+        [ConfigDoc("The text of each subtitle, as reviewed, kept in this metadata (ex. \"VoiceTextReviewed\"): its lines without the metadata ('{Name:Value}'), " +
+            "the review lines ('[REVIEW:...]', '[CHECKED:...]') and the [TRACES] of the snapping. null: not kept (only the metadata).",
+            Advice = "Set when a next step should work from the text you fixed in the review (ex. the draft of the analysis), instead of finding it again by its time.")]
+        [JsonProperty(Order = 22)]
+        public string TextMetadata { get; set; }
 
         protected override string GetMetadataProduced() => null;
         protected override Language GetTrackLanguage(SubtitleGeneratorContext context) => context.Config.SourceLanguage;
@@ -64,8 +71,18 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
                 var videoDuration = context.WIP.TimelineMap.Duration;
                 var nbRemoved = 0;
                 var nbCut = 0;
-                foreach (var item in ReadMetadataSubtitles(subtitleFile.Subtitles))
+                // (the subtitles of the file, in the same order as their metadata)
+                var subtitles = subtitleFile.Subtitles.ToList();
+                var items = ReadMetadataSubtitles(subtitles).ToList();
+                for (var index = 0; index < items.Count; index++)
                 {
+                    var item = items[index];
+                    if (!string.IsNullOrEmpty(this.TextMetadata))
+                    {
+                        var text = GetReviewedText(subtitles[index].Text);
+                        if (text.Length > 0)
+                            item.Metadata[this.TextMetadata] = text;
+                    }
                     var endTime = item.EndTime;
                     if (videoDuration > TimeSpan.Zero)
                     {
@@ -90,6 +107,44 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
             }
             transcription.MarkAsFinished();
             context.WIP.Save();
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex rs_metadataInText = new System.Text.RegularExpressions.Regex(@"{[^}]*}");
+
+        /// <summary>
+        /// The text of a subtitle of the reviewed file (see TextMetadata): its lines without the metadata ('{Name:Value}', removed where they
+        /// are), the review lines of the preparer ('[REVIEW:...]', '[CHECKED:...]' once checked in the Review editor), the [TRACES] of the
+        /// snapping (up to the next empty line), the marker of the file to revise ('[USER-REVISION-NEEDED]...') and the line of the Review
+        /// editor that says how long the review took ('(Review: ...', in the first subtitle). "": no text (ex. a title card).
+        /// </summary>
+        internal static string GetReviewedText(string subtitleText)
+        {
+            var lines = new List<string>();
+            var inTraces = false;
+            foreach (var rawLine in (subtitleText ?? string.Empty).Replace("\r\n", "\n").Split('\n'))
+            {
+                var line = rawLine.Trim();
+                if (line == "[TRACES]")
+                {
+                    inTraces = true;
+                    continue;
+                }
+                if (inTraces)
+                {
+                    if (line.Length == 0)
+                        inTraces = false;
+                    continue;
+                }
+                if (line.StartsWith(Processors.Refiner.ValidationNote.ReviewLinePrefix, StringComparison.Ordinal)
+                    || line.StartsWith("[CHECKED:", StringComparison.Ordinal)
+                    || line.StartsWith("[USER-REVISION-NEEDED]", StringComparison.Ordinal)
+                    || line.StartsWith(Processors.TransformReview.ReviewTimeLinePrefix, StringComparison.Ordinal))
+                    continue;
+                line = rs_metadataInText.Replace(line, string.Empty).Trim();
+                if (line.Length > 0)
+                    lines.Add(line);
+            }
+            return string.Join("\n", lines);
         }
     }
 }

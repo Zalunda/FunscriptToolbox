@@ -24,6 +24,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         "When you click 'Review done', the file is written (then imported by the next step).")]
     public class TransformReview : Transform
     {
+        /// <summary>The start of the line written in the first subtitle of the file: how long the review took (not a text of the subtitle, see InputImportMetadatas.GetReviewedText).</summary>
+        internal const string ReviewTimeLinePrefix = "(Review: ";
+
         /// <summary>
         /// A subtitle of the review: its timing, its lines as in the file (text, {Name:Value} metadata, '[REVIEW:...]' / '[CHECKED:...]' review lines),
         /// its timing validated or not. (Whether its speaker is known is not kept: it comes from its metadata, see the Timing editor.)
@@ -252,7 +255,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     // (the scene stops here: the user reviews in the web UI, then 'Review done' rescans the scene)
                     TaskScope.Current.SetUserAction(this.UserAction);
                     TaskScope.Current.SetState(TaskState.Blocked, this.WaitingReason);
-                    context.AddBlockedWorker(DisplayName);
+                    context.AddBlockedWorker(TypeAndId);
                     context.AddUserTodo($"Review '{this.FileSuffix}' in the Review editor, then click 'Review done'.");
                     return;
                 }
@@ -451,7 +454,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
 
             // (how long the review took: in the first subtitle, as a text line, not a metadata)
             var activeTime = jobState.ActiveTime;
-            var reviewTimeLine = $"(Review: {(int)activeTime.TotalHours}:{activeTime:mm\\:ss} of active work in the Review editor, {items.Length} subtitles, {items.Count(i => i.Finalized)} with the timing validated)";
+            var reviewTimeLine = $"{ReviewTimeLinePrefix}{(int)activeTime.TotalHours}:{activeTime:mm\\:ss} of active work in the Review editor, {items.Length} subtitles, {items.Count(i => i.Finalized)} with the timing validated)";
 
             // (the speaker of the subtitles where only one speaker is present: written, see GetImplicitSpeakers)
             var implicitSpeakers = GetImplicitSpeakers(items);

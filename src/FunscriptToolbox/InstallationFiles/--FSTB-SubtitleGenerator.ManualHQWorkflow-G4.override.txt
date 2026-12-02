@@ -28,14 +28,13 @@
       "Enabled": true
     },
     {
-      "Id": "speech-transcription-choice",
+      "Id": "audio-transcription-choice",
       "Enabled": true,
       "Suggested": "ai"
     },
     {
-      "Id": "transcription-choice",
-      "Enabled": true,
-      "Selected": "proposal"
+      "Id": "annotated-timings-proposal",
+      "Enabled": true
     },
     {
       "Id": "review-choice",
@@ -43,9 +42,12 @@
       "Selected": "editor"
     },
     {
-      "Id": "fast-video-choice",
-      "Enabled": true,
-      "Selected": "no"
+      "Id": "video-decoder-choice",
+      "Enabled": true
+    },
+    {
+      "Id": "video-processing-choice",
+      "Enabled": true
     },
     {
       "Id": "annotated-timings",
@@ -71,6 +73,7 @@
       "Enabled": true,
       "SubtitlesToInject": [
         {
+          "Name": "Credits",
           "Origin": "Start",
           "InjectInAllFiles": true,
           "OffsetTime": "00:00:00",
@@ -102,6 +105,7 @@
     {
       "$type": "TransformAI",
       "Id": "translation-fr",
+      "DisplayName": "French translation (from the English analysis)",
       "Language": "French",
       "Engine": {
         "$ref": "AIEngineGemini4"
@@ -110,7 +114,8 @@
         "TimingsSource": "timings",
         "Sources": "analysis-and-translation-en,annotated-timings",
         "MergeRules": {
-          "analysis-and-translation-en,TranslatedText": "englishTranslation"
+          "analysis-and-translation-en,TranslatedText": "englishTranslation",
+          "VoiceTextReviewed": null
         }
       },
       "Options": {
@@ -136,6 +141,7 @@
     {
       "$type": "TransformSubtitleConformer",
       "Id": "final-subtitles-fr",
+      "DisplayName": "French subtitles, merged and split for reading",
       "Language": "French",
       "Metadatas": {
         "TimingsSource": "timings",
@@ -154,22 +160,23 @@
       "MaxMergeDuration": "00:00:02",
       "SplitPatterns": [
         // 1. Strong Punctuation (End of sentence)
-        { "CutWhere": "After", "Pattern": "(?<!\\.)\\.(?![\\d\\.])|[?!…]+" },
+        { "Name": "End of sentence", "CutWhere": "After", "Pattern": "(?<!\\.)\\.(?![\\d\\.])|[?!…]+" },
         // 2. Weak Punctuation (Commas, colons, dashes)
-        { "CutWhere": "After", "Pattern": "\\.{3}|[,:：]+|\\s*[-]+\\s*" },
+        { "Name": "Pause", "CutWhere": "After", "Pattern": "\\.{3}|[,:：]+|\\s*[-]+\\s*" },
         // 3. Logical/Casual Connectors (FRENCH SPECIFIC)
-        { "CutWhere": "Before", "Pattern": "\\b(parce que|puisque|pendant que|bien que|jusqu'à|à moins que|alors|donc|car|mais|et|ou|si)\\b" },
+        { "Name": "Connectors", "CutWhere": "Before", "Pattern": "\\b(parce que|puisque|pendant que|bien que|jusqu'à|à moins que|alors|donc|car|mais|et|ou|si)\\b" },
         // 4. "Wh-" Clause Connectors (FRENCH SPECIFIC)
-        { "CutWhere": "Before", "Pattern": "\\b(quoi|quand|où|comment|pourquoi|qui|que)\\b" },
+        { "Name": "Question words", "CutWhere": "Before", "Pattern": "\\b(quoi|quand|où|comment|pourquoi|qui|que)\\b" },
         // 5. Prepositions (Fallback for long sentences - FRENCH SPECIFIC)
-        { "CutWhere": "Before", "Pattern": "\\b(avec|sur|pour|depuis|dans|vers)\\b" },
+        { "Name": "Prepositions", "CutWhere": "Before", "Pattern": "\\b(avec|sur|pour|depuis|dans|vers)\\b" },
         // 6. Last Resort: Split on any space
-        { "CutWhere": "Before", "Pattern": "\\s" }
+        { "Name": "Any space", "CutWhere": "Before", "Pattern": "\\s" }
       ]
     },
     {
       "$type": "OutputSrt",
       "Id": "final-subtitles-fr-srt",
+      "DisplayName": "French subtitle file (.fr.srt)",
       "FileSuffix": ".fr.srt",
       "IsResult": true,
       "TextSources": "final-subtitles-fr",
