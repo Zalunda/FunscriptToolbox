@@ -134,13 +134,47 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             // The background preparation never asks for it, so it never 'hogs' it (it only has a lower priority on the ffmpeg locks).
             // Only when there are binary data (screenshots / clips) to gather: a text-only request is ready right away.
             var needsBinaryData = binaryDataExtractors?.HasExtractors == true;
+            var lockDescription = $"preparing request #{requestNumber} of '{r_workingOnContainer.Id}'";
+            // (it costs nothing: its Stop needs no confirmation; '⏸ Pause' (the 'Pause scene' of the scene) pauses it before the next node)
+            var prepareNode = TaskScope.Current;
+            var stopHint = "Stop the preparation (nothing was sent: no cost; the screenshots / clips already made are made again, unless KeepTemporaryFiles).";
+            // (before the wait for 'PREP': paused while it waits, see AcquireUntilSceneEnds)
+            if (needsBinaryData)
+                prepareNode.SetFreeWork();
             using var preparationLock = needsBinaryData
-                ? context.Locks.RequestPreparation.Acquire(
-                    $"preparing request #{requestNumber} of '{r_workingOnContainer.Id}'",
-                    cancellable: true)
+                ? new ReleasableLock(() =>
+                {
+                    var held = context.AcquireUntilSceneEnds(context.Locks.RequestPreparation, lockDescription, cancellable: true);
+                    // (the wait for the lock had its own Stop: the one of the preparation again)
+                    prepareNode.SetCancellable(stopHint);
+                    return held;
+                })
                 : null; // 'using' accepts null
             // Meanwhile, the background work of the other sequences doesn't get the ffmpeg locks (even when they are free for a moment).
-            using var preparation = needsBinaryData ? LockPriority.BeginPreparation() : null;
+            using var preparation = needsBinaryData ? new ReleasableLock(LockPriority.BeginPreparation) : null;
+            // Before each node (its screenshots / clips, ex. 2-5 s each for an 8K video): Stop, 'Reload' (the scene started again) right away;
+            // 'Pause scene' / 'Pause all': paused here, the lock 'PREP' and its priority released (another scene prepares its request
+            // meanwhile), the screenshots / clips already made kept in memory; resumed: 'PREP' taken back (it can wait), then the next node.
+            void StopOrPauseIfRequested()
+            {
+                if (!needsBinaryData)
+                    return;
+                context.ThrowIfRestartRequested();
+                if (prepareNode.ConsumeCancelRequest())
+                    throw new UserStoppedWorkerException("The preparation of the request was stopped by the user (nothing was sent).");
+                var goOn = context.PauseFreeWorkIfRequested(
+                    prepareNode,
+                    null,
+                    null,
+                    () => { preparation.Release(); preparationLock.Release(); },
+                    () => { preparationLock.Take(); preparation.Take(); },
+                    prepareNode.ConsumeCancelRequest);
+                if (!goOn)
+                {
+                    context.ThrowIfRestartRequested();
+                    throw new UserStoppedWorkerException("The preparation of the request was stopped by the user (nothing was sent).");
+                }
+            }
 
             var requests = new List<AIRequest>();
             var scheduledInThisPass = new HashSet<TimedItemWithMetadataTagged>();
@@ -271,6 +305,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     {
                         if (isItemToDoNow)
                         {
+                            StopOrPauseIfRequested();
                             var metadataForThisItem = item.Metadata;
                             if (metadataOngoing != null)
                             {

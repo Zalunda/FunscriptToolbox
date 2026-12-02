@@ -225,16 +225,25 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         {
             var wip = Wip;
             var worker = GetReviewWorker(reviewId);
+            // A review done: its file as it is now (maybe changed by hand since), its timings locked, its metadata can still be changed
+            // (see SaveDoneReviewMetadata). (read before the lock of the .wipsubtitles: it's on the disk)
+            var isDone = ReadWip(wip, () => worker.GetJobState(wip)?.IsDone == true);
+            var fileSubtitles = isDone ? worker.ReadFileSubtitles(wip) : null;
             object result = null;
             wip.ExecuteLocked(() =>
             {
                 var jobState = worker.GetJobState(wip);
                 if (jobState == null)
                     return;
+                var byKey = new Dictionary<string, TransformReview.ReviewItem>();
+                foreach (var item in jobState.Items)
+                    byKey[KeyOf(item.StartTime, item.EndTime)] = item;
                 result = new
                 {
-                    stamp = StampOf(jobState),
+                    stamp = fileSubtitles != null ? StampOfFile(fileSubtitles) : StampOf(jobState),
                     done = jobState.IsDone,
+                    // (done, with its file: only its metadata can be changed, saved in the file)
+                    metadataOnly = fileSubtitles != null,
                     origin = jobState.Origin,
                     activeMs = (long)jobState.ActiveTime.TotalMilliseconds,
                     fileSuffix = worker.FileSuffix,
@@ -246,19 +255,82 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     // (the parts listened to, to validate the gaps)
                     gaps = (jobState.ValidatedGaps ?? new List<TransformReview.ReviewTimeRange>())
                         .Select(r => new { s = (long)r.Start.TotalMilliseconds, e = (long)r.End.TotalMilliseconds }).ToArray(),
-                    subtitles = jobState.Items.OrderBy(i => i.StartTime).Select(i => new
-                    {
-                        s = (long)i.StartTime.TotalMilliseconds,
-                        e = (long)i.EndTime.TotalMilliseconds,
-                        lines = i.Lines ?? Array.Empty<string>(),
-                        // (its timing finalized by the user)
-                        f = i.Finalized,
-                        // (its speaker chosen / confirmed by the user, ex. {Speaker:Multiple} from the AI: to do until then)
-                        sc = i.SpeakerConfirmed
-                    }).ToArray()
+                    subtitles = fileSubtitles != null
+                        ? fileSubtitles.Select(f =>
+                        {
+                            byKey.TryGetValue(KeyOf(f.StartTime, f.EndTime), out var item);
+                            return new
+                            {
+                                s = (long)f.StartTime.TotalMilliseconds,
+                                e = (long)f.EndTime.TotalMilliseconds,
+                                lines = f.Lines,
+                                f = item?.Finalized ?? false,
+                                sc = item?.SpeakerConfirmed ?? false
+                            };
+                        }).ToArray()
+                        : jobState.Items.OrderBy(i => i.StartTime).Select(i => new
+                        {
+                            s = (long)i.StartTime.TotalMilliseconds,
+                            e = (long)i.EndTime.TotalMilliseconds,
+                            lines = i.Lines ?? Array.Empty<string>(),
+                            // (its timing finalized by the user)
+                            f = i.Finalized,
+                            // (its speaker chosen / confirmed by the user, ex. {Speaker:Multiple} from the AI: to do until then)
+                            sc = i.SpeakerConfirmed
+                        }).ToArray()
                 };
             });
             return result;
+        }
+
+        /// <summary>The stamp of the file of a review done: its content (changed since it was loaded, ex. by hand: a conflict).</summary>
+        private static string StampOfFile(IEnumerable<FunscriptToolbox.Core.Subtitle> subtitles)
+        {
+            var text = string.Join("\n\n", subtitles.Select(s => $"{(long)s.StartTime.TotalMilliseconds}-{(long)s.EndTime.TotalMilliseconds}\n{string.Join("\n", s.Lines)}"));
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            return "f" + Convert.ToHexString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(text))).Substring(0, 16);
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex rs_metadataInLine = new System.Text.RegularExpressions.Regex(@"\{[^{}]*\}");
+
+        /// <summary>The lines of a subtitle without its metadata ({Name:Value}): what can't change in a review done.</summary>
+        private static string TextWithoutMetadata(IEnumerable<string> lines)
+            => string.Join("\n", (lines ?? Array.Empty<string>()).Select(l => rs_metadataInLine.Replace(l ?? string.Empty, string.Empty).Trim()).Where(l => l.Length > 0));
+
+        /// <summary>
+        /// A review done: its metadata changed in the Review editor (ex. {OngoingContext:...}), written in its file (its timings and its text
+        /// can't change: the next steps used them). Used at the next run of the scene (the file is imported again); the steps already done
+        /// keep what they had, unless they are done again. Returns the new stamp.
+        /// </summary>
+        public string SaveDoneReviewMetadata(string reviewId, string stamp, bool force, TimingEditorSubtitle[] subtitles)
+        {
+            if (subtitles == null)
+                throw new TimingEditorException("No subtitles received.");
+            var wip = Wip;
+            var worker = GetReviewWorker(reviewId);
+            if (!ReadWip(wip, () => worker.GetJobState(wip)?.IsDone == true))
+                throw new TimingEditorException("The review isn't done: it's saved with its timings (💾 Save).");
+            var current = worker.ReadFileSubtitles(wip)
+                ?? throw new TimingEditorException($"The file '{worker.FileSuffix}' isn't there anymore: it's written again at the next run of the scene.");
+            if (!force && StampOfFile(current) != stamp)
+                throw new TimingEditorConflictException($"The file '{worker.FileSuffix}' was changed since it was loaded in this page (by hand, or from another page).");
+            var sent = subtitles.OrderBy(s => s.S).ThenBy(s => s.E).ToArray();
+            if (sent.Length != current.Length)
+                throw new TimingEditorException("The review is done: subtitles can't be added or removed anymore (only their metadata changed).");
+            var updated = new FunscriptToolbox.Core.Subtitle[current.Length];
+            for (var i = 0; i < current.Length; i++)
+            {
+                var before = current[i];
+                if (sent[i].S != (long)before.StartTime.TotalMilliseconds || sent[i].E != (long)before.EndTime.TotalMilliseconds)
+                    throw new TimingEditorException($"#{i + 1}: the review is done, its timings can't be changed anymore (only the metadata).");
+                var lines = TransformReview.SplitLines(sent[i].Lines ?? Array.Empty<string>());
+                if (TextWithoutMetadata(lines) != TextWithoutMetadata(before.Lines))
+                    throw new TimingEditorException($"#{i + 1}: the review is done, only its metadata ({{Name:Value}}) can be changed.");
+                updated[i] = new FunscriptToolbox.Core.Subtitle(before.StartTime, before.EndTime, lines);
+            }
+            worker.RewriteFile(r_context, updated);
+            SaveWip(wip);
+            return StampOfFile(updated);
         }
 
         // ---- The Viewer: the subtitles of the scene, read only (see GetSources) ----

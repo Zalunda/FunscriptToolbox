@@ -910,9 +910,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             AIEngineAPIGoogle.TranscribeResult SendRequest(RequestToDo todo, AIRequest request)
             {
                 using var requestNode = context.BeginTask(todo.Kind == ReadingKind.Chunk ? "AI request" : "AI request (retry)", todo.Name);
-                requestNode.SetCancellable(AIEngineAPI.StopNowHint);
-                requestNode.SetPauseAfterSupported();
-                requestNode.SetStopNowWarning(AIEngineAPI.StopNowCostWarning);
+                AIEngineAPI.SetUpRequestNode(requestNode, this.Engine);
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {

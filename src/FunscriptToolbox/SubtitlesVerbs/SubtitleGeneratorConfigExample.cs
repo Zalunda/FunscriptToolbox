@@ -88,7 +88,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 Global = new SubtitleGeneratorGlobalSettings
                 {
                     // ('<scene>.wipsubtitles.gz' when true: worth it on a network share)
-                    CompressWorkInProgressFile = false,
+                    CompressWorkInProgressFile = true,
                     // Ex. for 'ManualHQWorkflow-G4\3DSVR-1072\3DSVR-1072- - Mei Miyajima - Night Bus Sex [zalunda].vseq' => '3DSVR-1072 (ManualHQWorkflow-G4)':
                     //   1. ShortName: '<digit?><letters>-<digits>' in the file name (ex. '3DSVR-1072', 'nhdtb-273'),
                     //   2. else ShortName: '<digit?><letters><digits>' in the file name (ex. '3dsvr01866'),
@@ -473,6 +473,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         DisplayName = "How should the transcription be done?",
                         OutputId = "audio-transcription",
                         Selected = "[TOREPLACE-WITH-whisper|ai|google|ai+google-1]",
+                        Suggested = "ai+google-1",
                         Choices = new[]
                         {
                             // (the cost: the audio sent, in times the duration of the audio (the input tokens); the output tokens: from the
@@ -502,7 +503,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             new ChoiceOption
                             {
                                 Id = "ai+google-1",
-                                DisplayName = "Multimodal LLM AI + Google Transcribe, 1 pass (cheap)",
+                                DisplayName = "Multimodal LLM AI + Google Transcribe, 1 pass",
                                 Details = "Cost: ~2x the audio (the AI + 1 pass of Transcribe, no gap retries). The text of the AI with the starts of Transcribe.",
                                 Step = "transcription-from-google-ai-transcribe",
                                 AlsoRuns = new[] { "transcription-from-ai" },
@@ -611,8 +612,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         }
                     },
                     // (the manual-input file written from the snapped timings, reviewed by hand outside the application, instead of the Review editor)
-                    // (the hint about the other metadata: in the line removed when the review is done, not as a text of the subtitle, see
-                    //  InputImportMetadatas.TextMetadata)
+                    // (the hint about the other metadata: in the line removed when the review is done)
                     new OutputSrt()
                     {
                         Id = "annotated-timings-proposal-srt",
@@ -697,9 +697,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         Stage = "Your review",
                         FileSuffix = ".manual-input.srt",
                         CanBeUpdated = true,
-                        ProcessOnlyWhenStringIsRemoved = "[USER-REVISION-NEEDED]",
-                        // (the text as reviewed: the draft of the analysis, see analysis-and-translation-en)
-                        TextMetadata = "VoiceTextReviewed"
+                        ProcessOnlyWhenStringIsRemoved = "[USER-REVISION-NEEDED]"
                     },
                     // (the times of the annotated timings, frozen; the annotations stay open to changes in the source, that the next steps list)
                     new TransformClone()
@@ -727,14 +725,14 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         Metadatas = new MetadataAggregator()
                         {
                             TimingsSource = "timings",
-                            Sources = "annotated-timings",
-                            // (the draft: the text of each line as reviewed (annotated-timings), not the one of the proposal found by its time)
+                            // (the review gives the timings, the speakers and the properties (annotated-timings), not the text: the draft of
+                            //  each line is the text of the preparer (annotated-timings-proposal), found by its time)
+                            Sources = "annotated-timings-proposal,annotated-timings",
                             MergeRules = new MergeRuleDictionary()
                             {
                                 { "VoiceText", null },
-                                { "VoiceTextValidated", null },
-                                { "VoiceTextForManualReview", null },
-                                { "VoiceTextReviewed", "VoiceTextDraft" }
+                                { "VoiceTextValidated", "VoiceTextDraft" },
+                                { "VoiceTextForManualReview", null }
                             }
                         },
                         Options = new AIOptions()

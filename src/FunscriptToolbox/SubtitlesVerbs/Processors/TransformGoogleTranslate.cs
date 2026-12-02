@@ -81,6 +81,19 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                 context.RunStep("Translating with Google Translate", progressNode =>
                 {
                     progressNode.SetProgress(nbAlreadyDone, transcription.Items.Count, "subtitles");
+                    // (it costs nothing: Stop right away, '⏸ Pause' before the next subtitle; what's translated is kept, see 'finally')
+                    progressNode.SetFreeWork();
+                    progressNode.SetCancellable("Stop the translation (what's translated is kept: the rest is done at the next run).");
+                    void StopOrPauseIfRequested()
+                    {
+                        context.ThrowIfRestartRequested();
+                        if (progressNode.ConsumeCancelRequest()
+                            || !context.PauseFreeWorkIfRequested(progressNode, null, null, null, null, progressNode.ConsumeCancelRequest))
+                        {
+                            context.ThrowIfRestartRequested();
+                            throw new UserStoppedWorkerException("The translation was stopped by the user.");
+                        }
+                    }
                     var currentIndex = 1;
                     var sourceLanguage = transcription.Language?.ShortName ?? "auto";
 
@@ -161,6 +174,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                         // 3. Because we just finished one, start exactly ONE new task to replace it (if any are left)
                         if (missingIndex < missingTranscriptions.Length)
                         {
+                            // (Stop / 'Reload' / '⏸ Pause' before the next one is sent; the ones already sent are lost when stopped)
+                            StopOrPauseIfRequested();
                             var nextItem = missingTranscriptions[missingIndex++];
                             runningTasks.Enqueue((nextItem, StartTask(nextItem)));
                         }

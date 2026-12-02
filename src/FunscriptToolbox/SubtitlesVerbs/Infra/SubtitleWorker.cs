@@ -226,6 +226,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                         context.WriteInfo(line);
                     }
                 }
+                catch (SceneRestartException ex) when (context.IsInBackground)
+                {
+                    // (in the background: 'Reload' of the scene, at a safe point of the step (ex. between two parts of the video); what was done
+                    //  is kept, it continues when the scene is started again)
+                    node.SetState(TaskState.Cancelled, "the scene is started again");
+                    context.WriteInfo($"{TypeAndId} ended for the 'Reload' of the scene: what was done is kept, it continues when the scene starts again.", ConsoleColor.Yellow);
+                    context.WriteLog(ex.ToString());
+                }
                 catch (UserStoppedWorkerException ex)
                 {
                     // (not an error: the user asked for it, like a pause of the scene)

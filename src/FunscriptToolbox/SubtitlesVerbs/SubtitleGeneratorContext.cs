@@ -320,28 +320,42 @@ namespace FunscriptToolbox.SubtitlesVerbs
             SaveIfRequestedByBackground();
         }
 
-        /// <summary>The end of the scene (finished or not): its steps still in the background are stopped and waited for.</summary>
+        /// <summary>
+        /// The end of the scene (finished or not): its steps still in the background are stopped and waited for. A 'Reload' (or 'Redo
+        /// this step'): not stopped, they end at their next safe point (ex. the video processing: the part in progress is finished, an
+        /// encoding of 20 minutes isn't thrown away); then the scene is started again.
+        /// </summary>
         internal void StopBackgroundRuns()
         {
             BackgroundRun[] runs;
             lock (r_backgroundRuns)
                 runs = r_backgroundRuns.ToArray();
-            foreach (var run in runs)
-                run.Cancellation.Cancel();
+            if (!IsRestartRequested)
+            {
+                foreach (var run in runs)
+                    run.Cancellation.Cancel();
+            }
             foreach (var run in runs)
             {
                 try { run.Task.Wait(); } catch (AggregateException) { }
             }
             lock (r_backgroundRuns)
+            {
                 r_backgroundRuns.Clear();
+                // (the watch of SceneEndToken: not needed anymore, the scene ended)
+                m_sceneEndWatch?.Dispose();
+                m_sceneEndWatch = null;
+            }
             try { SaveIfRequestedByBackground(); } catch (Exception ex) { WriteError($"Can't save the .wipsubtitles: {ex.Message}"); }
         }
 
         /// <summary>A safe point of a step in the background: paused there like the scene ('Pause scene', 'Close'...), not counted on its own for 'Close'.</summary>
         private void PauseBackgroundAtSafePoint(BackgroundRun run)
         {
-            if (run.IsCancelRequested || (this.SceneNodeId is int id && this.Output.IsSceneRestartRequested(id)))
+            // (the scene ended: OperationCanceledException; a 'Reload': SceneRestartException, see SubtitleWorker)
+            if (run.IsCancelRequested)
                 throw new OperationCanceledException("The scene ends: the step in the background is stopped.");
+            ThrowIfRestartRequested();
             var reason = this.Output.GetPauseAtSafePointReason(this.SceneNodeId);
             if (reason == null)
                 return;
@@ -351,8 +365,9 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 string shown = null;
                 while ((reason = this.Output.GetPauseAtSafePointReason(this.SceneNodeId)) != null)
                 {
-                    if (run.IsCancelRequested || (this.SceneNodeId is int sceneId && this.Output.IsSceneRestartRequested(sceneId)))
+                    if (run.IsCancelRequested)
                         throw new OperationCanceledException("The scene ends: the step in the background is stopped.");
+                    ThrowIfRestartRequested();
                     if (reason != shown)
                     {
                         run.Node.SetState(TaskState.WaitingForLock, reason);
@@ -370,9 +385,118 @@ namespace FunscriptToolbox.SubtitlesVerbs
 
         internal void ThrowIfRestartRequested()
         {
-            if (this.SceneNodeId is int sceneNodeId && this.Output.IsSceneRestartRequested(sceneNodeId))
+            if (IsRestartRequested)
             {
                 throw new SceneRestartException();
+            }
+        }
+
+        /// <summary>
+        /// 'Reload' / 'Redo this step': the scene ends to be started again, at its next safe point (an AI request sent: once its response
+        /// is saved; a video part or Whisper in progress: once it's done; the preparation of a request: right away).
+        /// </summary>
+        internal bool IsRestartRequested => this.SceneNodeId is int sceneNodeId && this.Output.IsSceneRestartRequested(sceneNodeId);
+
+        private CancellationTokenSource m_sceneEnd;
+        private Timer m_sceneEndWatch;
+
+        /// <summary>
+        /// Cancelled when the scene must end (a restart asked: 'Reload', 'Redo this step'; a step in the background: the scene ended):
+        /// ex. to stop waiting for a lock (see ResourceLock.Acquire).
+        /// </summary>
+        internal CancellationToken SceneEndToken
+        {
+            get
+            {
+                lock (r_backgroundRuns)
+                {
+                    if (m_sceneEnd == null)
+                    {
+                        m_sceneEnd = new CancellationTokenSource();
+                        m_sceneEndWatch = new Timer(_ =>
+                        {
+                            try { if (IsRestartRequested && !m_sceneEnd.IsCancellationRequested) m_sceneEnd.Cancel(); } catch (ObjectDisposedException) { }
+                        }, null, 250, 250);
+                    }
+                    var background = BackgroundCancellation;
+                    return background.CanBeCanceled
+                        ? CancellationTokenSource.CreateLinkedTokenSource(m_sceneEnd.Token, background).Token
+                        : m_sceneEnd.Token;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Takes a lock, the wait ended when the scene must end (see SceneEndToken): a restart asked ('Reload') => SceneRestartException
+        /// (the scene is started again, not an error); a step in the background whose scene ended => OperationCanceledException.
+        /// cancellable: the Stop of the current task also ends the wait (UserStoppedWorkerException).
+        /// For the work that costs nothing (see PauseFreeWorkIfRequested): 'Pause scene' / 'Pause all' while it waits => it stays in
+        /// the queue but doesn't take the lock (the next scene gets it), shown paused.
+        /// endOnRestart false: a 'Reload' doesn't end the wait (ex. ffmpeg / Whisper paused in the middle of their work: finished first).
+        /// </summary>
+        internal IDisposable AcquireUntilSceneEnds(ResourceLock resourceLock, string description, bool cancellable = false, bool endOnRestart = true)
+        {
+            try
+            {
+                return resourceLock.Acquire(description, cancellable, endOnRestart ? this.SceneEndToken : this.BackgroundCancellation, () => this.Output.GetFreeWorkPauseReason(this.SceneNodeId));
+            }
+            catch (OperationCanceledException) when (IsRestartRequested)
+            {
+                throw new SceneRestartException();
+            }
+        }
+
+        /// <summary>
+        /// The work that costs nothing (ffmpeg, Whisper, the preparation of a request), at a point where it can wait: 'Pause scene' / 'Pause
+        /// all' (not 'Close', see IUserOutput.GetFreeWorkPauseReason) pause it here, right away: suspend (ex. the program suspended), then
+        /// releaseLocks (ex. 'ENC': the other scenes go on), the node shown paused; resumed: reacquireLocks (can wait: another scene took
+        /// them; stopped by shouldStop / the end of the scene, see SceneEndToken), then resume. Returns false when it must stop instead
+        /// (shouldStop, or a restart asked: the caller ends its work, ex. the program killed); true: it goes on.
+        /// stopOnRestart false: a restart asked ('Reload') doesn't stop it (ex. a video part, Whisper: finished first, it stays paused until
+        /// resumed).
+        /// </summary>
+        internal bool PauseFreeWorkIfRequested(ITaskNode node, Action suspend, Action resume, Action releaseLocks, Action reacquireLocks, Func<bool> shouldStop, bool stopOnRestart = true)
+        {
+            bool MustStop() => shouldStop() || (stopOnRestart && IsRestartRequested);
+            var reason = this.Output.GetFreeWorkPauseReason(this.SceneNodeId);
+            if (reason == null)
+                return true;
+            if (MustStop())
+                return false;
+
+            suspend?.Invoke();
+            var isSuspended = true;
+            releaseLocks?.Invoke();
+            try
+            {
+                string shown = null;
+                while ((reason = this.Output.GetFreeWorkPauseReason(this.SceneNodeId)) != null)
+                {
+                    if (MustStop())
+                        return false;
+                    if (reason != shown)
+                    {
+                        node.SetState(TaskState.WaitingForLock, "⏸ " + reason);
+                        shown = reason;
+                    }
+                    Thread.Sleep(250);
+                }
+                if (MustStop())
+                    return false;
+                // (the locks taken back first: the work goes on only when it has them again)
+                node.SetState(TaskState.Running);
+                reacquireLocks?.Invoke();
+                if (MustStop())
+                    return false;
+                resume?.Invoke();
+                isSuspended = false;
+                return true;
+            }
+            finally
+            {
+                // (stopped while suspended: the caller ends the program (a suspended process can be killed); nothing else to undo)
+                if (isSuspended)
+                    node.SetState(TaskState.Running);
             }
         }
 

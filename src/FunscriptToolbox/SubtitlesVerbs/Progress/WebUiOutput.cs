@@ -258,6 +258,20 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         public (int RootNodeId, bool IsPaused)? ConsumeScenePauseChange()
             => r_scenePauseChanges.TryDequeue(out var change) ? change : ((int, bool)?)null;
 
+        public string GetFreeWorkPauseReason(int? sceneNodeId)
+        {
+            lock (this.Gate)
+            {
+                if (IsClosing)
+                    return null;
+                if (IsPausedAll)
+                    return "paused: 'Pause all' ('Resume all' to continue)";
+                return sceneNodeId is int id && m_nodesById.TryGetValue(id, out var node) && r_pausedScenes.Contains(node.Name)
+                    ? "paused: 'Pause scene' ('Resume scene' to continue)"
+                    : null;
+            }
+        }
+
         public string GetPauseAtSafePointReason(int? sceneNodeId)
         {
             var reason = PauseAtSafePointReason;
@@ -611,6 +625,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     server = IsServer,
                     pausedAll = IsPausedAll,
                     pausedScenes = r_pausedScenes.ToArray(),
+                    // (the scenes whose 'Reload' waits for their next safe point, ex. the response of an AI request: '↻ reload pending')
+                    reloadPending = r_restartSceneIds.ToArray(),
                     rescanning = IsRescanning,
                     // (the folders created in a workflow folder, without a scene yet: 'Next step')
                     newFolders = m_newFolders,
@@ -811,6 +827,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             private int m_cancelConsumed;
             /// <summary>'Pause after this request' is offered (an AI request): the page shows it, it's 'Pause scene' (see SetScenePaused).</summary>
             public bool CanPauseAfter { get; private set; }
+            /// <summary>Work that costs nothing (see ITaskNode.SetFreeWork).</summary>
+            public bool IsFreeWork { get; private set; }
             /// <summary>A 'Stop now' changed into a stop after this request (see ConvertToStopAfter).</summary>
             private volatile bool m_stopAfterRequested;
             public bool IsStopAfterRequested => m_stopAfterRequested;
@@ -1048,6 +1066,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 }
             }
 
+            public void SetFreeWork()
+            {
+                lock (r_owner.Gate)
+                {
+                    IsFreeWork = true;
+                    r_owner.Touch();
+                }
+            }
+
             public void SetStopNowWarning(string warning)
             {
                 lock (r_owner.Gate)
@@ -1257,6 +1284,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     cancelHint = CancelHint,
                     stopNowRequested = CancelRequests > m_cancelConsumed,
                     canPauseAfter = CanPauseAfter && !IsTerminal,
+                    freeWork = IsFreeWork && !IsTerminal,
                     stopAfter = m_stopAfterRequested,
                     skipLabel = IsTerminal ? null : SkipLabel,
                     skipHint = SkipHint,

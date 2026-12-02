@@ -117,6 +117,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// <summary>The same, for a scene (sceneNodeId: the node of the scene): also when this scene is paused by the user ('Pause scene').</summary>
         string GetPauseAtSafePointReason(int? sceneNodeId);
 
+        /// <summary>
+        /// Why the work of a scene that costs nothing (ffmpeg, Whisper, the preparation of a request) must pause where it is, right away
+        /// ('Pause scene', 'Pause all'), or null. Never for 'Close': it goes on to its next safe point (a suspended program would stay frozen).
+        /// </summary>
+        string GetFreeWorkPauseReason(int? sceneNodeId);
+
         /// <summary>The scene (sceneNodeId: the node of the scene) is paused by the user ('Pause scene').</summary>
         bool IsScenePaused(int sceneNodeId);
 

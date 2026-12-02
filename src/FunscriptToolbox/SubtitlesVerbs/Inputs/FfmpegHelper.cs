@@ -1,4 +1,5 @@
 ﻿using FunscriptToolbox.Core.Infra;
+using FunscriptToolbox.SubtitlesVerbs.Infra;
 using FunscriptToolbox.SubtitlesVerbs.Progress;
 using System;
 using System.Collections.Generic;
@@ -180,6 +181,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
         /// thread; ffmpeg waits for it). 'outputs' can be empty (only the analysis); framesOutputOptions / readFrames null: no frames (only the
         /// outputs). The progress (%, speed) on the current task, from the standard error (the standard output has the frames). Long: one at a
         /// time (lock 'ENC', held by the caller), and it can be stopped (the current task shows a 'Stop' button): 'shouldStop' is asked regularly.
+        /// pauseIfRequested (null: never paused): asked regularly with how to suspend / resume ffmpeg, see SubtitleGeneratorContext
+        /// .PauseFreeWorkIfRequested (paused: it returns when it's resumed; false: stop, ffmpeg killed).
         /// </summary>
         /// <exception cref="OperationCanceledException">Stopped: what was written is incomplete, the analysis is cancelled.</exception>
         internal void CreateVideosWithFrames(
@@ -191,7 +194,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
             Func<Stream, CancellationToken, Task> readFrames,
             TimeSpan inputDuration,
             string stopHint,
-            Func<bool> shouldStop)
+            Func<bool> shouldStop,
+            Func<Action, Action, bool> pauseIfRequested = null)
         {
             if ((framesOutputOptions == null) != (readFrames == null))
                 throw new ArgumentException("The frames: both their options and their reader, or none.");
@@ -235,6 +239,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
                     }
                 };
                 process.Start();
+                // (ends with the application, even suspended, see ChildProcesses)
+                ChildProcesses.EndWithApplication(process);
                 process.StandardInput.Close();
                 process.BeginErrorReadLine();
                 var stream = process.StandardOutput.BaseStream;
@@ -252,6 +258,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
                         // (the analysis failed: ffmpeg would wait for it forever)
                         KillAndWait(process);
                         reading.GetAwaiter().GetResult();
+                    }
+                    // ('Pause scene' / 'Pause all': ffmpeg suspended where it is (the frames not read meanwhile: the analysis waits too),
+                    //  resumed later; stopped while paused: killed (a suspended process can be killed))
+                    if (pauseIfRequested != null && !process.HasExited
+                        && !pauseIfRequested(() => ChildProcesses.Suspend(process), () => ChildProcesses.Resume(process)))
+                    {
+                        cancellation.Cancel();
+                        KillAndWait(process);
+                        throw new OperationCanceledException("The processing of the video was stopped while paused.");
                     }
                 }
                 process.WaitForExit();

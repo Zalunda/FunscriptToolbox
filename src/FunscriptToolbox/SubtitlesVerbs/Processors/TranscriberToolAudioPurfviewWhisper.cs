@@ -72,8 +72,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                 throw new Exception($"Cannot find application '{this.ApplicationFullPath}'.");
             }
 
-            // Only one tool using the local machine at a time (when several videos are processed in parallel)
-            using var localResourceLock = context.UseLocalResource($"{ToolName}");
+            // Only one tool using the local machine at a time (when several videos are processed in parallel). Released while Whisper is
+            // paused ('Pause scene': another one can run, if the graphic card has the memory for both), taken back before it goes on.
+            // (the wait for it: ended by the Stop of the current task, and by a 'Reload' before Whisper is started (once started: it finishes
+            //  first); paused while it waits, see AcquireUntilSceneEnds)
+            Progress.TaskScope.Current.SetFreeWork();
+            var isToolStarted = false;
+            using var localResourceLock = new ReleasableLock(() => context.AcquireUntilSceneEnds(context.Locks.LocalResource, $"{ToolName}", cancellable: true, endOnRestart: !isToolStarted));
 
             // Only allows one thread doing transcription at a times
             lock (r_lock)
@@ -122,6 +127,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     process.StartInfo.Arguments = arguments.ToString();
                     process.StartInfo.RedirectStandardOutput = true;
                     process.StartInfo.RedirectStandardError = true;
+                    // (its own input, closed: a tool that reads the console of the application (where it waits for ENTER) can hang)
+                    process.StartInfo.RedirectStandardInput = true;
                     process.StartInfo.UseShellExecute = false;
 
                     var logs = new StringBuilder();
@@ -169,10 +176,54 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     context.RunStep($"Run {ToolName}", node =>
                     {
                         runNode = node;
+                        // (it costs nothing: Stop right away (the transcription is done again at the next run), '⏸ Pause' suspends it)
+                        var stopHint = $"Stop {ToolName} (nothing is kept: the transcription is done again at the next run).";
+                        node.SetFreeWork();
+                        node.SetCancellable(stopHint);
                         process.Start();
+                        isToolStarted = true;
+                        // (ends with the application, even suspended, see ChildProcesses)
+                        ChildProcesses.EndWithApplication(process);
+                        process.StandardInput.Close();
                         process.BeginErrorReadLine();
                         process.BeginOutputReadLine();
-                        process.WaitForExit();
+                        try
+                        {
+                            while (!process.WaitForExit(250))
+                            {
+                                // (a 'Reload' doesn't stop it: the transcription is finished first, then the scene is started again)
+                                var stop = context.PollStopRequest();
+                                // ('Pause scene' / 'Pause all': suspended where it is, the lock of the local machine released meanwhile)
+                                if (!stop)
+                                    stop = !context.PauseFreeWorkIfRequested(
+                                        node,
+                                        () => ChildProcesses.Suspend(process),
+                                        () => ChildProcesses.Resume(process),
+                                        localResourceLock.Release,
+                                        // (the end of the wait clears the Stop of this task: set again)
+                                        () => { localResourceLock.Take(); node.SetCancellable(stopHint); },
+                                        () => context.PollStopRequest(),
+                                        stopOnRestart: false);
+                                if (stop)
+                                    throw new UserStoppedWorkerException($"{ToolName} stopped by the user.");
+                            }
+                            process.WaitForExit();
+                        }
+                        finally
+                        {
+                            // (stopped, or an exception (ex. a 'Reload' while it waited for its lock, suspended): never left running or frozen)
+                            try
+                            {
+                                if (!process.HasExited)
+                                {
+                                    process.Kill(entireProcessTree: true);
+                                    process.WaitForExit(10000);
+                                }
+                            }
+                            catch (InvalidOperationException) { }
+                            catch (System.ComponentModel.Win32Exception) { }
+                            node.SetCancellable(null);
+                        }
                     });
 
                     dynamic customInfos = new ExpandoObject();

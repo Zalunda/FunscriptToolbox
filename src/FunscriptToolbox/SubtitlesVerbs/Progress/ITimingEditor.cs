@@ -43,6 +43,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         string SaveSubtitles(string reviewId, string stamp, bool force, TimingEditorSubtitle[] subtitles, TimingEditorSpeaker[] speakers);
 
         /// <summary>
+        /// A review done: only the metadata of its subtitles changed ({Name:Value}, ex. {OngoingContext:...}), written in its file. Returns
+        /// the new stamp. Refused (<see cref="TimingEditorConflictException"/>) when the file was changed since it was read ('stamp'), unless 'force'.
+        /// </summary>
+        string SaveDoneReviewMetadata(string reviewId, string stamp, bool force, TimingEditorSubtitle[] subtitles);
+
+        /// <summary>
         /// Saves which subtitles have their timing finalized by the user, the subtitles known by their timing as saved ("start ms-end ms").
         /// </summary>
         void SaveFinalized(string reviewId, TimingEditorFinalized[] items);

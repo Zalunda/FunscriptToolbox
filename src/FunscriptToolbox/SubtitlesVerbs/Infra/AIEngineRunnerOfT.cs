@@ -93,9 +93,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                                 ? $"{firstRequest.TaskId}, {firstRequest.UpdateMessage}, request #{firstRequest.Number}"
                                 : $"{firstRequest.TaskId}, {firstRequest.UpdateMessage}, batch of {requests.Length} requests"))
                         {
-                            requestNode.SetCancellable(AIEngineAPI.StopNowHint);
-                            requestNode.SetPauseAfterSupported();
-                            requestNode.SetStopNowWarning(AIEngineAPI.StopNowCostWarning);
+                            AIEngineAPI.SetUpRequestNode(requestNode, r_engine);
                             try
                             {
                                 responses = r_engine.Execute(r_context, requests);

@@ -362,6 +362,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                         {
                             break;
                         }
+                        // (paused with its scene ('Pause scene' / 'Pause all'): it doesn't take 'VID' for a scene that waits; ended by a 'Reload')
+                        if (!context.PauseFreeWorkIfRequested(backgroundNode, null, null, null, null, () => cts.IsCancellationRequested) || context.IsRestartRequested)
+                        {
+                            break;
+                        }
 
                         var gapStartTime = previousEndTime;
                         previousEndTime = itemTodo.EndTime;

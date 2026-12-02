@@ -589,7 +589,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// - finalized?review=&lt;id&gt; (POST) : saves which subtitles are finalized by the user
         /// - done?review=&lt;id&gt; (POST)    : the review is done (the scene is rescanned: the worker writes the file)
         /// - gaps?review=&lt;id&gt; (POST)    : saves the parts listened to, to validate the gaps (JSON { ranges: [{ s, e }] }, ms)
-        /// - hold?client=&amp;name= (POST)  : the editor is open: the locks VID / ENC are held (JSON: their state), see ReviewLockLeases
+        /// - hold?client=&amp;name=&amp;take= (POST) : the editor is open: the locks VID / ENC held (take=1) or not (JSON: their state, who used them
+        ///                                lately), see ReviewLockLeases
         /// - release?client= (POST)     : the editor is closed: its locks are released
         /// - peaks?audio=&amp;s=&amp;e=&amp;n=        : the waveform (binary: min / max, signed 16 bits, for each of the n bins)
         /// - audio.wav?audio=           : the whole audio (WAV, with ranges: the browser only reads what it plays)
@@ -660,6 +661,21 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                         WriteResponse(context, 409, "text/plain", ex.Message);
                     }
                 }
+                else if (method == "POST" && what == "metadata")
+                {
+                    // A review done: body: { stamp, force, subtitles: [{ s, e, lines }] } => { stamp }: only the metadata changed, written in its
+                    // file (409: the file was changed since it was loaded)
+                    var body = JObject.Parse(ReadBody(context));
+                    try
+                    {
+                        var newStamp = editor.SaveDoneReviewMetadata(q["review"], (string)body["stamp"], (bool?)body["force"] == true, body["subtitles"]?.ToObject<TimingEditorSubtitle[]>());
+                        WriteJson(context, new { stamp = newStamp });
+                    }
+                    catch (TimingEditorConflictException ex)
+                    {
+                        WriteResponse(context, 409, "text/plain", ex.Message);
+                    }
+                }
                 else if (method == "POST" && what == "gaps")
                 {
                     // body: { ranges: [{ s, e }] }: the parts listened to, to validate the gaps (ms; they replace the ones saved before)
@@ -669,8 +685,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 }
                 else if (method == "POST" && what == "hold")
                 {
-                    // ?client=<id of the page>&name=<scene>: the locks VID / ENC held while the editor is open (called again regularly, see ReviewLockLeases)
-                    WriteJson(context, r_reviewLeases.Hold(q["client"], q["name"]));
+                    // ?client=<id of the page>&name=<scene>&take=1|0: the locks VID / ENC held while the editor is open, or not (a choice of the
+                    // user); their state (called again regularly, see ReviewLockLeases)
+                    WriteJson(context, r_reviewLeases.Hold(q["client"], q["name"], q["take"] == "1"));
                 }
                 else if (method == "POST" && what == "finalized")
                 {

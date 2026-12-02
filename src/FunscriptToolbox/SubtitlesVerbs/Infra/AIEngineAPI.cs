@@ -166,6 +166,20 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         internal const string StopNowHint = "Stops right away: a streaming/normal request is aborted (the response is lost), a batch is cancelled on the server.";
 
         /// <summary>
+        /// The task of an AI request sent: 'Pause after this request', 'Stop now' with the warning of its cost. An engine on this computer
+        /// (UseLocalResourceLock): it costs nothing, its 'Stop' without warning and a 'Reload' without asking (see Progress.ITaskNode.SetFreeWork).
+        /// </summary>
+        internal static void SetUpRequestNode(Progress.ITaskNode requestNode, AIEngine engine)
+        {
+            requestNode.SetCancellable(StopNowHint);
+            requestNode.SetPauseAfterSupported();
+            if (engine is AIEngineAPI api && api.UseLocalResourceLock)
+                requestNode.SetFreeWork();
+            else
+                requestNode.SetStopNowWarning(StopNowCostWarning);
+        }
+
+        /// <summary>
         /// Lets the user stop a request that is not a batch (streaming/normal), by clicking 'Stop'
         /// on its task. Aborts the connection (disposing the response is what unblocks a pending read).
         /// Batch requests handle the stop request themselves in their polling loop (they must not be used with this).

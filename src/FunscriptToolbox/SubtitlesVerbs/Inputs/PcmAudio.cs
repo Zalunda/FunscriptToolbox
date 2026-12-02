@@ -132,6 +132,69 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
             return bytes;
         }
 
+        /// <summary>
+        /// Writes the audio as a .wav file (see ToWavBytes), without a copy of the samples in memory; under a temporary name, then renamed (a
+        /// file that is there is complete).
+        /// </summary>
+        public void WriteWavFile(string path)
+        {
+            var data = this.Data;
+            var tempPath = path + ".temp";
+            using (var file = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
+            {
+                var header = CreateWavHeader(this.SamplingRate, data.Length);
+                file.Write(header, 0, header.Length);
+                file.Write(data, 0, data.Length);
+            }
+            File.Move(tempPath, path, overwrite: true);
+        }
+
+        /// <summary>
+        /// The samples of a .wav file written by WriteWavFile (PCM, mono, 16 bits, at 'expectedSamplingRate'): its 'data' chunk, read directly
+        /// (the other chunks skipped). Another format: an error (the file was changed by something else).
+        /// </summary>
+        public static byte[] ReadWavData(string path, int expectedSamplingRate)
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+            using var reader = new BinaryReader(file);
+            string Tag() => Encoding.ASCII.GetString(reader.ReadBytes(4));
+            if (Tag() != "RIFF") throw new InvalidDataException($"'{Path.GetFileName(path)}' is not a .wav file (no 'RIFF').");
+            reader.ReadInt32();
+            if (Tag() != "WAVE") throw new InvalidDataException($"'{Path.GetFileName(path)}' is not a .wav file (no 'WAVE').");
+            var hasFormat = false;
+            while (file.Position + 8 <= file.Length)
+            {
+                var chunk = Tag();
+                var size = reader.ReadInt32();
+                if (chunk == "fmt ")
+                {
+                    var format = reader.ReadInt16();
+                    var channels = reader.ReadInt16();
+                    var samplingRate = reader.ReadInt32();
+                    reader.ReadInt32();
+                    reader.ReadInt16();
+                    var bits = reader.ReadInt16();
+                    if (format != 1 || channels != 1 || bits != NbBytesPerSamples * 8 || samplingRate != expectedSamplingRate)
+                        throw new InvalidDataException($"'{Path.GetFileName(path)}': PCM mono {NbBytesPerSamples * 8} bits at {expectedSamplingRate} Hz expected " +
+                            $"(it's format {format}, {channels} channel(s), {bits} bits, {samplingRate} Hz).");
+                    hasFormat = true;
+                    file.Seek(size - 16 + (size & 1), SeekOrigin.Current);
+                }
+                else if (chunk == "data")
+                {
+                    if (!hasFormat) throw new InvalidDataException($"'{Path.GetFileName(path)}': its 'data' comes before its 'fmt '.");
+                    var data = reader.ReadBytes(size);
+                    if (data.Length != size) throw new InvalidDataException($"'{Path.GetFileName(path)}' is incomplete ({data.Length} bytes of {size}).");
+                    return data;
+                }
+                else
+                {
+                    file.Seek(size + (size & 1), SeekOrigin.Current);
+                }
+            }
+            throw new InvalidDataException($"'{Path.GetFileName(path)}' has no 'data' (the samples).");
+        }
+
         /// <summary>The header of a .wav file of PCM samples (mono, 16 bits), followed by 'dataLength' bytes of samples.</summary>
         public static byte[] CreateWavHeader(int samplingRate, int dataLength)
         {

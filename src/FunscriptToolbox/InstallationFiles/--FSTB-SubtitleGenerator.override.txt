@@ -297,6 +297,7 @@
       "Model": "mistralai/mistral-small-3.2",
       "ValidateModelNameInResponse": true,
       "SupportImage": true,
+      "UseLocalResourceLock": true,
       "EstimatedCostPerInputMillionTokens": 0.0,
       "EstimatedCostPerOutputMillionTokens": 0.0
     }

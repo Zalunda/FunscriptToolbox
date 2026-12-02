@@ -404,9 +404,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             // (the name of the transcription is already the name of the parent task)
             using (var requestNode = context.BeginTask("AI request", name))
             {
-                requestNode.SetCancellable(AIEngineAPI.StopNowHint);
-                requestNode.SetPauseAfterSupported();
-                requestNode.SetStopNowWarning(AIEngineAPI.StopNowCostWarning);
+                AIEngineAPI.SetUpRequestNode(requestNode, this.Engine);
                 try
                 {
                     responses = this.Engine.Execute(context, requests);

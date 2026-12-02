@@ -88,6 +88,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// </summary>
         void SetPauseAfterSupported();
 
+        /// <summary>
+        /// The task does work that costs nothing (ffmpeg, Whisper, the preparation of a request): it pauses right away ('⏸ Pause' on it: the
+        /// 'Pause scene' of its scene) and its Stop needs no confirmation (see SubtitleGeneratorContext.PauseFreeWorkIfRequested).
+        /// </summary>
+        void SetFreeWork();
+
         /// <summary>A 'Stop now' changed by the code into a stop after this request (see <see cref="ConvertToStopAfter"/>): the worker stops once the response is saved.</summary>
         bool IsStopAfterRequested { get; }
 
@@ -176,6 +182,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         public void AddLogLine(string text, ConsoleColor? color = null, bool isError = false) { }
         public void SetCancellable(string hint) { }
         public void SetPauseAfterSupported() { }
+        public void SetFreeWork() { }
         public bool IsStopAfterRequested => false;
         public void SetSkippable(string label, string hint) { }
         public bool IsSkipRequested => false;

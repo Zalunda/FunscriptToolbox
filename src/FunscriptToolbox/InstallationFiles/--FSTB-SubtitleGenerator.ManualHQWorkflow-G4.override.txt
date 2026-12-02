@@ -114,8 +114,7 @@
         "TimingsSource": "timings",
         "Sources": "analysis-and-translation-en,annotated-timings",
         "MergeRules": {
-          "analysis-and-translation-en,TranslatedText": "englishTranslation",
-          "VoiceTextReviewed": null
+          "analysis-and-translation-en,TranslatedText": "englishTranslation"
         }
       },
       "Options": {

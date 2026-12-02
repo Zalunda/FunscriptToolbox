@@ -7,7 +7,7 @@ using System.Linq;
 
 namespace FunscriptToolbox.SubtitlesVerbs.Inputs
 {
-    [ConfigDoc("The audio of the scene (all its parts, one after the other, as one audio): what the transcribers, the audio clips sent to the AI and the timing refiner use. SaveAsFileSuffixe: also saved as a file next to each part (ex. '.wav').")]
+    [ConfigDoc("The audio of the scene (all its parts, one after the other, as one audio): what the transcribers, the audio clips sent to the AI and the timing refiner use. Kept next to the scene as '<scene>.<id>.wav'.")]
     public class AudioExtractorFromVideo : AudioExtractor
     {
         [ConfigDoc("Additional ffmpeg parameters for the extraction (ex. a filter: \"-af \\\"loudnorm\\\"\"). Empty: the audio as it is.",
@@ -15,15 +15,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
         [JsonProperty(Order = 10, Required = Required.DisallowNull)]
         public string FfmpegParameters { get; set; } = "";
 
-        [ConfigDoc("Also saved as a file next to each part of the scene, with this suffix (ex. \".wav\": the extension decides the format). null: not saved.")]
-        [JsonProperty(Order = 11)]
-        public string SaveAsFileSuffixe { get; set; }
-
         protected override void DescribeDataFlow(Infra.WorkerDataFlow flow)
         {
             base.DescribeDataFlow(flow);
             flow.Input(Infra.DataKind.Video, "video", "audio");
-            flow.Output(Infra.DataKind.File, this.SaveAsFileSuffixe);
         }
 
         protected override bool IsPrerequisitesMet(SubtitleGeneratorContext context, out string reason)
@@ -41,7 +36,6 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
             // The initial TimelineMap only has filenames. We now populate the durations, while accumulating the PcmAudioData
             var currentOffset = TimeSpan.Zero;
             var newSegments = new List<TimelineSegment>();
-            var parts = new List<(string fullPartPath, PcmAudio pcm)>();
 
             // All the parts with the lock 'VID' kept: the parts of several scenes are not mixed (each scene gets all its audio before the next one)
             var segments = context.WIP.TimelineMap.Segments.ToArray();
@@ -62,19 +56,6 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
                     // Add the updated segment with its real duration to our new list.
                     newSegments.Add(new TimelineSegment(segment.Filename, partPcm.Duration, currentOffset));
                     currentOffset += partPcm.Duration;
-                    parts.Add((fullPartPath, partPcm));
-                }
-            }
-
-            // (after: the lock 'VID' is not kept while waiting for the lock of the audio conversions)
-            if (this.SaveAsFileSuffixe != null)
-            {
-                foreach (var (fullPartPath, partPcm) in parts)
-                {
-                    var saveAsPath = Path.ChangeExtension(fullPartPath, this.SaveAsFileSuffixe);
-                    context.RunStep(
-                        $"Save the audio as '{Path.GetFileName(saveAsPath)}'",
-                        _ => context.FfmpegHelper.ConvertPcmAudioToOtherFormat(partPcm, saveAsPath));
                 }
             }
 

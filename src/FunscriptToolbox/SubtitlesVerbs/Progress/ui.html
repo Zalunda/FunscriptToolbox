@@ -350,6 +350,11 @@
   .prompt .editor textarea { flex: 1 1 auto; height: 100%; border: 0; border-radius: 0; resize: none; white-space: pre; overflow: auto; outline: none; padding: 6px; font: 12px/1.4 Consolas, monospace; background: var(--code-bg); color: var(--text); }
   .prompt .caretpos { color: var(--muted); font-size: 12px; margin-top: 4px; }
   .prompt .buttons { display: flex; gap: 8px; margin-top: 8px; }
+  /* a prompt waiting: one line ('needs you'), its content in a popup (see openPrompt) */
+  .promptbar { display: flex; align-items: center; gap: 8px; margin: 6px 0; padding: 4px 8px; border: 1px solid var(--warn); border-radius: 6px; background: var(--panel); font-size: 13px; }
+  .promptbar .pbt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
+  .pkdlg .pkbox.prompt { width: min(1100px, 96vw); max-height: 92vh; overflow: auto; margin: 0; }
+  .pkdlg .pkbox.prompt pre.pmsg { max-height: 30vh; overflow: auto; }
 
   /* ---- Scene board (scenes grouped by state) ---- */
   #board { flex: none; max-height: 48vh; overflow: auto; padding: 6px 16px 2px; border-bottom: 1px solid var(--border); background: var(--panel); }
@@ -537,8 +542,9 @@
   #te .te-srchip.on { border-color: var(--ok); color: var(--ok); font-weight: 600; }
   #te .te-srchip.assign { border-color: var(--warn); border-style: dashed; }
   #te .te-srchip.drop { border-color: var(--accent); background: var(--row-hover); }
-  #te .te-locks { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; cursor: help; white-space: nowrap; }
+  #te .te-locks { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; cursor: pointer; white-space: nowrap; }
   #te .te-locks.wait { color: var(--warn); border-color: var(--warn); }
+  #te .te-locks.off { border-style: dashed; }
   #te .te-vwarn { font-size: 11px; color: var(--warn); border: 1px solid var(--warn); border-radius: 4px; padding: 0 6px; cursor: help; white-space: nowrap; }
   #te .te-media .te-zoomreset { position: absolute; right: 8px; top: 6px; z-index: 2; background: rgba(0,0,0,.55); color: #fff; border-color: rgba(255,255,255,.4); }
   #te .te-media .te-novideo { color: #9aa3b5; font-size: 12px; text-align: center; padding: 16px; }
@@ -773,8 +779,9 @@
     <label id="teSrcL" style="display:none" title="Viewer: the subtitles in the list (and on the waveform): a track of the .wipsubtitles, a .srt file of the scene, or a review">Subtitles <select id="teSrc"></select></label>
     <label>Audio <select id="teAudio"></select></label>
     <label id="teVideoSelL" title="The video played: FAST (its light video, '.FAST.mp4': smooth) or the original (sharper, can be choppy); audio only: no video, only the audio (exactly where the cursor is), with a small popup (a gap session: by itself)">Video <select id="teVideoSel"><option value="fast">FAST</option><option value="original">original</option><option value="audio">audio only</option></select></label>
-    <span id="teVideoWarn" class="te-vwarn" style="display:none">&#9888; choppy</span>
+    <span id="teVideoWarn" class="te-vwarn" style="display:none">&#9888; choppy?</span>
     <span id="teLocks" class="te-locks" style="display:none"></span>
+    <button class="mini" id="teReviewBtn" style="display:none" title="Opens the review of this scene (done: its metadata, ex. {OngoingContext}, can still be changed; its timings can't)">&#9998; Review</button>
     <button class="mini primary" id="teSaveBtn" disabled title="Saves the review (in the .wipsubtitles; also saved automatically, see Keys)">&#128190; Save</button>
     <button class="mini" id="teDoneBtn" disabled title="The review is done: its file is written (ex. .manual-input.srt), and the scene continues">&#10004; Review done</button>
     <span id="teWork" class="te-locks" style="display:none" title="Time of work of the user on this review (counted while the editor is used: visible, with the focus, not idle; saved with the review)"></span>
@@ -864,10 +871,11 @@
   function fmtClock(ms) { return new Date(ms).toLocaleTimeString([], { hour12: false }); }
   function elapsedText(n) { return n.startedMs == null ? "" : fmtDur((n.endedMs != null ? n.endedMs : now()) - n.startedMs); }
   // The elapsed time of a running task is updated by the ticker only (so the HTML of the row doesn't change every second)
-  function elapsedSpan(n) {
-    if (n.startedMs == null) return '<span class="el"></span>';
-    if (n.endedMs != null) return '<span class="el">' + elapsedText(n) + '</span>';
-    return '<span class="el" data-s="' + n.startedMs + '">' + elapsedText(n) + '</span>';
+  function elapsedSpan(n, title) {
+    var t = title ? ' title="' + esc(title) + '"' : "";
+    if (n.startedMs == null) return '<span class="el"' + t + '></span>';
+    if (n.endedMs != null) return '<span class="el"' + t + '>' + elapsedText(n) + '</span>';
+    return '<span class="el" data-s="' + n.startedMs + '"' + t + '>' + elapsedText(n) + '</span>';
   }
   function tick() {
     var t = now();
@@ -950,6 +958,8 @@
   // ---- State of a scene ----
   // 'Pause scene' (on hold: saved in its .wipsubtitles)
   function isHeld(r) { return (state.pausedScenes || []).indexOf(r.name) >= 0; }
+  // ('↻ Reload' asked while it runs: started again at its next safe point, ex. once the response of its AI request is saved)
+  function isReloadPending(r) { return (state.reloadPending || []).indexOf(r.id) >= 0; }
   // (its configuration files changed since it was started: not a state, it stays in its section, with ⚙ and '↻ Reload')
   function sceneState(r) { return baseSceneState(r); }
   // Nothing of the scene is working: its main work waits (a lock, a pause, its own step in the background) and none of its steps in the
@@ -1047,6 +1057,12 @@
           '<button class="mini" data-scenepause="0" data-root="' + root.id + '" title="The scene continues after this request (same as \'Resume scene\')">Unpause</button>';
       else if (n.canPauseAfter && root)
         after = '<button class="mini" data-scenepause="1" data-root="' + root.id + '" title="Same as \'Pause scene\': this request finishes (its response is saved), then the scene pauses. Saved in its .wipsubtitles. \'Resume scene\' continues from there, nothing is wasted.">Pause after this request</button>';
+      // Work that costs nothing (ffmpeg, Whisper, the preparation of a request): paused right away ('Pause scene': ffmpeg / Whisper suspended,
+      // the preparation before its next screenshot / clip; its locks released meanwhile), resumed where it was
+      else if (n.freeWork && root && isHeld(root))
+        after = '<button class="mini primary" data-scenepause="0" data-root="' + root.id + '" title="It continues where it was (same as \'Resume scene\'): its locks taken back first (it can wait for them)">&#9654; Resume</button>';
+      else if (n.freeWork && root)
+        after = '<button class="mini" data-scenepause="1" data-root="' + root.id + '" title="Pauses right away, nothing lost (it costs nothing): ffmpeg / Whisper suspended, the preparation of a request before its next screenshot / clip; its locks released meanwhile (another scene can use them). Same as \'Pause scene\' (saved in its .wipsubtitles).">&#9208; Pause</button>';
       // A choice of the user, besides 'Stop' (ex. 'No more title cards': the rest is skipped, the work continues without it)
       if (n.skipRequested)
         after += '<span class="tag stopping" title="' + esc(n.skipHint || "") + '">' + esc(n.skipLabel || "skipping") + '…</span>';
@@ -1054,7 +1070,7 @@
         after += '<button class="mini" data-cancel="' + n.id + '" data-mode="skip" data-confirm="' + esc(n.skipHint || "") + '" title="' + esc(n.skipHint || "") + '">' + esc(n.skipLabel) + '</button>';
       return after + '<button class="danger mini" data-cancel="' + n.id + '" data-mode="now"' +
         (n.stopWarning ? ' data-warning="' + esc(n.stopWarning) + '"' : "") +
-        ' title="' + esc(n.cancelHint) + '">' + (n.canPauseAfter ? "Stop now!" : "Stop") + '</button>';
+        ' title="' + esc(n.cancelHint) + '">' + (n.canPauseAfter && !n.freeWork ? "Stop now!" : "Stop") + '</button>';
     }
     return "";
   }
@@ -1126,8 +1142,10 @@
     var nextHtml = '&#10140; What\'s next <span class="nbadge" title="' + countTip(nbNext, nbNextItems) + '">' + nbNext + '</span>';
     if ($("wrongBtn")._html !== wrongHtml) { $("wrongBtn").innerHTML = wrongHtml; $("wrongBtn")._html = wrongHtml; }
     if ($("nextBtn")._html !== nextHtml) { $("nextBtn").innerHTML = nextHtml; $("nextBtn")._html = nextHtml; }
-    // ('Reload all': every scene whose configuration changed, done; not only the ones shown by the search / the filters)
-    var reloadable = scenes.filter(function (x) { return canReload(x.root); });
+    // ('Reload all': every scene whose configuration changed; not only the ones shown by the search / the filters; an AI request in flight:
+    //  asked first, see reloadScenes)
+    // (not the ones already waiting for their reload)
+    var reloadable = scenes.filter(function (x) { return canReload(x.root) && !isReloadPending(x.root); });
     var reloadHtml = '&#8635; Reload all (' + reloadable.length + ')';
     if ($("reloadAllBtn")._html !== reloadHtml) { $("reloadAllBtn").innerHTML = reloadHtml; $("reloadAllBtn")._html = reloadHtml; }
     $("reloadAllBtn").style.display = reloadable.length ? "" : "none";
@@ -1161,11 +1179,52 @@
   function canReload(r) { return !state.closing && r.configChange === "changed"; }
   function reloadScene(id) { return fetch("/api/reload/" + id, { method: "POST" }); }
   function reloadButton(r) {
-    return '<button class="mini primary" data-reload="' + r.id + '" title="Its configuration files changed since it started: start it again with the new configuration">&#8635; Reload</button>';
+    if (isReloadPending(r))
+      return '<span class="tag stopping" title="Started again with the new configuration at its next safe point (an AI request already sent: once its response is saved)">&#8635; reload pending</span>';
+    return '<button class="mini primary" data-reload="' + r.id + '" title="Its configuration files changed since it started: start it again with the new configuration ' +
+      '(a video part or Whisper in progress: finished first; the preparation of a request: stopped right away; an AI request already sent: asked first)">&#8635; Reload</button>';
+  }
+  /// The AI requests of a scene still running (sent: they can be billed), with their 'Stop now' warning (not the ones of an engine on
+  /// this computer: free)
+  function paidInFlight(r) {
+    var out = [];
+    (function walk(n) { kids(n).forEach(function (k) { if (k.canPauseAfter && !k.freeWork && !terminal[k.state] && k.state !== "Pending") out.push(k); walk(k); }); })(r);
+    return out;
+  }
+  /// Reloads these scenes (then done()). The ones with an AI request in flight: asked first. By default, reloaded once the response is
+  /// saved (their next safe point: nothing lost); or the request(s) stopped now (the same warning as 'Stop now!').
+  function reloadScenes(roots, done) {
+    var go = function () { roots.forEach(function (r) { reloadScene(r.id); }); if (done) done(); };
+    var paid = roots.map(function (r) { return { r: r, requests: paidInFlight(r) }; }).filter(function (x) { return x.requests.length; });
+    if (!paid.length) { go(); return; }
+    var old = $("rlDialog");
+    if (old) old.remove();
+    var warning = paid[0].requests[0].stopWarning || "A request already sent can still be billed, and its response is lost.";
+    var dlg = document.createElement("div");
+    dlg.id = "rlDialog"; dlg.className = "pkdlg";
+    dlg.innerHTML = '<div class="pkbox"><div class="pkt">&#8635; Reload</div>' +
+      '<div class="pkr">AI request in flight: ' + esc(paid.map(function (x) { return sceneName(x.r); }).join(", ")) + '.</div>' +
+      '<div class="pkbtns"><button class="mini primary" id="rlAfter" title="The response is received and saved, then the scene starts again with the new configuration. Nothing lost.">Reload after the request</button>' +
+      '<button class="danger mini" id="rlNow" title="' + esc(warning) + '">Stop now and reload</button>' +
+      '<button class="mini" id="rlCancel">Cancel</button></div></div>';
+    document.body.appendChild(dlg);
+    var onKey = function (e) { if (e.key === "Escape") close(); };
+    var close = function () { dlg.remove(); document.removeEventListener("keydown", onKey); };
+    document.addEventListener("keydown", onKey);
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) close(); });
+    $("rlCancel").onclick = close;
+    $("rlAfter").onclick = function () { close(); go(); };
+    $("rlNow").onclick = function () {
+      if (!confirm(warning)) return;
+      close();
+      paid.forEach(function (x) { x.requests.forEach(function (n) { fetch("/api/cancel/" + n.id + "?mode=now", { method: "POST" }); }); });
+      go();
+    };
+    $("rlAfter").focus();
   }
   $("reloadAllBtn").addEventListener("click", function () {
-    ($("reloadAllBtn")._ids || []).forEach(reloadScene);
-    $("reloadAllBtn").style.display = "none";
+    var roots = ($("reloadAllBtn")._ids || []).map(function (id) { return state.byId[id]; }).filter(function (r) { return r; });
+    reloadScenes(roots, function () { $("reloadAllBtn").style.display = "none"; });
   });
   /// The configuration files of the scene changed since it was started (see WebUiOutput.SetSceneConfigChange): the text of its tooltip
   function configChangeText(r) {
@@ -1227,7 +1286,7 @@
     if (x.st === "needs" && actionWorker) {
       return {
         key: r.id, cls: "run" + sel, title: sceneTip(r),
-        html: '<div class="rh"><span class="sd needs"></span>' + nameHtml(r) + errors + userActionButton(r, actionWorker) +
+        html: '<div class="rh"><span class="sd needs"></span>' + nameHtml(r) + errors + promptButtons(r) + userActionButton(r, actionWorker) +
           '<span class="wk" title="' + esc(actionWorker.name) + '">' + esc(stepName(actionWorker)) + '</span></div>' + stagesLine(r)
       };
     }
@@ -1240,10 +1299,15 @@
       // (a step that waits for the user while the scene goes on with the next ones, ex. a choice asked by the video processing while the
       //  transcription runs: its button right away, not once the scene has stopped)
       var pending = actionWorker ? userActionButton(r, actionWorker) : (canReload(r) ? reloadButton(r) : "");
+      // (a prompt of the scene, ex. a JSON parsing error to fix: its button, the prompt in a popup)
+      pending = promptButtons(r) + pending;
       return {
         key: r.id, cls: "run" + sel, title: sceneTip(r),
         html: '<div class="rh"><span class="sd ' + x.st + '"></span>' + nameHtml(r) + errors + pending +
-          '<span class="wk" title="' + esc(worker ? worker.name : "") + '">' + esc(worker ? stepName(worker) : "") + '</span>' + elapsedSpan(r) + '</div>' + stagesLine(r) + lines
+          '<span class="wk" title="' + esc(worker ? worker.name : "") + '">' + esc(worker ? stepName(worker) : "") + '</span>' +
+          // (the time of the step running (the one named on this line); the scene: in its tooltip)
+          (worker ? elapsedSpan(worker, "This step: since it started. The scene: since " + (r.startedMs != null ? new Date(r.startedMs).toLocaleTimeString() : "?") + ".") : elapsedSpan(r, "The scene: since it started.")) +
+          '</div>' + stagesLine(r) + lines
       };
     }
     var extra = "";
@@ -1569,34 +1633,82 @@
   nsLoad();
 
   // ---- Prompts ----
+  // A prompt (ex. a JSON parsing error to fix, a debug pause) is only a line 'needs you' with its button (here, and on its scene in the
+  // board): the rest of the page stays usable. Its content in a popup (openPrompt); 'Later' closes it, the prompt still waits (what
+  // was typed is kept).
+  var promptDrafts = {};
+  function promptScene(p) { var node = state.byId[p.nodeId], r = node ? rootOf(node) : null; return r && r.kind !== "General" ? r : null; }
+  function promptButton(p, primary) {
+    return '<button class="mini' + (primary ? " primary" : "") + '" data-openprompt="' + p.id + '" title="' + esc(p.title) + '">' +
+      (p.editableText != null ? "&#9998; Fix response" : "&#9995; Answer") + '</button>';
+  }
+  /// The buttons of the prompts of a scene (in its line of the board)
+  function promptButtons(r) {
+    return (state.prompts || []).filter(function (p) { return promptScene(p) === r; }).map(function (p) { return promptButton(p, true); }).join("");
+  }
   function renderPrompts() {
     var host = $("prompts");
-    var ids = state.prompts.map(function (p) { return p.id; }).join(",");
-    if (host.dataset.ids === ids) return;           // keep what the user is typing
+    var ids = (state.prompts || []).map(function (p) { return p.id; }).join(",");
+    // (an open popup whose prompt was answered (ex. in another page): closed)
+    var open = $("promptDialog");
+    if (open && !(state.prompts || []).some(function (p) { return String(p.id) === open.dataset.id; })) open.remove();
+    if (host.dataset.ids === ids) return;
     host.dataset.ids = ids;
-    host.innerHTML = "";
-    state.prompts.forEach(function (p) {
-      var node = state.byId[p.nodeId], r = node ? rootOf(node) : null;
-      var div = document.createElement("div"); div.className = "prompt";
-      div.innerHTML = '<h3>' + (r && r.kind !== "General" ? esc(sceneName(r)) + " &middot; " : "") + esc(p.title) + '</h3><div class="path">' + esc(p.nodePath) + '</div>' +
-        (p.message ? '<pre>' + esc(p.message) + '</pre>' : '') +
-        (p.editableText != null
-          ? '<div class="editor"><pre class="gutter"></pre><textarea spellcheck="false" wrap="off"></textarea></div><div class="caretpos"></div>'
-          : '') +
-        '<div class="buttons"></div>';
-      var buttons = div.querySelector(".buttons");
-      (p.choices || []).forEach(function (choice, i) {
-        var b = document.createElement("button"); b.textContent = choice; if (i === 0) b.className = "primary";
-        b.onclick = function () {
-          var ta = div.querySelector("textarea");
-          fetch("/api/answer/" + p.id, { method: "POST", body: JSON.stringify({ choice: choice, text: ta ? ta.value : null }) });
-        };
-        buttons.appendChild(b);
-      });
-      host.appendChild(div);
-      if (p.editableText != null) setupEditor(div, p);
-    });
+    host.innerHTML = (state.prompts || []).map(function (p) {
+      var r = promptScene(p);
+      return '<div class="promptbar"><span class="sd needs"></span><span class="pbt" title="' + esc(p.nodePath) + '">' +
+        (r ? '<b>' + esc(sceneName(r)) + '</b> &middot; ' : "") + esc(p.title) + '</span>' + promptButton(p, true) + '</div>';
+    }).join("");
   }
+  function openPrompt(id) {
+    var p = (state.prompts || []).filter(function (x) { return String(x.id) === String(id); })[0];
+    if (!p) return;
+    var old = $("promptDialog");
+    if (old) old.remove();
+    var r = promptScene(p);
+    var dlg = document.createElement("div");
+    dlg.id = "promptDialog"; dlg.className = "pkdlg"; dlg.dataset.id = String(p.id);
+    var div = document.createElement("div"); div.className = "pkbox prompt";
+    div.innerHTML = '<h3>' + (r ? esc(sceneName(r)) + " &middot; " : "") + esc(p.title) + '</h3><div class="path">' + esc(p.nodePath) + '</div>' +
+      (p.message ? '<pre class="pmsg">' + esc(p.message) + '</pre>' : '') +
+      (p.editableText != null
+        ? '<div class="editor"><pre class="gutter"></pre><textarea spellcheck="false" wrap="off"></textarea></div><div class="caretpos"></div>'
+        : '') +
+      '<div class="buttons"></div>';
+    dlg.appendChild(div);
+    document.body.appendChild(dlg);
+    var onKey = function (e) { if (e.key === "Escape") close(); };
+    var close = function () { dlg.remove(); document.removeEventListener("keydown", onKey); };
+    document.addEventListener("keydown", onKey);
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) close(); });
+    var buttons = div.querySelector(".buttons");
+    (p.choices || []).forEach(function (choice, i) {
+      var b = document.createElement("button"); b.textContent = choice; if (i === 0) b.className = "primary";
+      b.onclick = function () {
+        var ta = div.querySelector("textarea");
+        fetch("/api/answer/" + p.id, { method: "POST", body: JSON.stringify({ choice: choice, text: ta ? ta.value : null }) });
+        delete promptDrafts[p.id];
+        close();
+      };
+      buttons.appendChild(b);
+    });
+    var later = document.createElement("button"); later.textContent = "Later";
+    later.title = "Closes this window: it still waits for an answer (its button stays; what was typed is kept)";
+    later.style.marginLeft = "auto";
+    later.onclick = close;
+    buttons.appendChild(later);
+    if (p.editableText != null) {
+      setupEditor(div, promptDrafts[p.id] != null ? Object.assign({}, p, { editableText: promptDrafts[p.id] }) : p);
+      div.querySelector("textarea").addEventListener("input", function (e) { promptDrafts[p.id] = e.target.value; });
+    }
+  }
+  // (its buttons: in the line above, and in the board; before the other handlers of the board, ex. the selection of the scene)
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest("[data-openprompt]") : null;
+    if (!b) return;
+    e.stopPropagation();
+    openPrompt(b.getAttribute("data-openprompt"));
+  }, true);
   // The text to fix, with the line numbers, the position of the cursor and, when the message gives one
   // (ex. "... line 1532, position 12 ..."), the cursor already on the line of the error (like the WPF window).
   function setupEditor(div, p) {
@@ -4148,6 +4260,7 @@
       state.canClose = s.canClose; state.server = s.server; state.pausedAll = s.pausedAll;
       state.rescanning = s.rescanning; state.lastRescan = s.lastRescan; state.sceneReports = s.sceneReports; state.generalErrors = s.generalErrors;
       state.pausedScenes = s.pausedScenes || []; state.newFolders = s.newFolders || [];
+      state.reloadPending = s.reloadPending || [];
       try {
         index(s.nodes, s.rootOrder);
         // The selected scene was started again ('Rescan'): its tasks are new, the same scene is selected again
@@ -4341,8 +4454,8 @@
     var reload = e.target.closest ? e.target.closest("[data-reload]") : null;
     if (reload) {
       e.stopPropagation();
-      reload.disabled = true;
-      reloadScene(reload.getAttribute("data-reload"));
+      var root = state.byId[reload.getAttribute("data-reload")];
+      if (root) reloadScenes([root], function () { reload.disabled = true; });
       return;
     }
     // ('📂 Open folder' of 'Next step': the folder of the subtitles of a scene, opened by the application)
@@ -5225,7 +5338,7 @@
     if (S && !close()) return;
     readColors();
     S = {
-      sceneId: sceneId, sceneName: fullName, wantedReview: reviewId || null, following: false, info: null, audioId: null, subs: [], stamp: null, terrain: null, sel: -1,
+      sceneId: sceneId, sceneName: fullName, shortName: name, wantedReview: reviewId || null, following: false, info: null, audioId: null, subs: [], stamp: null, terrain: null, sel: -1,
       viewStart: 0, viewDur: 20000, durMs: 0, peaks: null, mode: "audio", part: -1, pendingSeek: null, stopAt: null,
       dirty: true, msg: null, msgErr: false, playingRow: -1, highlight: null,
       undo: [], redo: [], savedJson: "[]", unsaved: false, saving: false, review: null, readOnly: !!viewer,
@@ -5247,6 +5360,8 @@
     $("teTitle").textContent = (viewer ? "👁 Viewer · " : "✎ Review · ") + name;
     // (the Viewer: no review (nothing to save, no time of work), the subtitles chosen instead, their rows)
     $("teSaveBtn").style.display = $("teDoneBtn").style.display = $("teGuideBtn").style.display = viewer ? "none" : "";
+    // (the Viewer: '✎ Review', once the scene has a review started, see the info below)
+    $("teReviewBtn").style.display = "none";
     // (a review, the first time in this browser: what to do in it, see showReviewGuide)
     if (!viewer && !loadPref("fstReviewGuideSeen")) setTimeout(showReviewGuide, 300);
     $("teSrcL").style.display = viewer ? "" : "none";
@@ -5268,7 +5383,15 @@
       applyWaveBottom();
       fitCanvas();
       setupMedia();
-      if (S.viewer) { setupAudios(); setupViewer(); return; }
+      if (S.viewer) {
+        // (the review of the scene, started: '✎ Review' opens it; done: its metadata can still be changed)
+        var started = (info.reviews || []).filter(function (r) { return r.state !== "not started"; });
+        $("teReviewBtn").style.display = started.length ? "" : "none";
+        $("teReviewBtn").title = started.length && started.every(function (r) { return r.state === "done"; })
+          ? "Opens the review (done): its metadata (ex. {OngoingContext}) can still be changed and saved in its file; its timings can't"
+          : "Opens the review of this scene";
+        setupAudios(); setupViewer(); return;
+      }
       if (!setupReviews()) return;
       setupAudios();
       loadSubs();
@@ -5659,7 +5782,8 @@
     S.redo = [];
   }
   function restore(from, to) {
-    if (!canEdit()) return;
+    // (a review done: only changes of its properties to undo, see canEditMeta)
+    if (!canEditMeta()) return;
     var state = from.pop();
     if (!state) return;
     to.push({ subs: snapshot(), sel: S.sel });
@@ -5767,9 +5891,34 @@
   }
   /// then: called once saved (not called when it's not saved)
   function save(force, then) {
-    if (!S || S.readOnly || S.saving) return;
+    if (!S || (S.readOnly && !S.metaOnly) || S.saving) return;
     if (!S.unsaved) { if (then) then(); return; }
     var my = S, json = docJson();
+    // A review done: only its metadata changed, written in its file (used at the next run of the scene)
+    if (S.metaOnly) {
+      S.saving = true; refreshStatus();
+      fetch(url("metadata", { review: S.review }), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stamp: S.stamp, force: !!force, subtitles: S.subs.map(function (x) { return { s: x.rs, e: x.re, lines: x.lines }; }) })
+      }).then(function (r) {
+        return r.ok ? r.json() : r.text().then(function (t) { var e = new Error(t || ("HTTP " + r.status)); e.status = r.status; throw e; });
+      }).then(function (d) {
+        if (S !== my) return;
+        S.saving = false; S.stamp = d.stamp; S.savedJson = json;
+        updateUnsaved();
+        status("Saved in '" + ((S.reviewInfo && S.reviewInfo.fileSuffix) || "its file") + "': used at the next run of the scene (the steps already done keep the old values, unless they are done again).");
+        if (then) then();
+      }).catch(function (ex) {
+        if (S !== my) return;
+        S.saving = false; refreshStatus();
+        if (ex.status === 409) {
+          if (window.confirm(ex.message + "\n\nOK: replace it with the version of this editor.\nCancel: nothing is saved.")) save(true, then);
+          return;
+        }
+        status("Can't save: " + ex.message, true);
+      });
+      return;
+    }
     // (once saved, the subtitles are known by their new timing on disk: for the validation)
     var sent = S.subs.map(function (x) { return { sub: x, key: keyOf(x) }; });
     S.saving = true; refreshStatus();
@@ -5800,6 +5949,12 @@
     });
   }
   $("teSaveBtn").onclick = function () { save(false); };
+  // (the Viewer: the review of the scene, in the Review editor; done: its metadata can still be changed, see S.metaOnly)
+  $("teReviewBtn").onclick = function () {
+    if (!S || !S.viewer || !S.info) return;
+    var started = (S.info.reviews || []).filter(function (r) { return r.state !== "not started"; });
+    if (started.length) open(S.sceneId, S.shortName, S.sceneName, started[0].id);
+  };
 
   // Saved automatically every 'autoSaveMin' minutes while there are changes (it's only the review in the .wipsubtitles, not the file)
   function autoSave() {
@@ -5828,19 +5983,30 @@
     }
     if (S.activeMsPending >= 30000) sendActiveTime();
   }, 1000);
-  // ---- The locks 'VID' (ffmpeg reading the videos) and 'ENC' (ffmpeg encoding a video): held while the editor is open, so nothing works on
-  // the videos in the background meanwhile (see ReviewLockLeases). The page calls 'hold' every HOLD_EVERY_MS (the server releases them after
-  // 30 s without a call, ex. the tab closed), every HOLD_WAITING_MS while a lock is used by someone else (to show when it's taken) ----
-  var HOLD_EVERY_MS = 10000, HOLD_WAITING_MS = 2000;
+  // ---- The locks 'VID' (ffmpeg reading the videos) and 'ENC' (ffmpeg encoding a video): held while the editor is open or not, a choice of
+  // the user (the button 🔒 / 🔓 VID ENC, remembered; not taken by default): held, nothing works on the videos in the background meanwhile
+  // (see ReviewLockLeases). The page calls 'hold' every HOLD_EVERY_MS (the server releases them after 30 s without a call, ex. the tab
+  // closed; not taken: it says who used them lately, see updateChoppy), every HOLD_WAITING_MS while a lock is used by someone else ----
+  var HOLD_EVERY_MS = 5000, HOLD_WAITING_MS = 2000;
+  var takeVideoLocks = loadPref("fstReviewTakeLocks") === "1";
   function holdLocks() {
     if (!S || !S.info || !S.leaseId) return;
     var my = S;
-    fetch(url("hold", { client: S.leaseId, name: S.sceneName }), { method: "POST" })
+    fetch(url("hold", { client: S.leaseId, name: S.sceneName, take: takeVideoLocks ? 1 : 0 }), { method: "POST" })
       .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) { if (S === my && d && d.locks) showLocks(d.locks); })
+      .then(function (d) { if (S === my && d && d.locks) showLocks(d.locks, d.taken); })
       .catch(function () { });
   }
   setInterval(holdLocks, HOLD_EVERY_MS);
+  $("teLocks").addEventListener("click", function () {
+    if (!S || !S.info) return;
+    takeVideoLocks = !takeVideoLocks;
+    savePref("fstReviewTakeLocks", takeVideoLocks ? "1" : null);
+    S.locksMsgKey = null;
+    status(takeVideoLocks ? "VID / ENC taken while the editor is open (remembered): nothing else works on the videos meanwhile."
+      : "VID / ENC not taken (remembered): the other scenes go on with their videos (the playback can be choppy).");
+    holdLocks();
+  });
   function releaseLocks(beacon) {
     if (!S || !S.leaseId) return;
     var u = url("release", { client: S.leaseId });
@@ -5849,19 +6015,32 @@
     if (beacon && navigator.sendBeacon) navigator.sendBeacon(u);
     else fetch(u, { method: "POST", keepalive: true }).catch(function () { });
   }
-  /// The state of the locks (in the bar at the top); one used by someone else: a message, once (again when it's used by something else)
-  function showLocks(locks) {
+  /// The state of the locks (in the bar at the top: the button to take them or not); one used by someone else: a message, once (again
+  /// when it's used by something else)
+  function showLocks(locks, taken) {
     var el = $("teLocks"), waiting = locks.filter(function (l) { return !l.held; });
     var names = function (ls) { return ls.map(function (l) { return l.shortName; }).join(" "); };
     var usedBy = function (l) { return l.usedBy || "the next one waiting for it"; };
+    S.lockState = { taken: !!taken, locks: locks };
+    updateChoppy();
     el.style.display = "";
+    if (!taken) {
+      if (S.holdSoon) { clearTimeout(S.holdSoon); S.holdSoon = null; }
+      S.locksMsgKey = null;
+      el.className = "te-locks off";
+      el.textContent = "🔓 " + names(locks);
+      el.title = "Not taken: the other scenes go on reading / encoding their videos while the editor is open (the playback can be choppy, see ⚠ choppy?)." +
+        "\nClick: take " + locks.map(function (l) { return l.shortName + " (" + l.name + ")"; }).join(", ") + " while it's open (remembered).";
+      return;
+    }
     el.className = "te-locks" + (waiting.length ? " wait" : "");
     el.textContent = waiting.length ? "⏳ " + names(waiting) : "🔒 " + names(locks);
-    el.title = waiting.length
+    el.title = (waiting.length
       ? "Waiting for the lock(s): " + waiting.map(function (l) { return l.shortName + " (" + l.name + "), used by: " + usedBy(l); }).join("; ") +
         ".\nThat work goes on until it's done, then the editor takes the lock (nothing else on the videos while it's open)."
       : "The editor holds the locks " + locks.map(function (l) { return l.shortName + " (" + l.name + ")"; }).join(", ") +
-        ": no ffmpeg on the videos and no video encoded in the background while it's open (released when it's closed).";
+        ": no ffmpeg on the videos and no video encoded in the background while it's open (released when it's closed).") +
+      "\nClick: don't take them (remembered).";
     var key = waiting.map(function (l) { return l.shortName + ":" + (l.usedBy || ""); }).join("|");
     if (waiting.length && key !== S.locksMsgKey)
       status("Other work is still using the video: " + waiting.map(function (l) { return "'" + l.shortName + "' used by " + usedBy(l); }).join("; ") +
@@ -5962,9 +6141,15 @@
     // (shift the timings: the subtitles are moved by its popup until it's closed)
     if (S && shift) { status("Shift the timings: ✓ Apply or Cancel first.", true); return false; }
     if (!S || !S.readOnly) return true;
-    if (S.viewer) { status("The Viewer is read only (to change a review: its ✎ Review button).", true); return false; }
+    if (S.viewer) { status("The Viewer is read only (to change a review: ✎ Review, at the top).", true); return false; }
+    if (S.metaOnly) { status("The review is done: its timings and its text can't be changed anymore, only the properties of a subtitle (ex. {OngoingContext}).", true); return false; }
     status("The review is done: it can't be changed here anymore (the file can still be edited by hand: its metadata are always used, its timings only until they are frozen by the next steps).", true);
     return false;
+  }
+  /// The properties of a subtitle ({Name:Value}): also in a review done (S.metaOnly: saved in its file, see save)
+  function canEditMeta() {
+    if (S && S.readOnly && S.metaOnly && !shift) return true;
+    return canEdit();
   }
 
   function setupReviews() {
@@ -6049,6 +6234,8 @@
       S.activeMs = d.activeMs || 0; S.activeMsPending = 0;
       S.reviewInfo = { fileSuffix: d.fileSuffix, origin: d.origin };
       S.readOnly = !!d.done;
+      // (done, with its file: its properties can still be changed (canEditMeta), saved in the file; the rest is locked)
+      S.metaOnly = !!d.done && !!d.metadataOnly;
       $("teDoneBtn").disabled = S.readOnly;
       // (finalized or not)
       S.subs.forEach(function (x) { x.rs = x.s; x.re = x.e; x.k = keyOf(x); x.f = !!x.f; x.sc = !!x.sc; });
@@ -6075,7 +6262,8 @@
       if (first < 0) first = 0;
       if (S.subs.length) select(first);
       renderPass();
-      if (S.readOnly) status("The review is done: read only (the file '" + d.fileSuffix + "' is written).");
+      if (S.metaOnly) status("The review is done: its timings are locked; the properties of a subtitle (ex. {OngoingContext}) can still be changed: 💾 Save writes them in '" + d.fileSuffix + "' (used at the next run).");
+      else if (S.readOnly) status("The review is done: read only (the file '" + d.fileSuffix + "' is written).");
       else if (first > 0) status("Continuing at #" + (first + 1) + " (the first one to do in '" + PASSES[currentPass()] + "').");
       else if (d.origin) status("Review " + d.origin + ".");
       S.dirty = true;
@@ -6632,12 +6820,9 @@
     var originals = parts.filter(function (p) { return p.video === "original"; });
     setMediaMode(missing.length === 0 ? "video" : "audio",
       "No video (" + missing.map(function (p) { return p.filename; }).join(", ") + "): only the audio is played.");
-    var warn = $("teVideoWarn");
     S.videoWarning = S.mode === "video" && originals.length
       ? "⚠ No light video (" + originals.map(lightName).join(", ") + "): the original video is played, it can be choppy (the 'video-processing' step makes the light video)."
       : null;
-    warn.style.display = S.videoWarning ? "" : "none";
-    warn.title = S.videoWarning || "";
     // The video played (remembered): FAST (its light video, the default) or the original; one that no part has: not offered
     var sel = $("teVideoSel");
     var anyLight = parts.some(function (p) { return p.hasLight; }), anyOriginal = parts.some(function (p) { return p.hasOriginal; });
@@ -6648,7 +6833,27 @@
     sel.value = S.videoOriginal ? "original" : "fast";
     $("teVideoSelL").style.display = S.mode === "video" ? "" : "none";
     applyVideoCrop();
+    updateChoppy();
     if (S.mode === "video") loadPart(0, 0, false);
+  }
+  /// '⚠ choppy?': the video can be choppy, because the original video is played (chosen, or a part without light video) and / or because
+  /// VID / ENC are not taken and another work used them in the last 15 s (ffmpeg reading / encoding a video: the machine is busy), see showLocks
+  function updateChoppy() {
+    var warn = $("teVideoWarn");
+    if (!S || !S.info) { warn.style.display = "none"; return; }
+    var reasons = [];
+    var video = S.mode === "video" && !S.audioOnly;
+    var originals = (S.info.parts || []).filter(function (p) { return p.video === "original"; });
+    if (video && (S.videoOriginal || originals.length))
+      reasons.push(S.videoOriginal ? "The original video is played (the choice 'Video'): it's heavy to decode, it can be choppy (FAST: its light video)."
+        : S.videoWarning);
+    var ls = S.lockState;
+    var recent = ls && !ls.taken ? ls.locks.filter(function (l) { return l.recentlyUsedBy; }) : [];
+    if (video && recent.length)
+      reasons.push("VID / ENC not taken, and used in the last 15 s by: " + recent.map(function (l) { return l.shortName + " = " + l.recentlyUsedBy; }).join("; ") +
+        ". ffmpeg working on a video slows the playback (🔓 VID ENC: click to take them while the editor is open).");
+    warn.style.display = reasons.length ? "" : "none";
+    warn.title = reasons.length ? "The playback can be choppy because of:\n- " + reasons.join("\n- ") : "";
   }
   /// The original video, option 'only its left half' (ex. the left eye of a VR video side by side): only that half is shown (and taken by 📷)
   function leftHalfOnly() { return !!(S && S.videoOriginal && settings.originalLeftHalf); }
@@ -6703,6 +6908,7 @@
     S.videoOriginal = $("teVideoSel").value === "original";
     savePref("fstTimingVideo", $("teVideoSel").value);
     applyVideoCrop();
+    updateChoppy();
     if (S.mode !== "video") return;
     // (the other video, at the same place)
     var wasPlaying = isPlaying(), t = curMs();
@@ -6731,12 +6937,12 @@
       S.audioOnly = false;
       $("teAudioEl").pause();
       setMediaMode("video");
-      $("teVideoWarn").style.display = S.videoWarning ? "" : "none";
       var p = partAt(t);
       S.part = -1;
       loadPart(p, (t - S.info.parts[p].offsetMs) / 1000, wasPlaying, true);
     }
     $("teVideoSel").value = on ? "audio" : (S.videoOriginal ? "original" : "fast");
+    updateChoppy();
     renderAudioPopup();
     renderSpeakerBar();
     S.dirty = true;
@@ -7350,8 +7556,9 @@
       ': the warnings of the selected subtitle are checked, then the next one (again: not checked). To fix one: change the timing / the {metadata}, or delete the subtitle (its text is not used after this step).</div>';
   }
   /// A change of the lines of a subtitle by a pass: one undo; the list is drawn again (the 'to do' of the next ones can change), and the text box
-  function changeLines(i, change) {
-    if (!canEdit() || !S.subs[i]) return false;
+  /// metaOnly: a change of its properties only (also in a review done, see canEditMeta)
+  function changeLines(i, change, metaOnly) {
+    if (!(metaOnly ? canEditMeta() : canEdit()) || !S.subs[i]) return false;
     pushUndo();
     S.textEditing = false;
     change(S.subs[i]);
@@ -8304,7 +8511,11 @@
       return '<span class="te-chip te-iss' + (x.checked ? " chk" : "") + '" data-issueli="' + x.li + '" style="border-color:' + c + ';color:' + c + '" title="' + esc((x.checked ? "Checked: " : "") + x.msg + " (click: " + (x.checked ? "not checked anymore" : "checked") + ")") + '">' +
         (x.checked ? "✓ " : "⚑ ") + esc(x.code + (x.detail ? ":" + x.detail : "")) + '</span>';
     }).join("") +
-      meta.map(function (m) { return '<span class="te-chip" title="' + esc(m) + '">' + esc(m) + '</span>'; }).join("") + esc(text.join(" ⏎ "));
+      // (right click on one: its value changed in a small popup, see the 'contextmenu' of the list)
+      propsOf(sub).map(function (p) {
+        var m = p.name + (p.value ? ":" + p.value : "");
+        return '<span class="te-chip" data-listprop="' + esc(p.name) + '" title="' + esc(m) + (S && !S.viewer ? "\n(right click: change it)" : "") + '">' + esc(m) + '</span>';
+      }).join("") + esc(text.join(" ⏎ "));
   }
   /// Under this confidence, the value is shown in another color
   var LOW_CONFIDENCE = 0.5;
@@ -8608,7 +8819,7 @@
   function propsHtml() {
     var sub = S && S.subs[S.sel];
     if (!sub) return '<span class="hint">No subtitle selected.</span>';
-    var ro = S.readOnly ? " disabled" : "", props = propsOf(sub);
+    var ro = S.readOnly && !S.metaOnly ? " disabled" : "", props = propsOf(sub);
     var chips = props.map(function (p) {
       return '<span class="te-chip te-propchip" data-propedit="' + esc(p.name) + '" title="Click: change it">' + esc(p.name) + (p.value ? ': ' + esc(p.value) : '') +
         '<button class="mini" data-propdel="' + esc(p.name) + '"' + ro + ' title="Remove {' + esc(p.name) + '} from this subtitle">&#10005;</button></span>';
@@ -8640,7 +8851,7 @@
   $("te").appendChild(propPop);
   var propAnchor = null;
   function openPropPopup(name, value, anchor, fromHere) {
-    if (!canEdit() || !S.subs[S.sel]) return;
+    if (!canEditMeta() || !S.subs[S.sel]) return;
     var used = KNOWN_PROPS.slice();
     S.subs.forEach(function (x) { propsOf(x).forEach(function (p) { if (!hasName(used, p.name)) used.push(p.name); }); });
     propPop.innerHTML = '<div class="te-propmain"><div class="te-propimg" id="tePropImg"></div><div class="te-propform">' +
@@ -8781,7 +8992,7 @@
     if (value != null && /[{}]/.test(value)) { status("A value can't contain '{' or '}'.", true); return; }
     var current = getMeta(S.subs[S.sel], name);
     if (value != null && current != null && current === value.trim()) return;
-    if (changeLines(S.sel, function (x) { setMeta(x, name, value); }))
+    if (changeLines(S.sel, function (x) { setMeta(x, name, value); }, true))
       status("#" + (S.sel + 1) + ": " + (value == null ? "{" + name + "} removed." : "{" + name + (value ? ":" + value : "") + "}."));
   }
   /// Always shown (whatever the tab / the pass, ex. while doing the timings): the speakers of the list, in its order (keys 1-9).
@@ -9637,8 +9848,8 @@
       if (dragReplayTimer) { clearTimeout(dragReplayTimer); dragReplayTimer = null; }
       dragReplayGen++;   // (a sound still being fetched for the drag: not played, what follows decides)
       var resume = S.edgeDrag.quickFix && S.edgeDrag.wasPlaying;
-      // (a quick fix: that subtitle is finalized when the playback passes its end, even without its sesTailMs after it (ex. the edge of
-      //  the next one fixed too, the playback paused / moved), see sessionFlowTick)
+      // (a quick fix: that subtitle is finalized when the playback passes its end and its sesTailMs after it, even in another run (ex. the
+      //  playback paused / moved), see sessionFlowTick; the edge of the next one fixed: finalized right away, see flowFinalizePassedBefore)
       if (S.edgeDrag.quickFix && changed && S.session && dragged) {
         if (!S.session.touched) S.session.touched = new Map();
         S.session.touched.set(dragged, curMs());
@@ -10017,9 +10228,10 @@
       var sub = S.subs[i];
       if (sub.s > t) break;
       if (S.posOf[i] == null || !sessionTodo(i)) continue;
-      // (a quick fix on it (see the mouseup of a drag): finalized when the playback passed its end, played on after the fix, whatever the run)
+      // (a quick fix on it (see the mouseup of a drag): finalized when the playback passed its end and its sesTailMs after it (what comes
+      //  after it heard, like the others), played on after the fix, whatever the run; the next one fixed: see flowFinalizePassedBefore)
       var touchedAt = ses.touched ? ses.touched.get(sub) : undefined;
-      if (touchedAt != null && t > touchedAt && sub.e <= t) { done.push(i); continue; }
+      if (touchedAt != null && t > touchedAt && Math.min(sub.e + tail, S.durMs - 200) <= t) { done.push(i); continue; }
       if (sub.s >= ses.runStart && Math.min(sub.e + tail, S.durMs - 200) <= t && !(ses.noAuto && ses.noAuto.has(sub))) done.push(i);
     }
     var cur = S.sel;
@@ -10933,6 +11145,16 @@
     if (!row || !S || !S.info) return;
     e.preventDefault();
     var ri = parseInt(row.getAttribute("data-i"), 10);
+    // (on a property of the row ({Name:Value}): its value changed in the small popup, at the mouse; the row selected first (the popup
+    //  changes the selected subtitle). Also in a review done, see canEditMeta; not in the Viewer: its menu)
+    var prop = e.target.closest("[data-listprop]");
+    if (prop && S.subs[ri] && !S.viewer && canEditMeta()) {
+      var propName = prop.getAttribute("data-listprop"), x = e.clientX, y = e.clientY;
+      // (the video stays where it is: only its property is changed)
+      if (S.sel !== ri) select(ri, true);
+      openPropPopup(propName, getMeta(S.subs[ri], propName) || "", { getBoundingClientRect: function () { return { left: x, top: y, right: x, bottom: y }; } });
+      return;
+    }
     // (on a review warning of the row: 'Resolve all' of its kind)
     var iss = e.target.closest("[data-issueli]");
     var issue = iss && S.subs[ri] ? parseIssue(S.subs[ri].lines[parseInt(iss.getAttribute("data-issueli"), 10)] || "") : null;

@@ -159,6 +159,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             public bool IsBackground;
             public LockPriority Priority;
             public long Arrival;
+            /// <summary>Its scene is paused (see the 'pauseReason' of Acquire): it keeps its place, but doesn't take the lock. Changed with r_stateLock held.</summary>
+            public bool IsPaused;
 
             /// <summary>Background work that the main work of its sequence is not waiting for.</summary>
             public bool IsLowPriority => IsBackground && Priority?.IsForegroundWaitingForBackground != true;
@@ -166,8 +168,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             /// <summary>
             /// A low priority waiter doesn't get the lock at all while another sequence prepares a request, even when the lock
             /// is free: the request takes its screenshots / clips one after the other, and the lock is free for a moment between them.
+            /// A paused waiter neither (its scene is paused: the lock goes to the next one).
             /// </summary>
-            public bool IsOnHold => IsLowPriority && Priority?.IsAnotherSequencePreparing == true;
+            public bool IsOnHold => IsPaused || (IsLowPriority && Priority?.IsAnotherSequencePreparing == true);
 
             // (computed each time: the priority of a background waiter changes when its main work starts waiting for it)
             public (int tier, int level, int ordinal, long arrival) Rank =>
@@ -245,7 +248,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// <param name="description">What will be done while holding the lock.</param>
         /// <param name="cancellable">If true, the user can cancel the wait with the node's cancel button (throws <see cref="UserStoppedWorkerException"/>).</param>
         /// <param name="cancellationToken">Ends the wait (throws <see cref="OperationCanceledException"/>), ex. for a background work stopped by the user.</param>
-        public IDisposable Acquire(string description, bool cancellable = false, CancellationToken cancellationToken = default)
+        /// <param name="pauseReason">
+        /// Not null when the waiter must not take the lock now (ex. its scene is paused): it keeps its place in the queue, the lock goes
+        /// to the next waiter meanwhile, and its node shows the reason. Read every 250 ms, never with r_stateLock held.
+        /// </param>
+        public IDisposable Acquire(string description, bool cancellable = false, CancellationToken cancellationToken = default, Func<string> pauseReason = null)
         {
             var owned = r_ownedByFlow.Value;
             if (owned != null)
@@ -267,10 +274,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 Priority = LockPriority.Current
             };
 
+            // (read before taking r_stateLock: it can call the web UI, see pauseReason)
+            var currentPauseReason = pauseReason?.Invoke();
             bool granted;
             lock (r_stateLock)
             {
                 waiter.Arrival = m_nextArrival++;
+                waiter.IsPaused = currentPauseReason != null;
                 granted = TryGrant(waiter, holder, isWaiting: false);
                 if (!granted)
                 {
@@ -281,7 +291,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             if (!granted)
             {
                 // (never call the node while holding r_stateLock: the web UI reads the state of the locks while holding its own lock)
-                node.SetState(TaskState.WaitingForLock, $"waiting for '{Name}' (used by: {CurrentHolderDescription ?? "?"})");
+                void ShowWait()
+                {
+                    node.SetState(TaskState.WaitingForLock, currentPauseReason != null
+                        ? $"⏸ {currentPauseReason}, then: waiting for '{Name}'"
+                        : $"waiting for '{Name}' (used by: {CurrentHolderDescription ?? "?"})");
+                }
+                ShowWait();
                 if (cancellable) node.SetCancellable("Cancel the wait");
                 try
                 {
@@ -301,6 +317,22 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                             throw new UserStoppedWorkerException();
                         }
                         cancellationToken.ThrowIfCancellationRequested();
+
+                        // (paused / resumed while waiting: the lock goes to the next waiter meanwhile; the place in the queue is kept)
+                        if (pauseReason != null)
+                        {
+                            var newPauseReason = pauseReason();
+                            if (newPauseReason != currentPauseReason)
+                            {
+                                currentPauseReason = newPauseReason;
+                                lock (r_stateLock)
+                                {
+                                    waiter.IsPaused = currentPauseReason != null;
+                                    Monitor.PulseAll(r_stateLock);
+                                }
+                                ShowWait();
+                            }
+                        }
                     }
                 }
                 finally
@@ -352,7 +384,38 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             lock (r_stateLock)
             {
                 r_holders.Remove(holder);
+                r_recentReleases.Add((holder.Description, DateTime.UtcNow));
+                if (r_recentReleases.Count > MaxRecentReleases)
+                    r_recentReleases.RemoveAt(0);
                 Monitor.PulseAll(r_stateLock);
+            }
+        }
+
+        // (the last holders that released the lock, the oldest first: see GetUseWithin)
+        private const int MaxRecentReleases = 16;
+        private readonly List<(string Description, DateTime Utc)> r_recentReleases = new List<(string, DateTime)>();
+
+        /// <summary>
+        /// Who used the lock in the last 'window' (now, or released since): the description of a holder (the ones of 'ignore' left out,
+        /// ex. a Review editor), or null when nobody did (ex. the Review editor that doesn't take the locks: its video can be choppy).
+        /// </summary>
+        public string GetUseWithin(TimeSpan window, Func<string, bool> ignore)
+        {
+            lock (r_stateLock)
+            {
+                var now = r_holders.FirstOrDefault(h => !ignore(h.Description));
+                if (now != null)
+                    return now.Description;
+                var since = DateTime.UtcNow - window;
+                for (var i = r_recentReleases.Count - 1; i >= 0; i--)
+                {
+                    var (description, utc) = r_recentReleases[i];
+                    if (utc < since)
+                        break;
+                    if (!ignore(description))
+                        return description;
+                }
+                return null;
             }
         }
 

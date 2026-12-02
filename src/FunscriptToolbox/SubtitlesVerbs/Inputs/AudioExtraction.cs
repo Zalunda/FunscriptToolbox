@@ -20,20 +20,43 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
             this.PcmAudio = pcmAudio;
         }
 
+        // The samples are not in the .wipsubtitles (too big): next to it, in '<scene>.<id>.wav' (the samples as they are, after a 44-bytes header:
+        // as fast to write / read as the raw samples, and any player opens it). In memory: the samples (PcmAudio), read when they're needed.
+        // (before: '<scene>.<id>.pcm', the raw samples: still read, then written as a .wav, see FinalizeLoad)
+        private string GetWavPath(string wipBasePath) => wipBasePath + $".{this.Id}.wav";
+        private string GetOldPcmPath(string wipBasePath) => wipBasePath + $".{this.Id}.pcm";
+
         public void SetPcmAudio(SubtitleGeneratorContext context, PcmAudio pcmAudio)
         {
             this.PcmAudio = pcmAudio;
-            File.WriteAllBytes(
-                context.WIP.BaseFilePath + $".{this.Id}.pcm",
-                pcmAudio.Data);
+            pcmAudio.WriteWavFile(GetWavPath(context.WIP.BaseFilePath));
+            // (the samples of before, if any: replaced by the .wav)
+            var oldPcmPath = GetOldPcmPath(context.WIP.BaseFilePath);
+            if (File.Exists(oldPcmPath))
+                File.Delete(oldPcmPath);
         }
 
         internal void FinalizeLoad(string wipBasePath)
         {
-            var pcmFilePath = wipBasePath + $".{this.Id}.pcm";
-            if (File.Exists(pcmFilePath))
+            var wavPath = GetWavPath(wipBasePath);
+            var oldPcmPath = GetOldPcmPath(wipBasePath);
+            var audio = this.PcmAudio;
+            if (audio == null)
+                return;
+            if (File.Exists(wavPath))
             {
-                this.PcmAudio?.RegisterLoadPcmFunc(() => File.ReadAllBytes(pcmFilePath));
+                audio.RegisterLoadPcmFunc(() => PcmAudio.ReadWavData(wavPath, audio.SamplingRate));
+            }
+            else if (File.Exists(oldPcmPath))
+            {
+                // (a scene of before: its raw samples read the first time they're needed, then written as a .wav (the .pcm deleted))
+                audio.RegisterLoadPcmFunc(() =>
+                {
+                    var data = File.ReadAllBytes(oldPcmPath);
+                    new PcmAudio(audio.SamplingRate, data).WriteWavFile(wavPath);
+                    File.Delete(oldPcmPath);
+                    return data;
+                });
             }
             else
             {

@@ -24,7 +24,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         "When you click 'Review done', the file is written (then imported by the next step).")]
     public class TransformReview : Transform
     {
-        /// <summary>The start of the line written in the first subtitle of the file: how long the review took (not a text of the subtitle, see InputImportMetadatas.GetReviewedText).</summary>
+        /// <summary>The start of the line written in the first subtitle of the file: how long the review took.</summary>
         internal const string ReviewTimeLinePrefix = "(Review: ";
 
         /// <summary>
@@ -443,6 +443,41 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                 .Where(w => !string.IsNullOrEmpty(w.ProcessOnlyWhenStringIsRemoved))
                 .Select(w => w.ProcessOnlyWhenStringIsRemoved)
                 .ToArray();
+
+        /// <summary>
+        /// A review done: the subtitles of its file as they are now (maybe changed by hand since), sorted, one line by line of the file;
+        /// null: no file (written again at the next run). See SceneTimingEditor: its metadata can still be changed in the Review editor.
+        /// </summary>
+        internal Subtitle[] ReadFileSubtitles(WorkInProgressSubtitles wip)
+        {
+            var file = wip.LoadVirtualSubtitleFile(this.FileSuffix);
+            return file?.Subtitles
+                .OrderBy(s => s.StartTime)
+                .ThenBy(s => s.EndTime)
+                .Select(s => new Subtitle(s.StartTime, s.EndTime, SplitLines(s.Lines)))
+                .ToArray();
+        }
+
+        /// <summary>
+        /// A review done, its metadata changed in the Review editor (same timings): its file written again (then imported again by the next
+        /// run, see InputImportMetadatas), and its track (the metadata of the file, like when it was written).
+        /// </summary>
+        internal void RewriteFile(SubtitleGeneratorContext context, Subtitle[] subtitles)
+        {
+            var file = context.WIP.CreateVirtualSubtitleFile();
+            file.Subtitles.AddRange(subtitles);
+            file.Save(context.WIP.ParentPath, this.FileSuffix, context.SoftDelete);
+            context.WIP.ExecuteLocked(() =>
+            {
+                var track = context.WIP.Tracks.FirstOrDefault(t => t.Id == this.Id);
+                if (track == null)
+                    return;
+                track.Items.Clear();
+                track.Items.AddRange(
+                    ReadMetadataSubtitles(subtitles)
+                    .Select(f => new TimedItemWithMetadata(f.StartTime, f.EndTime, f.Metadata)));
+            });
+        }
 
         private void WriteFileAndFinish(SubtitleGeneratorContext context, Track transcription, JobState jobState)
         {

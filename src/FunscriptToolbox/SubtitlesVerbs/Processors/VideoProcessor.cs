@@ -1,5 +1,6 @@
 using FunscriptToolbox.SubtitlesVerbs.Infra;
 using FunscriptToolbox.SubtitlesVerbs.Processors.Refiner;
+using FunscriptToolbox.SubtitlesVerbs.Progress;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
@@ -128,6 +129,29 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             var segments = context.WIP.TimelineMap.Segments.ToArray();
             // (taken for the first part to do, kept until the last one)
             IDisposable encodingLock = null;
+            var lockDescription = segments.Length > 1
+                ? $"ffmpeg: processing the videos of the {segments.Length} parts"
+                : "ffmpeg: processing the video";
+            // 'Pause scene' / 'Pause all' during a part: ffmpeg suspended where it is, the lock 'ENC' released (another scene can process its
+            // video); resumed: 'ENC' taken back (it can wait), then ffmpeg resumed. Stop while paused: ffmpeg killed, the part is done again
+            // from its start at the next run. A 'Reload': the part in progress is finished first (paused: once resumed), see the loop.
+            const string stopHint = "Stop the processing of the video (this part is done again, from its start, at the next run).";
+            // (it costs nothing: paused while it waits for 'ENC' too, see AcquireUntilSceneEnds)
+            TaskScope.Current.SetFreeWork();
+            bool PauseIfRequested(Action suspend, Action resume) => context.PauseFreeWorkIfRequested(
+                TaskScope.Current,
+                suspend,
+                resume,
+                () => { encodingLock?.Dispose(); encodingLock = null; },
+                // (resumed: waiting for 'ENC' again, ended by Stop (the task of the part; ffmpeg killed then, see FfmpegHelper), not by a
+                //  'Reload' (the part is finished first). The end of the wait clears the Stop of the task: set again)
+                () =>
+                {
+                    encodingLock ??= context.AcquireUntilSceneEnds(context.Locks.VideoEncoding, lockDescription, cancellable: true, endOnRestart: false);
+                    TaskScope.Current.SetCancellable(stopHint);
+                },
+                () => context.PollStopRequest(),
+                stopOnRestart: false);
             try
             {
                 for (var index = 0; index < segments.Length; index++)
@@ -139,6 +163,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     var needsCards = !jobState.TitleCards.ContainsKey(segment.Filename);
                     if (!needsLight && !needsCards)
                         continue;
+
+                    // ('Reload' of the scene: the part in progress was finished (not stopped for it), the scene is started again before the next one)
+                    context.ThrowIfRestartRequested();
 
                     // (safe point between two parts: a part that is done is kept; Pause / Close stop here, before the next one.
                     //  While paused, the lock is released: the other scenes can process their videos. Checked again once the lock is
@@ -153,11 +180,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                         }
                         if (encodingLock != null)
                             break;
-                        // (in the background: the wait ends when the scene ends)
-                        encodingLock = context.Locks.VideoEncoding.Acquire(segments.Length > 1
-                            ? $"ffmpeg: processing the videos of the {segments.Length} parts"
-                            : "ffmpeg: processing the video",
-                            cancellationToken: context.BackgroundCancellation);
+                        // (the wait ends when the scene ends: in the background, or a 'Reload'; or its Stop. Its '⏸ Pause': it lets the
+                        //  others go first, see AcquireUntilSceneEnds)
+                        encodingLock = context.AcquireUntilSceneEnds(context.Locks.VideoEncoding, lockDescription, cancellable: true);
                     }
 
                     var partText = segments.Length > 1 ? $" (part {index + 1} of {segments.Length})" : string.Empty;
@@ -167,11 +192,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                         // (not the real name until it's complete: a stopped ffmpeg leaves no incomplete file that looks done.
                         //  '.partial': not a video extension, so not found as a new video by a rescan)
                         var partialPath = needsLight ? lightPath + ".partial" : null;
-                        const string stopHint = "Stop the processing of the video (this part is done again, from its start, at the next run).";
                         try
                         {
+                            node.SetFreeWork();
                             var cards = ProcessPart(context, detector, partPath, needsLight ? partialPath : null, needsLight ? GetFfmpegFormat(lightPath) : null,
-                                needsCards, segment.Duration, stopHint);
+                                needsCards, segment.Duration, stopHint, PauseIfRequested);
                             if (needsCards)
                             {
                                 context.WIP.ExecuteLocked(() => jobState.TitleCards[segment.Filename] = cards ?? new List<TitleCardSegment>());
@@ -182,7 +207,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                         }
                         catch (OperationCanceledException) when (!context.BackgroundCancellation.IsCancellationRequested)
                         {
-                            // (the Stop button; when the scene ends, see SubtitleWorker: not stopped by the user)
+                            // (the Stop button (a 'Reload' doesn't stop a part); when the scene ends, see SubtitleWorker: not stopped by the user)
                             throw new UserStoppedWorkerException();
                         }
                         finally
@@ -237,9 +262,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             string lightFormat,
             bool withCards,
             TimeSpan duration,
-            string stopHint)
+            string stopHint,
+            Func<Action, Action, bool> pauseIfRequested)
         {
-            // (only the Stop button, or the end of the scene: Close / Pause wait for the end of the part, see the safe point between the parts)
+            // (the Stop button, the end of the scene (the part is done again from its start). 'Close' and a 'Reload' wait for the end of
+            //  the part (see the safe point between the parts); 'Pause scene' / 'Pause all': suspended, see pauseIfRequested)
             bool ShouldStop() => context.PollStopRequest();
 
             double fps = 0;
@@ -274,7 +301,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                 readFrames,
                 duration,
                 stopHint,
-                ShouldStop);
+                ShouldStop,
+                pauseIfRequested);
             return cards;
         }
 

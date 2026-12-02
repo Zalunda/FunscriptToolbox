@@ -6,8 +6,10 @@ using System.Threading;
 namespace FunscriptToolbox.SubtitlesVerbs.Progress
 {
     /// <summary>
-    /// The locks 'VID' (ffmpeg reading the original videos) and 'ENC' (ffmpeg encoding a video) held by the Review editors open in a browser:
-    /// while the user reviews (the video plays in the browser), no ffmpeg reads a video or encodes one in the background, the machine stays responsive.
+    /// The locks 'VID' (ffmpeg reading the original videos) and 'ENC' (ffmpeg encoding a video) held by the Review editors open in a browser,
+    /// when the user chose it (the button 🔒 / 🔓 VID ENC of the page, remembered; not taken by default): while the user reviews (the video
+    /// plays in the browser), no ffmpeg reads a video or encodes one in the background, the machine stays responsive. Not taken: the page is
+    /// told who used them lately (its video can be choppy, see RecentUseWindow).
     /// A page holds its lease by calling <see cref="Hold"/> regularly (see ui.html): without a call for <see cref="LeaseTimeout"/>
     /// (ex. the tab was closed without saying it), its locks are released.
     /// Each lock is taken on a thread of its own (<see cref="ResourceLock.Acquire"/> waits, and is re-entrant by flow): one used for a long time
@@ -28,34 +30,56 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             r_watchdog = new Timer(_ => ReleaseExpired(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
         }
 
+        /// <summary>How the Review editors are named as holders of the locks (left out of 'recentlyUsedBy': they don't work on the videos).</summary>
+        private const string HolderPrefix = "Review editor: ";
+
+        /// <summary>'recentlyUsedBy': a use of the lock by another work in the last RecentUseWindow (the page: its video can be choppy).</summary>
+        public static readonly TimeSpan RecentUseWindow = TimeSpan.FromSeconds(15);
+
         /// <summary>
-        /// The page 'clientId' (one by opening of the editor) holds the locks: taken the first time (in the background: they can be used by
-        /// someone else for a moment), then kept while it calls again. Returns the state of each lock: held, or who uses it (the page shows it).
+        /// The page 'clientId' (one by opening of the editor), called regularly. take: it holds the locks (a choice of the user in the page,
+        /// remembered there): taken the first time (in the background: they can be used by someone else for a moment), then kept while it
+        /// calls again. Not take: its locks released (if it had them), nothing held. Returns the state of each lock: held, who uses it now
+        /// (usedBy), and who used it in the last RecentUseWindow, other than a Review editor (recentlyUsedBy).
         /// </summary>
-        public object Hold(string clientId, string sceneName)
+        public object Hold(string clientId, string sceneName, bool take)
         {
             if (string.IsNullOrEmpty(clientId) || clientId.Length > 64)
                 throw new TimingEditorException("Invalid or missing 'client'.");
 
-            Lease lease;
-            lock (r_gate)
+            Lease lease = null;
+            if (take)
             {
-                if (!r_leases.TryGetValue(clientId, out lease))
+                lock (r_gate)
                 {
-                    var name = string.IsNullOrWhiteSpace(sceneName) ? "?" : sceneName.Length > 120 ? sceneName.Substring(0, 120) + "..." : sceneName;
-                    lease = new Lease(r_locks, $"Review editor: {name}");
-                    r_leases[clientId] = lease;
+                    if (!r_leases.TryGetValue(clientId, out lease))
+                    {
+                        var name = string.IsNullOrWhiteSpace(sceneName) ? "?" : sceneName.Length > 120 ? sceneName.Substring(0, 120) + "..." : sceneName;
+                        lease = new Lease(r_locks, HolderPrefix + name);
+                        r_leases[clientId] = lease;
+                    }
+                    lease.LastSeen = DateTime.UtcNow;
                 }
-                lease.LastSeen = DateTime.UtcNow;
             }
+            else
+            {
+                Release(clientId);
+            }
+            static bool IsReview(string description) => description?.StartsWith(HolderPrefix, StringComparison.Ordinal) == true;
             return new
             {
-                locks = lease.Holds.Select(h => new
+                taken = take,
+                locks = r_locks.Select(l =>
                 {
-                    shortName = h.Lock.ShortName,
-                    name = h.Lock.Name,
-                    held = h.IsHeld,
-                    usedBy = h.IsHeld ? null : h.Lock.CurrentHolderDescription
+                    var held = lease?.Holds.Any(h => h.Lock == l && h.IsHeld) == true;
+                    return new
+                    {
+                        shortName = l.ShortName,
+                        name = l.Name,
+                        held,
+                        usedBy = held ? null : l.CurrentHolderDescription,
+                        recentlyUsedBy = held ? null : l.GetUseWithin(RecentUseWindow, IsReview)
+                    };
                 }).ToArray()
             };
         }

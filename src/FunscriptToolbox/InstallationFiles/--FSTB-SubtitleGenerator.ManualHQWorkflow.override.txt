@@ -538,8 +538,7 @@ _______________________________________="
     },
     {
       "Id": "annotated-timings",
-      "Enabled": true,
-      "TextMetadata": null
+      "Enabled": true
     },
     {
       "Id": "timings",
