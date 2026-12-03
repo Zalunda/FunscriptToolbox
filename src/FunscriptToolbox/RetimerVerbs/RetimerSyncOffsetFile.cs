@@ -7,6 +7,6 @@ namespace FunscriptToolbox.RetimerVerbs
     public class RetimerSyncOffsetFile
     {
         public RetimerSyncOffset[] Offsets { get; set; }
-        public FunscriptAudioSignature OriginalVideoSignature { get; set; }
+        public AudioSignature OriginalVideoSignature { get; set; }
     }
 }

@@ -63,13 +63,13 @@ namespace FunscriptToolbox.AudioSyncVerbs
                     if (scripterFunscript.AudioSignature != null)
                     {
                         WriteInfo($"{scripterFunscriptFilename}: Using audio signature from scripter funcript.");
-                        scripterAudioSignature = Convert(scripterFunscript.AudioSignature);
+                        scripterAudioSignature = scripterFunscript.AudioSignature;
                     }
                     else if (File.Exists(asigFilename))
                     {
                         var scripterAsig = Funscript.FromFile(asigFilename);
                         WriteInfo($"{scripterFunscriptFilename}: Loading audio signature from scripter file '{asigFilename}'...");
-                        scripterAudioSignature = Convert(scripterAsig.AudioSignature);
+                        scripterAudioSignature = scripterAsig.AudioSignature;
                     }
                     else
                     {
@@ -113,7 +113,7 @@ namespace FunscriptToolbox.AudioSyncVerbs
 
                                 WriteInfo($"{scripterFunscriptFilename}: Creating synchronized version of the funscript.", ConsoleColor.Green);
                                 scripterFunscript.Actions = newActions.ToArray();
-                                scripterFunscript.AudioSignature = Convert(userAudioSignature);
+                                scripterFunscript.AudioSignature = AudioSignatureVersions.ForFunscript(userAudioSignature);
                                 scripterFunscript.AddNotes(NotesSynchronizedByFunscriptToolbox);
                                 scripterFunscript.Duration = (int)userAudioSignature.Duration.TotalSeconds;
                                 scripterFunscript.TransformChaptersTime((time) => audioOffsets.TransformPosition(time) ?? time);

@@ -72,7 +72,7 @@ public class VirtualSubtitleFile : SubtitleFile
         string fileSuffix,
         Action<string> softDeleteAction = null,
         SubtitleToInject[] subtitlesToInject = null,
-        Func<TimelineSegment, FunscriptAudioSignature> audioSignatureOfPart = null)
+        Func<TimelineSegment, AudioSignature> audioSignatureOfPart = null)
     {
         subtitlesToInject ??= Array.Empty<SubtitleToInject>();
 

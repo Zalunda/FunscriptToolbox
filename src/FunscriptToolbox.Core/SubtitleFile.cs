@@ -17,8 +17,8 @@ namespace FunscriptToolbox.Core
         {
             try
             {
-                // (the blocks of an audio signature are not subtitles: taken out, see SubtitleAudioSignature)
-                var subtitles = SubtitleAudioSignature.Extract(
+                // (the blocks of an audio signature are not subtitles: taken out, see SrtAudioSignatureBlocks)
+                var subtitles = SrtAudioSignatureBlocks.Extract(
                     ReadSrtSubtitles(File.ReadLines(filepath).ToArray()),
                     out var signature,
                     out var signatureError);
@@ -87,10 +87,10 @@ namespace FunscriptToolbox.Core
         public List<Subtitle> Subtitles { get; }
 
         /// <summary>
-        /// The audio signature of the video, hidden in the file (blocks after the end of the video, see SubtitleAudioSignature): read
-        /// from the file, written by SaveSrt. null: none.
+        /// The audio signature of the video, hidden in the file (blocks after the end of the video, see SrtAudioSignatureBlocks): read
+        /// from the file, written by SaveSrt (as it is: its version chosen before). null: none.
         /// </summary>
-        public FunscriptAudioSignature AudioSignature { get; set; }
+        public AudioSignature AudioSignature { get; set; }
 
         /// <summary>The file has an audio signature that can't be read: why (AudioSignature is null). null: no problem.</summary>
         public string AudioSignatureError { get; private set; }
@@ -149,7 +149,7 @@ namespace FunscriptToolbox.Core
                 .ToList();
             // (the audio signature: after the end of the video and of the last subtitle)
             if (this.AudioSignature != null)
-                ordered.AddRange(SubtitleAudioSignature.ToBlocks(
+                ordered.AddRange(SrtAudioSignatureBlocks.ToBlocks(
                     this.AudioSignature,
                     ordered.Count == 0 ? TimeSpan.Zero : ordered.Max(f => f.EndTime)));
 

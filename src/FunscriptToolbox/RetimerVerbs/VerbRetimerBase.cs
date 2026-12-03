@@ -91,7 +91,7 @@ namespace FunscriptToolbox.RetimerVerbs
                 funscript.Duration = (int)Math.Round(offsets.Last().RetimerEndTime.TotalMilliseconds);
 
                 // Update audio signature to match the new audio
-                funscript.AudioSignature = Convert(AudioTracksAnalyzer.ExtractSignature(retimedVideoPath));
+                funscript.AudioSignature = AudioSignatureVersions.ForFunscript(AudioTracksAnalyzer.ExtractSignature(retimedVideoPath));
 
                 // Attempt to map chapters if they exist (fallback to original if unmappable)
                 funscript.TransformChaptersTime(t => MapTime(t, offsets) ?? t);

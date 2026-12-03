@@ -1,5 +1,4 @@
-﻿using AudioSynchronization;
-using CommandLine;
+﻿using CommandLine;
 using FunscriptToolbox.Core;
 using FunscriptToolbox.Core.Infra;
 using FunscriptToolbox.Properties;
@@ -85,15 +84,6 @@ namespace FunscriptToolbox
                 : Path.Combine(applicationFolder, relativePath);
         }
 
-        protected FunscriptAudioSignature Convert(AudioSignature signature)
-        {
-            return new FunscriptAudioSignature(signature.NbSamplesPerSecond, signature.CompressedSamples);
-        }
-        protected AudioSignature Convert(FunscriptAudioSignature signature)
-        {
-            return new AudioSignature(signature.NbSamplesPerSecond, signature.CompressedSamples);
-        }
-
         /// <summary>
         /// Runs ffmpeg with these arguments (the output file is added after them): it writes a temporary file, renamed to outputFile at
         /// the end. outputDuration: the duration expected for the output, for the % and the time left (null: not shown). The messages of
@@ -129,18 +119,54 @@ namespace FunscriptToolbox
 
         private bool m_lastWriteIsProgress = false;
 
+        // The output in a file / a pipe (ex. '> log.txt', started by another program, docker without -t): no line rewritten with '\r'
+        // (Console.WindowWidth throws there), a progress line written as a line, at most one every 10 s.
+        private static readonly bool rs_isOutputRedirected = Console.IsOutputRedirected;
+        private static readonly TimeSpan rs_redirectedProgressInterval = TimeSpan.FromSeconds(10);
+        private DateTime m_nextRedirectedProgress = DateTime.MinValue;
+
+        private static int GetConsoleWidth()
+        {
+            try
+            {
+                return Console.WindowWidth;
+            }
+            catch (IOException)
+            {
+                return 0;
+            }
+        }
+
+        private void ClearProgressLine()
+        {
+            if (m_lastWriteIsProgress && !rs_isOutputRedirected)
+            {
+                Console.Write($"{new string(' ', Math.Max(0, GetConsoleWidth() - 1))}\r");
+            }
+        }
+
+        private void WriteProgressLine(string message)
+        {
+            if (!rs_isOutputRedirected)
+            {
+                Console.Write($"{message}{new string(' ', Math.Max(0, GetConsoleWidth() - message.Length - 1))}\r");
+            }
+            else if (!string.IsNullOrEmpty(message) && DateTime.UtcNow >= m_nextRedirectedProgress)
+            {
+                Console.WriteLine(message);
+                m_nextRedirectedProgress = DateTime.UtcNow + rs_redirectedProgressInterval;
+            }
+        }
+
         public void WriteInfo(string message = "", ConsoleColor? color = null, bool isProgress = false)
         {
-            if (m_lastWriteIsProgress)
-            {
-                Console.Write($"{new string(' ', Math.Max(0, Console.WindowWidth - 1))}\r");
-            }
+            ClearProgressLine();
 
             r_log.Info(message);
             if (color != null) Console.ForegroundColor = color.Value;
             if (isProgress)
             {
-                Console.Write($"{message}{new string(' ', Math.Max(0, Console.WindowWidth - message.Length - 1))}\r");
+                WriteProgressLine(message);
             }
             else
             {
@@ -154,10 +180,7 @@ namespace FunscriptToolbox
 
         public void WriteVerbose(string message = "", ConsoleColor? color = null, bool isProgress = false)
         {
-            if (m_lastWriteIsProgress)
-            {
-                Console.Write($"{new string(' ', Math.Max(0, Console.WindowWidth - 1))}\r");
-            }
+            ClearProgressLine();
 
             r_log.Debug(message);
             if (r_options.Verbose)
@@ -165,7 +188,7 @@ namespace FunscriptToolbox
                 if (color != null) Console.ForegroundColor = color.Value;
                 if (isProgress)
                 {
-                    Console.Write($"{message}{new string(' ', Math.Max(0, Console.WindowWidth - message.Length - 1))}\r");
+                    WriteProgressLine(message);
                 }
                 else
                 {
@@ -183,10 +206,7 @@ namespace FunscriptToolbox
 
         public void WriteError(string message = "")
         {
-            if (m_lastWriteIsProgress)
-            {
-                Console.Write($"{new string(' ', Math.Max(0, Console.WindowWidth - 1))}\r");
-            }
+            ClearProgressLine();
 
             r_log.Error(message);
             Console.ForegroundColor = ConsoleColor.Red;

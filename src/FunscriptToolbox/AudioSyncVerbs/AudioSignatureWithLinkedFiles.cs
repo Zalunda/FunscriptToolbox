@@ -1,5 +1,4 @@
-﻿using AudioSynchronization;
-using FunscriptToolbox.Core;
+﻿using FunscriptToolbox.Core;
 using System;
 using System.Collections.Generic;
 using System.IO;

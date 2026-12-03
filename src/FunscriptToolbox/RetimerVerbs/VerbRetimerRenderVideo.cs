@@ -214,7 +214,7 @@ namespace FunscriptToolbox.RetimerVerbs
                 JsonConvert.SerializeObject(
                     new RetimerSyncOffsetFile
                     {
-                        OriginalVideoSignature = Convert(AudioTracksAnalyzer.ExtractSignature(originalVideo)),
+                        OriginalVideoSignature = AudioSignatureVersions.ForFunscript(AudioTracksAnalyzer.ExtractSignature(originalVideo)),
                         Offsets = offsets.ToArray()
                     },
                     Formatting.Indented,

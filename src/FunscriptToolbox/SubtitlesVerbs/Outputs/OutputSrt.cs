@@ -78,7 +78,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Outputs
 
         [ConfigDoc("Hides the audio signature of the video at the end of the file (blocks after the end of the video, never shown by a player), " +
             "so 'as.cfs -i <file>.srt -o <other video>' can synchronize the subtitles to another version of the video, like a .funscript with " +
-            "its signature. The file is bigger (~670 KB per hour of video).")]
+            "its signature. The file is bigger (~110 KB per hour of video; its version: the setting AudioSignatureVersionSrt).")]
         [JsonProperty(Order = 26)]
         public bool AddAudioSignature { get; set; } = false;
         [ConfigDoc("The Id of the audio extraction the signature is made from (ex. \"audio\": the original audio, not a filtered one). Used when " +
@@ -89,7 +89,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Outputs
         private bool UsesAudioSignature => this.AddAudioSignature && !string.IsNullOrEmpty(this.AudioSignatureSourceId);
 
         // (the signatures already computed, by audio and by part: the file can be written many times)
-        private static readonly ConditionalWeakTable<PcmAudio, ConcurrentDictionary<(TimeSpan, TimeSpan), FunscriptAudioSignature>> rs_signatures = new();
+        private static readonly ConditionalWeakTable<PcmAudio, ConcurrentDictionary<(TimeSpan, TimeSpan), AudioSignature>> rs_signatures = new();
 
         protected override void DescribeDataFlow(WorkerDataFlow flow)
         {
@@ -287,14 +287,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Outputs
             // The audio signature hidden in the files (AddAudioSignature): the one of each part, the one of the whole scene
             if (this.AddAudioSignature && string.IsNullOrEmpty(this.AudioSignatureSourceId))
                 throw new Exception("AddAudioSignature is true, but AudioSignatureSourceId (the audio extraction to use, ex. \"audio\") is not set.");
-            Func<TimeSpan, TimeSpan, FunscriptAudioSignature> getSignature = null;
+            Func<TimeSpan, TimeSpan, AudioSignature> getSignature = null;
             if (this.UsesAudioSignature)
             {
                 var audio = context.WIP.AudioExtractions.First(f => f.Id == this.AudioSignatureSourceId && f.IsFinished).PcmAudio;
                 var cache = rs_signatures.GetOrCreateValue(audio);
                 getSignature = (offset, duration) => cache.GetOrAdd(
                     (offset, duration),
-                    _ => OutputAsig.CreateAudioSignature(context, audio.ExtractSnippet(offset, offset + duration)));
+                    _ => OutputAsig.CreateAudioSignature(context, audio.ExtractSnippet(offset, offset + duration), forSrt: true));
             }
 
             // Apply SaveFullFileToo

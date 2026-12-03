@@ -871,8 +871,8 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         ExpandSubtileDuration = TimeSpan.FromSeconds(0.3),
                         MinimumSubtitleDuration = TimeSpan.FromSeconds(1.0),
                         SaveFullFileToo = true,
-                        // (AddAudioSignature: true hides the audio signature at the end, so 'as.cfs' can move the subtitles to another
-                        //  version of the video; false by default: a smaller file)
+                        // (the audio signature hidden at the end, so 'as.cfs' can move the subtitles to another version of the video)
+                        AddAudioSignature = true,
                         AudioSignatureSourceId = "audio"
                     },
                     new OutputSrt()
@@ -887,6 +887,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         },
                         TextSources = "",
                         WaitForFinished = true,
+                        AddAudioSignature = true,
                         AudioSignatureSourceId = "audio"
                     },
                     new OutputCostReport()

@@ -49,5 +49,23 @@ namespace FunscriptToolbox.Properties {
                 return ((string)(this["ToolsFolder"]));
             }
         }
+
+        [global::System.Configuration.ApplicationScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("2/L4/120")]
+        public string AudioSignatureVersion {
+            get {
+                return ((string)(this["AudioSignatureVersion"]));
+            }
+        }
+
+        [global::System.Configuration.ApplicationScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("2/L4/60")]
+        public string AudioSignatureVersionSrt {
+            get {
+                return ((string)(this["AudioSignatureVersionSrt"]));
+            }
+        }
     }
 }

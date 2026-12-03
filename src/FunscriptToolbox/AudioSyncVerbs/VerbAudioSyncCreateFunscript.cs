@@ -55,12 +55,17 @@ namespace FunscriptToolbox.AudioSyncVerbs
 
         public int Execute()
         {
+            var compareOptions = new CompareOptions
+            {
+                MinimumMatchLength = TimeSpan.FromSeconds(r_options.MinimumMatchLength),
+                NbLocationsPerMinute = r_options.NbLocationsPerMinute
+            };
             var index = 1;
             var inputFiles = r_options
                 .Inputs
                 .SelectMany(file => HandleStarAndRecusivity(file)
                 .OrderBy(f => f)
-                .Select((mainFilename) => LoadAudioSignatureWithExtras($"I-{index++:D2}", mainFilename)))
+                .Select((mainFilename) => LoadAudioSignatureWithExtras($"I-{index++:D2}", mainFilename, compareOptions)))
                 .ToArray();
             if (inputFiles.Length == 0)
             {
@@ -99,11 +104,7 @@ namespace FunscriptToolbox.AudioSyncVerbs
             SamplesComparer comparer = new SamplesComparer(
                         virtualInput.MergedAudioSignature,
                         virtualOutput.MergedAudioSignature,
-                        new CompareOptions
-                        {
-                            MinimumMatchLength = TimeSpan.FromSeconds(r_options.MinimumMatchLength),
-                            NbLocationsPerMinute = r_options.NbLocationsPerMinute
-                        });
+                        compareOptions);
             var watchFindMatches = Stopwatch.StartNew();
             var audioOffsets = comparer.FindAudioOffsets(WriteVerbose);
             var mergedOffsets = VirtualMergedAudioOffsetCollection.Create(audioOffsets, virtualInput, virtualOutput);
@@ -171,7 +172,7 @@ namespace FunscriptToolbox.AudioSyncVerbs
                         var funscript = item.Value;
                         funscript.AddNotes(NotesSynchronizedByFunscriptToolbox);
                         if (!r_options.DontAddAudioSignature)
-                            funscript.AudioSignature = Convert(file.AudioSignature);
+                            funscript.AudioSignature = AudioSignatureVersions.ForFunscript(file.AudioSignature);
                         funscript.Duration = (int)file.Duration.TotalSeconds;
                         WriteInfo($"Saving '{file.BaseFullPath + item.Key}'...");
                         funscript.Save(file.BaseFullPath + item.Key);
@@ -182,9 +183,9 @@ namespace FunscriptToolbox.AudioSyncVerbs
                 {
                     if (r_options.AlwaysCreate || item.Value.Subtitles.Count > 0)
                     {
-                        // (like the funscripts: the audio signature of the new video, hidden at the end, see SubtitleAudioSignature)
+                        // (like the funscripts: the audio signature of the new video, hidden at the end, see SrtAudioSignatureBlocks)
                         if (!r_options.DontAddAudioSignature)
-                            item.Value.AudioSignature = Convert(file.AudioSignature);
+                            item.Value.AudioSignature = AudioSignatureVersions.ForSrt(file.AudioSignature);
                         item.Value.SaveSrt(file.BaseFullPath + item.Key);
                         WriteInfo($"Saving '{file.BaseFullPath + item.Key}'...");
                     }

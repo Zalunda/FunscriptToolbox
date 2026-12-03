@@ -68,10 +68,10 @@ namespace FunscriptToolbox.Core
             }
         }
 
-        public FunscriptAudioSignature AudioSignature { 
-            get 
+        public AudioSignature AudioSignature {
+            get
             {
-                return r_content.audioSignature?.ToObject<FunscriptAudioSignature>();
+                return r_content.audioSignature?.ToObject<AudioSignature>();
             }
             set 
             {

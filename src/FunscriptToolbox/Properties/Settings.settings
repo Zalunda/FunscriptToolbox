@@ -11,5 +11,11 @@
     <Setting Name="ToolsFolder" Type="System.String" Scope="Application">
       <Value Profile="(Default)">Tools</Value>
     </Setting>
+    <Setting Name="AudioSignatureVersion" Type="System.String" Scope="Application">
+      <Value Profile="(Default)">2/L4/120</Value>
+    </Setting>
+    <Setting Name="AudioSignatureVersionSrt" Type="System.String" Scope="Application">
+      <Value Profile="(Default)">2/L4/60</Value>
+    </Setting>
   </Settings>
 </SettingsFile>

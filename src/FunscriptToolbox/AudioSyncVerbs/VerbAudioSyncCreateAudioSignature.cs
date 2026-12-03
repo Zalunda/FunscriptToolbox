@@ -72,7 +72,7 @@ namespace FunscriptToolbox.AudioSyncVerbs
                 {
                     if (string.Equals(Path.GetExtension(file), SubtitleFile.SrtExtension, StringComparison.OrdinalIgnoreCase))
                     {
-                        // A .srt: the signature of its video hidden at its end (see SubtitleAudioSignature)
+                        // A .srt: the signature of its video hidden at its end (see SrtAudioSignatureBlocks)
                         var subtitleFile = SubtitleFile.FromSrtFile(file);
                         if (subtitleFile.AudioSignature != null && !r_options.Force)
                         {
@@ -90,7 +90,7 @@ namespace FunscriptToolbox.AudioSyncVerbs
                                 if (subtitleFile.AudioSignatureError != null)
                                     WriteInfo($"{file}: Its audio signature can't be read ({subtitleFile.AudioSignatureError}): replaced.");
                                 WriteInfo($"{file}: Extraction audio signature from '{videoFile}'...");
-                                subtitleFile.AudioSignature = Convert(AudioTracksAnalyzer.ExtractSignature(videoFile));
+                                subtitleFile.AudioSignature = AudioSignatureVersions.ForSrt(AudioTracksAnalyzer.ExtractSignature(videoFile));
                                 WriteInfo($"{file}: Adding audio signature to file.");
                                 // (written next to it, then put in its place: the file is never left half written)
                                 var tempFile = file + ".temp";
@@ -108,7 +108,7 @@ namespace FunscriptToolbox.AudioSyncVerbs
                             if (File.Exists(videoFile))
                             {
                                 WriteInfo($"{file}: Extraction audio signature from '{videoFile}'...");
-                                funscript.AudioSignature = Convert(AudioTracksAnalyzer.ExtractSignature(videoFile));
+                                funscript.AudioSignature = AudioSignatureVersions.ForFunscript(AudioTracksAnalyzer.ExtractSignature(videoFile));
                                 WriteInfo($"{file}: Adding audio signature to file.");
                                 this.FunscriptVault.SaveFunscript(
                                     funscript, 
@@ -142,7 +142,7 @@ namespace FunscriptToolbox.AudioSyncVerbs
                             WriteInfo($"{file}: Extracting audio signature from file...");
                             var asig = new Funscript
                             {
-                                AudioSignature = Convert(AudioTracksAnalyzer.ExtractSignature(file))
+                                AudioSignature = AudioSignatureVersions.ForFunscript(AudioTracksAnalyzer.ExtractSignature(file))
                             };
                             WriteInfo($"{file}: Creating audio signature file '{asigFilename}'.");
                             this.FunscriptVault.SaveFunscript(

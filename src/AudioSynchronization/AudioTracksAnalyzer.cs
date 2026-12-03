@@ -1,4 +1,5 @@
-﻿using FunscriptToolbox.Core.Infra;
+﻿using FunscriptToolbox.Core;
+using FunscriptToolbox.Core.Infra;
 using System;
 using System.Collections.Generic;
 using System.IO;
