@@ -91,6 +91,12 @@ namespace FunscriptToolbox.SubtitlesVerbs
         /// the '.override.user.config' of each folder, even when it doesn't exist yet. Never the '.private.config'. For 'Fix configuration'
         /// of the web UI (a scene whose configuration can't be read).
         /// </summary>
+        /// <summary>
+        /// A folder in a sub-folder of another (full paths; '\' on Windows, '/' on Linux, ex. in Docker).
+        /// </summary>
+        private static bool IsUnder(string folder, string parentFolder)
+            => folder.StartsWith(parentFolder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
         internal static List<(string Path, string Folder, string Kind, bool Exists)> GetSceneConfigFiles(string baseConfigPath, string targetFileFullPath)
         {
             var list = new List<(string Path, string Folder, string Kind, bool Exists)>();
@@ -98,11 +104,11 @@ namespace FunscriptToolbox.SubtitlesVerbs
             var targetFileDir = Path.GetFullPath(Path.GetDirectoryName(targetFileFullPath));
             list.Add((Path.GetFullPath(baseConfigPath), string.Empty, ConfigSource.KindMain, File.Exists(baseConfigPath)));
             var directories = new List<string> { baseConfigDir };
-            if (targetFileDir.StartsWith(baseConfigDir + @"\", StringComparison.OrdinalIgnoreCase))
+            if (IsUnder(targetFileDir, baseConfigDir))
             {
-                var relative = Path.GetRelativePath(baseConfigDir, targetFileDir).Split('\\');
+                var relative = Path.GetRelativePath(baseConfigDir, targetFileDir).Split(Path.DirectorySeparatorChar);
                 for (var i = 0; i < relative.Length; i++)
-                    directories.Add(Path.Combine(baseConfigDir, string.Join("\\", relative.Take(i + 1))));
+                    directories.Add(Path.Combine(baseConfigDir, string.Join(Path.DirectorySeparatorChar.ToString(), relative.Take(i + 1))));
             }
             var overrideNames = GetOverrideConfigFileNames(baseConfigPath).ToArray();
             foreach (var dir in directories)
@@ -323,7 +329,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
 
             // 3. Ensure the target file is in a subdirectory of the base config.
             // If not, no overrides can be applied: only the base config.
-            if (targetFileDir.StartsWith(baseConfigDir + @"\", StringComparison.OrdinalIgnoreCase))
+            if (IsUnder(targetFileDir, baseConfigDir))
             {
                 // 4. Create a list of all directories to scan, from the base down to the target.
                 var directoriesToScan = new List<string>();
@@ -365,7 +371,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     }
 
                     // (the 'GlobalShared' section is only allowed in the folder of the main configuration)
-                    var isMainFolder = string.Equals(Path.GetFullPath(dirPath).TrimEnd('\\'), baseConfigDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+                    var isMainFolder = string.Equals(Path.GetFullPath(dirPath).TrimEnd(Path.DirectorySeparatorChar), baseConfigDir.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase);
 
                     var rootConfigPath = Path.Combine(dirPath, rootConfigFileName);
                     if (File.Exists(rootConfigPath))
@@ -444,18 +450,18 @@ namespace FunscriptToolbox.SubtitlesVerbs
             {
                 // (the names where a choice can be found between brackets, see ChoiceOption.NameTags: the folders under the main configuration, then the video)
                 var sceneNames = new List<(string Name, ConfigSource Source)>();
-                if (targetFileDir.StartsWith(baseConfigDir + @"\", StringComparison.OrdinalIgnoreCase))
+                if (IsUnder(targetFileDir, baseConfigDir))
                 {
                     var relative = Path.GetRelativePath(baseConfigDir, targetFileDir);
-                    var parts = relative.Split('\\');
+                    var parts = relative.Split(Path.DirectorySeparatorChar);
                     for (var i = 0; i < parts.Length; i++)
                     {
-                        var folder = string.Join("\\", parts.Take(i + 1));
+                        var folder = string.Join(Path.DirectorySeparatorChar.ToString(), parts.Take(i + 1));
                         sceneNames.Add((parts[i], new ConfigSource($"{i + 1} (folder name)", i + 1, ConfigSource.KindFolderName, Path.Combine(baseConfigDir, folder), folder)));
                     }
                 }
                 sceneNames.Add((Path.GetFileName(targetFileFullPath), new ConfigSource("file name", sceneNames.Count, ConfigSource.KindFileName, targetFileFullPath,
-                    targetFileDir.StartsWith(baseConfigDir + @"\", StringComparison.OrdinalIgnoreCase) ? Path.GetRelativePath(baseConfigDir, targetFileDir) : string.Empty)));
+                    IsUnder(targetFileDir, baseConfigDir) ? Path.GetRelativePath(baseConfigDir, targetFileDir) : string.Empty)));
                 choiceWarnings = ApplyChoices(finalConfig, writtenByOverrides, tracking?.Sources, baseConfigPath, sceneNames, touchedSteps);
             }
             catch (Exception ex) when (!(ex is JsonException))

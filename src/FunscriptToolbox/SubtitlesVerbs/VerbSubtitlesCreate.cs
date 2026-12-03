@@ -20,6 +20,9 @@ namespace FunscriptToolbox.SubtitlesVerbs
     {
         private static readonly ILog rs_log = LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
 
+        /// <summary>Running in a container (set by the .NET images of Docker, see docker/Dockerfile).</summary>
+        private static bool IsInContainer => Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true";
+
         [Verb("subtitles.create", aliases: new[] { "sub.create" }, HelpText = "Create a subtitle from a video (transcribe / translate).")]
         public class Options : OptionsBase
         {
@@ -326,8 +329,11 @@ namespace FunscriptToolbox.SubtitlesVerbs
             IUserOutput output = webOutput;
             var webServer = new WebUiServer(webOutput, m_uiPort.Value, m_uiHost);
             webServer.Start();
+            // (in Docker, the name of the machine is the one of the container: the page is on the port published by Docker)
             Console.WriteLine($"Progress UI available on {webServer.Url}"
-                + (webServer.IsReachableFromNetwork ? $" (from another machine: http://{(webServer.Host == "*" || webServer.Host == "+" ? Environment.MachineName : webServer.Host)}:{webServer.Port}/)" : string.Empty));
+                + (!webServer.IsReachableFromNetwork ? string.Empty
+                    : IsInContainer ? $" (from another machine: http://<the host>:<the port published for {webServer.Port}>/)"
+                    : $" (from another machine: http://{(webServer.Host == "*" || webServer.Host == "+" ? Environment.MachineName : webServer.Host)}:{webServer.Port}/)"));
             rs_log.Info($"Progress UI listening on {webServer.ListenUrl}");
             if (r_options.OpenBrowser)
             {
@@ -931,7 +937,9 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         if (!r_options.IsBackgroundChild)
                         {
                             Console.WriteLine(r_options.IsServer
-                                ? "Press ENTER here to exit (--runasserver: the page can't close the application)."
+                                ? (IsInContainer
+                                    ? "It keeps running ('docker stop' ends it)."
+                                    : "Press ENTER here to exit (--runasserver: the page can't close the application).")
                                 : "Click on 'Close' in the page, or press ENTER here, to exit.");
                             webServer.StartConsoleExitListener();
                         }

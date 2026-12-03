@@ -70,6 +70,7 @@
   button.danger { color: var(--err); }
   button.mini { padding: 0 7px; font-size: 11px; line-height: 16px; }
   #finishedMsg { font-size: 12px; color: var(--muted); }
+  .topopt { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; cursor: pointer; white-space: nowrap; }
   #closingBox, #serverBox { display: inline-flex; align-items: center; gap: 6px; }
   .closing { padding: 1px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
     color: var(--warn); border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); }
@@ -738,8 +739,8 @@
     <button id="nextBtn" class="mini" style="display:none" title="What you need to do: the blocked scenes (and what they wait for), and the tasks asked by the workers">&#10140; What's next</button>
     <div class="spacer"></div>
     <button id="keysBtn" class="mini" title="The API keys of the AI engines: set one in advance, replace one, test them (free)">&#128273; API keys</button>
-    <!-- (the guide for a new user gone ('×', or after the first subtitles): shown again, see renderNextStep) -->
-    <button id="guideBtn" class="mini" style="display:none" title="Show the guide again: the 'Next step' section, and the help of the Review editor">&#128129; Guide</button>
+    <!-- (the guide for a new user, on or off; checked again: from the start, see renderNextStep) -->
+    <label id="guideOpt" class="topopt" title="The guide for a new user: the 'Next step' section, and the help of the Review editor (in this browser). Unchecked: hidden. Checked again: from the start (also for the workflows that already made subtitles)."><input type="checkbox" id="guideChk"> &#128129; Guide</label>
     <!-- (at the far right; while closing, its place shows the closing mode) -->
     <button id="closeBtn" class="mini">Close</button>
     <span id="closingBox" style="display:none">
@@ -1583,14 +1584,23 @@
     // (the button to click: highlighted, again after each drawing of the board)
     document.querySelectorAll(".nshl").forEach(function (el) { el.classList.remove("nshl"); });
     if (step && step.target) document.querySelectorAll(step.target).forEach(function (el) { el.classList.add("nshl"); });
-    // (the guide gone, '×' or after the first subtitles: '💁 Guide' in the top bar brings it back)
-    $("guideBtn").style.display = !step && (ns.hidden || ns.doneWf.length) ? "" : "none";
+    // ('💁 Guide' in the top bar: checked while the guide is on; '×' unchecks it)
+    $("guideChk").checked = !ns.hidden;
   }
-  $("guideBtn").addEventListener("click", function () {
-    try { ["fstGuideDone", "fstNextStepHidden", "fstReviewGuideSeen"].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) { }
-    ns.hidden = false; ns.doneWf = []; ns.sig = null;
+  $("guideChk").addEventListener("change", function () {
+    if (this.checked) {
+      // (on again: from the start, also for the workflows that already made their first subtitles, and the help of the Review editor)
+      try { ["fstGuideDone", "fstNextStepHidden", "fstReviewGuideSeen"].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) { }
+      ns.hidden = false; ns.doneWf = [];
+    } else {
+      // (off: like '×', and the help of the Review editor not opened by itself anymore (its '💁 Guide' button still opens it))
+      ns.hidden = true;
+      try { localStorage.setItem("fstNextStepHidden", "1"); localStorage.setItem("fstReviewGuideSeen", "1"); } catch (e) { }
+    }
+    ns.sig = null;
     renderNextStep(ns.scenes);
   });
+  $("guideChk").checked = !ns.hidden;
   document.addEventListener("input", function (e) {
     if (e.target.hasAttribute && e.target.hasAttribute("data-nswpath")) ns.typed = e.target.value;
   });

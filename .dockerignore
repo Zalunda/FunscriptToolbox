@@ -1,0 +1,11 @@
+# The context of 'docker build -f docker/Dockerfile .': only src/ and docker/ are used
+.git
+.github
+.vs
+dist
+lib
+scripts
+**/bin
+**/obj
+src/packages
+src/x64
