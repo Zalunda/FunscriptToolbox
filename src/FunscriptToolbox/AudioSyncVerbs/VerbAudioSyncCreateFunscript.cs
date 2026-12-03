@@ -18,7 +18,7 @@ namespace FunscriptToolbox.AudioSyncVerbs
         [Verb("audiosync.createfunscript", aliases: new[] { "as.cfs" }, HelpText = "Take an audio signature and funscript and try to generate a funscript synchronized to a different videos.")]
         public class Options : OptionsBase
         {
-            [Option('i', "input", Required = true, HelpText = "original .funscript file", Separator = ';')]
+            [Option('i', "input", Required = true, HelpText = "original .funscript file (or a .srt with an audio signature, see audiosync.createaudiosignature)", Separator = ';')]
             public IEnumerable<string> Inputs { get; set; }
 
             [Option('o', "output", Required = true, HelpText = "new .mp4 or .asig file", Separator = ';')]
@@ -35,7 +35,7 @@ namespace FunscriptToolbox.AudioSyncVerbs
             [Option('e', "videoextension", Required = false, HelpText = "If a file is a funscript, use this extension to find the corresponding video", Default = ".mp4")]
             public string VideoExtension { get; set; }
 
-            [Option('d', "dontaddsignature", Required = false, HelpText = "Don't add the audio signature in generated funscript", Default = false)]
+            [Option('d', "dontaddsignature", Required = false, HelpText = "Don't add the audio signature in generated funscript and .srt", Default = false)]
             public bool DontAddAudioSignature { get; internal set; }
 
             [Option('c', "alwayscreate", Required = false, HelpText = "Always create funscript even if empty", Default = false)]
@@ -182,6 +182,9 @@ namespace FunscriptToolbox.AudioSyncVerbs
                 {
                     if (r_options.AlwaysCreate || item.Value.Subtitles.Count > 0)
                     {
+                        // (like the funscripts: the audio signature of the new video, hidden at the end, see SubtitleAudioSignature)
+                        if (!r_options.DontAddAudioSignature)
+                            item.Value.AudioSignature = Convert(file.AudioSignature);
                         item.Value.SaveSrt(file.BaseFullPath + item.Key);
                         WriteInfo($"Saving '{file.BaseFullPath + item.Key}'...");
                     }

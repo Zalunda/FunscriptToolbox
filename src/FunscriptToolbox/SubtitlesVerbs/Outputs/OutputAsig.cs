@@ -66,18 +66,30 @@ namespace FunscriptToolbox.SubtitlesVerbs.Outputs
             return true;
         }
 
+        /// <summary>The audio signature of this audio (also hidden in the .srt, see OutputSrt.AudioSignatureSourceId).</summary>
+        internal static FunscriptAudioSignature CreateAudioSignature(SubtitleGeneratorContext context, PcmAudio audio)
+        {
+            var tempFile = PathExtension.GetTempFileName(".wav");
+            try
+            {
+                context.FfmpegHelper.ConvertPcmAudioToOtherFormat(audio, tempFile);
+                var signature = AudioTracksAnalyzer.ExtractSignature(tempFile);
+                return new FunscriptAudioSignature(signature.NbSamplesPerSecond, signature.CompressedSamples);
+            }
+            finally
+            {
+                File.Delete(tempFile);
+            }
+        }
+
         protected override void DoWork(
             SubtitleGeneratorContext context)
         {
             void SaveAsigFile(string asigPath, PcmAudio audio)
             {
-                var tempFile = PathExtension.GetTempFileName(".wav");
-                context.FfmpegHelper.ConvertPcmAudioToOtherFormat(audio, tempFile);
-                var signature = AudioTracksAnalyzer.ExtractSignature(tempFile);
-                File.Delete(tempFile);
                 var asig = new Funscript
                 {
-                    AudioSignature = new FunscriptAudioSignature(signature.NbSamplesPerSecond, signature.CompressedSamples)
+                    AudioSignature = CreateAudioSignature(context, audio)
                 };
                 asig.Save(asigPath);
             }

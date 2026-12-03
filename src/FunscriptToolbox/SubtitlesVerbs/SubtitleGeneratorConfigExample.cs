@@ -870,7 +870,10 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         IsResult = true,
                         ExpandSubtileDuration = TimeSpan.FromSeconds(0.3),
                         MinimumSubtitleDuration = TimeSpan.FromSeconds(1.0),
-                        SaveFullFileToo = true
+                        SaveFullFileToo = true,
+                        // (AddAudioSignature: true hides the audio signature at the end, so 'as.cfs' can move the subtitles to another
+                        //  version of the video; false by default: a smaller file)
+                        AudioSignatureSourceId = "audio"
                     },
                     new OutputSrt()
                     {
@@ -883,7 +886,8 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             Sources = "audio-transcription,analysis-and-translation-en,annotated-timings",
                         },
                         TextSources = "",
-                        WaitForFinished = true
+                        WaitForFinished = true,
+                        AudioSignatureSourceId = "audio"
                     },
                     new OutputCostReport()
                     {

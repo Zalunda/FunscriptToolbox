@@ -17,10 +17,16 @@ namespace FunscriptToolbox.Core
         {
             try
             {
-                return new SubtitleFile(
-                    filepath,
-                    ReadSrtSubtitles(
-                        File.ReadLines(filepath).ToArray()));
+                // (the blocks of an audio signature are not subtitles: taken out, see SubtitleAudioSignature)
+                var subtitles = SubtitleAudioSignature.Extract(
+                    ReadSrtSubtitles(File.ReadLines(filepath).ToArray()),
+                    out var signature,
+                    out var signatureError);
+                return new SubtitleFile(filepath, subtitles)
+                {
+                    AudioSignature = signature,
+                    AudioSignatureError = signatureError
+                };
             }
             catch (Exception ex)
             {
@@ -80,6 +86,15 @@ namespace FunscriptToolbox.Core
         public string FilePath { get; }
         public List<Subtitle> Subtitles { get; }
 
+        /// <summary>
+        /// The audio signature of the video, hidden in the file (blocks after the end of the video, see SubtitleAudioSignature): read
+        /// from the file, written by SaveSrt. null: none.
+        /// </summary>
+        public FunscriptAudioSignature AudioSignature { get; set; }
+
+        /// <summary>The file has an audio signature that can't be read: why (AudioSignature is null). null: no problem.</summary>
+        public string AudioSignatureError { get; private set; }
+
         public SubtitleFile(string filepath = null, IEnumerable<Subtitle> subtitles = null)
         {
             this.FilePath = filepath;
@@ -128,10 +143,18 @@ namespace FunscriptToolbox.Core
 
         private IEnumerable<string> GetSrtLines(List<Subtitle> subtitles)
         {
-            int index = 1;
-            foreach (var subtitle in subtitles
+            var ordered = subtitles
                 .OrderBy(f => f.StartTime)
-                .ThenBy(f => f.EndTime))
+                .ThenBy(f => f.EndTime)
+                .ToList();
+            // (the audio signature: after the end of the video and of the last subtitle)
+            if (this.AudioSignature != null)
+                ordered.AddRange(SubtitleAudioSignature.ToBlocks(
+                    this.AudioSignature,
+                    ordered.Count == 0 ? TimeSpan.Zero : ordered.Max(f => f.EndTime)));
+
+            int index = 1;
+            foreach (var subtitle in ordered)
             {
                 yield return index++.ToString();
                 yield return $"{FormatTimespan(subtitle.StartTime)} --> {FormatTimespan(subtitle.EndTime)}";

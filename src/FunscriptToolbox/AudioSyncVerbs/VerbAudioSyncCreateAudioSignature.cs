@@ -23,10 +23,10 @@ namespace FunscriptToolbox.AudioSyncVerbs
             [Option('r', "recursive", Required = false, HelpText = "If a file contains '*', allow to search recursivly for matches", Default = false)]
             public bool Recursive { get; set; }
 
-            [Option('f', "force", Required = false, HelpText = "If a funscript already contains an audio signature, allow to replace it", Default = false)]
+            [Option('f', "force", Required = false, HelpText = "If a funscript or a .srt already contains an audio signature, allow to replace it", Default = false)]
             public bool Force { get; set; }
 
-            [Option('e', "videoextension", Required = false, HelpText = "If a file is a funscript, use this extension to find the corresponding video", Default = ".mp4")]
+            [Option('e', "videoextension", Required = false, HelpText = "If a file is a funscript or a .srt, use this extension to find the corresponding video", Default = ".mp4")]
             public string VideoExtension { get; set; }
 
             [Usage(ApplicationAlias = Verb.ApplicationName)]
@@ -38,6 +38,10 @@ namespace FunscriptToolbox.AudioSyncVerbs
                         "Add an audio signature to an existing funscript file",
                         DefaultUnparserSettings,
                         new Options { Files = new[] { "video.funscript" } });
+                    yield return new Example(
+                        "Hide the audio signature of the video at the end of a subtitle file (after the end of the video; its video: 'video.mp4' or 'video.final.mp4')",
+                        DefaultUnparserSettings,
+                        new Options { Files = new[] { "video.final.srt" } });
                     yield return new Example(
                         $"Create an audio signature file (extension = '{Funscript.AudioSignatureExtension}') for a video",
                         DefaultUnparserSettings,
@@ -66,7 +70,36 @@ namespace FunscriptToolbox.AudioSyncVerbs
             {
                 try
                 {
-                    if (string.Equals(Path.GetExtension(file), Funscript.FunscriptExtension, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(Path.GetExtension(file), SubtitleFile.SrtExtension, StringComparison.OrdinalIgnoreCase))
+                    {
+                        // A .srt: the signature of its video hidden at its end (see SubtitleAudioSignature)
+                        var subtitleFile = SubtitleFile.FromSrtFile(file);
+                        if (subtitleFile.AudioSignature != null && !r_options.Force)
+                        {
+                            WriteInfo($"{file}: Skipping because it already contains an audio signature (use --force to override).");
+                        }
+                        else
+                        {
+                            var videoFile = FindVideoOfSubtitleFile(file);
+                            if (videoFile == null)
+                            {
+                                WriteInfo($"{file}: Skipping because there is no {r_options.VideoExtension} file with the same name (or its name without its last extensions).");
+                            }
+                            else
+                            {
+                                if (subtitleFile.AudioSignatureError != null)
+                                    WriteInfo($"{file}: Its audio signature can't be read ({subtitleFile.AudioSignatureError}): replaced.");
+                                WriteInfo($"{file}: Extraction audio signature from '{videoFile}'...");
+                                subtitleFile.AudioSignature = Convert(AudioTracksAnalyzer.ExtractSignature(videoFile));
+                                WriteInfo($"{file}: Adding audio signature to file.");
+                                // (written next to it, then put in its place: the file is never left half written)
+                                var tempFile = file + ".temp";
+                                subtitleFile.SaveSrt(tempFile);
+                                File.Move(tempFile, file, overwrite: true);
+                            }
+                        }
+                    }
+                    else if (string.Equals(Path.GetExtension(file), Funscript.FunscriptExtension, StringComparison.OrdinalIgnoreCase))
                     {
                         var funscript = Funscript.FromFile(file);
                         if ((funscript.AudioSignature == null) || r_options.Force)

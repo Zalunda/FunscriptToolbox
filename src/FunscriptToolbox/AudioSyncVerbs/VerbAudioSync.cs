@@ -47,6 +47,23 @@ namespace FunscriptToolbox.AudioSyncVerbs
 
         protected AudioSignature GetAudioSignature(string filename)
         {
+            // A .srt: the signature hidden in it (see SubtitleAudioSignature); otherwise, the one of its video
+            if (string.Equals(Path.GetExtension(filename), SubtitleFile.SrtExtension, StringComparison.OrdinalIgnoreCase))
+            {
+                var subtitleFile = SubtitleFile.FromSrtFile(filename);
+                if (subtitleFile.AudioSignature != null)
+                {
+                    WriteInfo($"    Loading audio signature from '{Path.GetExtension(filename)}'...");
+                    return Convert(subtitleFile.AudioSignature);
+                }
+                if (subtitleFile.AudioSignatureError != null)
+                    throw new Exception($"'{filename}': {subtitleFile.AudioSignatureError}");
+                var videoOfSubtitles = FindVideoOfSubtitleFile(filename)
+                    ?? throw new Exception($"'{filename}' has no audio signature, and its video ('{r_videoExtension}') was not found next to it.");
+                WriteInfo($"    Extraction audio signature from '{Path.GetFileName(videoOfSubtitles)}'...");
+                return AudioTracksAnalyzer.ExtractSignature(videoOfSubtitles);
+            }
+
             var funscript = (string.Equals(Path.GetExtension(filename), Funscript.FunscriptExtension, StringComparison.OrdinalIgnoreCase))
                     ? Funscript.FromFile(filename)
                     : null;
@@ -72,6 +89,27 @@ namespace FunscriptToolbox.AudioSyncVerbs
                 WriteInfo($"    Extraction audio signature from '{Path.GetExtension(filename)}'...");
                 return AudioTracksAnalyzer.ExtractSignature(filename);
             }
+        }
+
+        /// <summary>
+        /// The video of a subtitle file: its name without its extensions, one at a time, + the video extension (ex. 'video.final-ai.srt':
+        /// 'video.final-ai.mp4', then 'video.mp4'). null: none.
+        /// </summary>
+        protected string FindVideoOfSubtitleFile(string subtitlePath)
+        {
+            var folder = Path.GetDirectoryName(Path.GetFullPath(subtitlePath));
+            var name = Path.GetFileNameWithoutExtension(subtitlePath);
+            while (!string.IsNullOrEmpty(name))
+            {
+                var candidate = Path.Combine(folder, name + r_videoExtension);
+                if (File.Exists(candidate))
+                    return candidate;
+                var dot = name.LastIndexOf('.');
+                if (dot <= 0)
+                    break;
+                name = name.Substring(0, dot);
+            }
+            return null;
         }
 
         protected FunscriptAction[] TransformsActions(AudioOffsetCollection audioOffsets, IEnumerable<FunscriptAction> originalActions)

@@ -3,9 +3,12 @@ using Newtonsoft.Json;
 using System.Linq;
 using System.Text;
 using FunscriptToolbox.Core;
+using FunscriptToolbox.SubtitlesVerbs.Inputs;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 
 namespace FunscriptToolbox.SubtitlesVerbs.Outputs
 {
@@ -73,11 +76,28 @@ namespace FunscriptToolbox.SubtitlesVerbs.Outputs
         [JsonProperty(Order = 25)]
         public bool SaveFullFileToo { get; set; } = false;
 
+        [ConfigDoc("Hides the audio signature of the video at the end of the file (blocks after the end of the video, never shown by a player), " +
+            "so 'as.cfs -i <file>.srt -o <other video>' can synchronize the subtitles to another version of the video, like a .funscript with " +
+            "its signature. The file is bigger (~670 KB per hour of video).")]
+        [JsonProperty(Order = 26)]
+        public bool AddAudioSignature { get; set; } = false;
+        [ConfigDoc("The Id of the audio extraction the signature is made from (ex. \"audio\": the original audio, not a filtered one). Used when " +
+            "AddAudioSignature is true.")]
+        [JsonProperty(Order = 27)]
+        public string AudioSignatureSourceId { get; set; }
+
+        private bool UsesAudioSignature => this.AddAudioSignature && !string.IsNullOrEmpty(this.AudioSignatureSourceId);
+
+        // (the signatures already computed, by audio and by part: the file can be written many times)
+        private static readonly ConditionalWeakTable<PcmAudio, ConcurrentDictionary<(TimeSpan, TimeSpan), FunscriptAudioSignature>> rs_signatures = new();
+
         protected override void DescribeDataFlow(WorkerDataFlow flow)
         {
             base.DescribeDataFlow(flow);
             flow.InputMetadatas(this.Metadatas);
             flow.InputSources(this.TextSources, "text");
+            if (this.UsesAudioSignature)
+                flow.Input(DataKind.Audio, this.AudioSignatureSourceId, "audio signature");
             flow.Output(DataKind.File, this.FileSuffix);
         }
 
@@ -85,6 +105,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Outputs
             SubtitleGeneratorContext context,
             out string reason)
         {
+            if (this.UsesAudioSignature
+                && !context.WIP.AudioExtractions.Any(f => f.Id == this.AudioSignatureSourceId && f.IsFinished))
+            {
+                reason = $"Audio extraction '{this.AudioSignatureSourceId}' is not done yet.";
+                return false;
+            }
+
             var textSourceIds = this.TextSources?.Split(',')
                 .Select(f => f.Trim())
                 .Where(f => !string.IsNullOrEmpty(f))
@@ -257,10 +284,26 @@ namespace FunscriptToolbox.SubtitlesVerbs.Outputs
                 virtualSubtitleFile.Subtitles.Add(new Subtitle(TimeSpan.Zero, TimeSpan.FromSeconds(5), addToNextSubtitle.TrimStart()));
             }
 
+            // The audio signature hidden in the files (AddAudioSignature): the one of each part, the one of the whole scene
+            if (this.AddAudioSignature && string.IsNullOrEmpty(this.AudioSignatureSourceId))
+                throw new Exception("AddAudioSignature is true, but AudioSignatureSourceId (the audio extraction to use, ex. \"audio\") is not set.");
+            Func<TimeSpan, TimeSpan, FunscriptAudioSignature> getSignature = null;
+            if (this.UsesAudioSignature)
+            {
+                var audio = context.WIP.AudioExtractions.First(f => f.Id == this.AudioSignatureSourceId && f.IsFinished).PcmAudio;
+                var cache = rs_signatures.GetOrCreateValue(audio);
+                getSignature = (offset, duration) => cache.GetOrAdd(
+                    (offset, duration),
+                    _ => OutputAsig.CreateAudioSignature(context, audio.ExtractSnippet(offset, offset + duration)));
+            }
+
             // Apply SaveFullFileToo
             if (this.SaveFullFileToo && context.WIP.TimelineMap.Segments.Length > 1)
             {
-                var newFullFile = new SubtitleFile();
+                var newFullFile = new SubtitleFile
+                {
+                    AudioSignature = getSignature?.Invoke(TimeSpan.Zero, context.WIP.TimelineMap.Duration)
+                };
                 // Copy freshly generated items prior to expansion
                 newFullFile.Subtitles.AddRange(
                     virtualSubtitleFile.Subtitles.Select(item =>
@@ -279,7 +322,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Outputs
                 context.WIP.ParentPath,
                 this.FileSuffix,
                 context.SoftDelete,
-                this.SubtitlesToInject);
+                this.SubtitlesToInject,
+                getSignature == null ? null : segment => getSignature(segment.Offset, segment.Duration));
         }
     }
 }

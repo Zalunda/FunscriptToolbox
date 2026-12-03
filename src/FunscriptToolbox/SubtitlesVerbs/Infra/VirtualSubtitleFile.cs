@@ -65,12 +65,14 @@ public class VirtualSubtitleFile : SubtitleFile
 
     /// <summary>
     /// Saves the subtitles to one or more .srt files, automatically handling splitting for multi-part videos.
+    /// audioSignatureOfPart: the audio signature hidden in the file of each part (null: none).
     /// </summary>
     public void Save(
-        string parentPath, 
-        string fileSuffix, 
-        Action<string> softDeleteAction = null, 
-        SubtitleToInject[] subtitlesToInject = null)
+        string parentPath,
+        string fileSuffix,
+        Action<string> softDeleteAction = null,
+        SubtitleToInject[] subtitlesToInject = null,
+        Func<TimelineSegment, FunscriptAudioSignature> audioSignatureOfPart = null)
     {
         subtitlesToInject ??= Array.Empty<SubtitleToInject>();
 
@@ -90,7 +92,10 @@ public class VirtualSubtitleFile : SubtitleFile
                 .Select(mergedSub => new Subtitle(
                         mergedSub.StartTime - segment.Offset,
                         mergedSub.EndTime - segment.Offset,
-                        mergedSub.Text)));
+                        mergedSub.Text)))
+            {
+                AudioSignature = audioSignatureOfPart?.Invoke(segment)
+            };
             index++;
 
             // Handle subtitles that ARE injected into every file.
