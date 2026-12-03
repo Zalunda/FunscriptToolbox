@@ -5,5 +5,11 @@
     <Setting Name="AppDataSettings" Type="System.String" Scope="Application">
       <Value Profile="(Default)">%appdata%\FunscriptToolbox</Value>
     </Setting>
+    <Setting Name="FfmpegVersion" Type="System.String" Scope="Application">
+      <Value Profile="(Default)">9.1</Value>
+    </Setting>
+    <Setting Name="ToolsFolder" Type="System.String" Scope="Application">
+      <Value Profile="(Default)">Tools</Value>
+    </Setting>
   </Settings>
 </SettingsFile>

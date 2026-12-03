@@ -9,7 +9,6 @@ using System.Linq;
 using System.IO;
 using System.Globalization;
 using System.Text.RegularExpressions;
-using Xabe.FFmpeg;
 using AudioSynchronization;
 
 namespace FunscriptToolbox.RetimerVerbs
@@ -85,7 +84,7 @@ namespace FunscriptToolbox.RetimerVerbs
         {
             var subtitleFile = SubtitleFile.FromSrtFile(subtitleFilePath);
 
-            // Get exact media info using Xabe.FFmpeg
+            // Get exact media info (ffprobe)
             var mediaInfo = GetMediaInfo(originalVideoFilePath);
             var videoStream = mediaInfo.VideoStreams.FirstOrDefault();
 
@@ -95,8 +94,14 @@ namespace FunscriptToolbox.RetimerVerbs
                 return;
             }
 
-            TimeSpan videoDuration = videoStream.Duration;
-            double fps = videoStream.Framerate;
+            var duration = GetDuration(mediaInfo, videoStream);
+            if (duration == null || videoStream.Framerate == null)
+            {
+                WriteError("The duration or the framerate of the video can't be read.");
+                return;
+            }
+            TimeSpan videoDuration = duration.Value;
+            double fps = videoStream.Framerate.Value;
 
             WriteInfo($"Video loaded. Duration: {videoDuration}, Framerate: {fps} fps");
 
@@ -169,27 +174,26 @@ namespace FunscriptToolbox.RetimerVerbs
                 string vFilter = $"[0:v]setpts={vPtsStr}*(PTS-STARTPTS),fps={fpsString}:round=down[v]";
                 string aFilter = $"[0:a]asetpts=PTS-STARTPTS,{GetAudioTempoFilter(effectiveSpeedFactor)}[a]";
 
-                var conversion = FFmpeg.Conversions.New()
-                    .SetOverwriteOutput(true)
-                    .AddParameter($"-ss {segment.StartTime}")
-                    .AddParameter($"-i \"{originalVideo}\"")
-                    .AddParameter($"-filter_complex \"{vFilter};{aFilter}\"")
-                    .AddParameter("-map \"[v]\" -map \"[a]\"")
-                    .AddParameter($"-frames:v {exactOutputFrameCount}")
-                    .AddParameter($"-t {TimeSpan.FromSeconds(exactOutputDurationSecs)}")
-                    .AddParameter(r_options.EncodingVideo)
-                    .AddParameter("-c:a pcm_s16le");
-
-                StartAndHandleFfmpegProgress(conversion, tempFile);
+                StartAndHandleFfmpegProgress(
+                    $"-ss {segment.StartTime} -i \"{originalVideo}\" -filter_complex \"{vFilter};{aFilter}\" -map \"[v]\" -map \"[a]\" -frames:v {exactOutputFrameCount} -t {TimeSpan.FromSeconds(exactOutputDurationSecs)} {r_options.EncodingVideo} -c:a pcm_s16le",
+                    tempFile,
+                    TimeSpan.FromSeconds(exactOutputDurationSecs));
 
                 // -- VALIDATION CHECK --
                 var tempInfo = GetMediaInfo(tempFile);
 
-                // We check against a 5ms tolerance to account for Xabe.FFmpeg rounding the container duration
-                double diffSecs = Math.Abs(tempInfo.Duration.TotalSeconds - exactOutputDurationSecs);
-                if (diffSecs > 0.005)
+                // We check against a 5ms tolerance to account for the rounding of the container duration
+                if (tempInfo.Duration == null)
                 {
-                    WriteError($"Segment {i + 1} Duration Mismatch! Expected: {exactOutputDurationSecs:F3}s, Actual File: {tempInfo.Duration.TotalSeconds:F3}s (Diff: {diffSecs:F3}s)");
+                    WriteError($"Segment {i + 1}: the duration of the file can't be read.");
+                }
+                else
+                {
+                    double diffSecs = Math.Abs(tempInfo.Duration.Value.TotalSeconds - exactOutputDurationSecs);
+                    if (diffSecs > 0.005)
+                    {
+                        WriteError($"Segment {i + 1} Duration Mismatch! Expected: {exactOutputDurationSecs:F3}s, Actual File: {tempInfo.Duration.Value.TotalSeconds:F3}s (Diff: {diffSecs:F3}s)");
+                    }
                 }
 
                 TimeSpan actualVideoDuration = TimeSpan.FromSeconds(exactOutputDurationSecs);
@@ -225,14 +229,10 @@ namespace FunscriptToolbox.RetimerVerbs
             File.WriteAllLines(concatFilePath, concatLines);
             tempFiles.Add(concatFilePath);
 
-            var concatConversion = FFmpeg.Conversions.New()
-                .AddParameter("-f concat")
-                .AddParameter("-safe 0")
-                .AddParameter($"-i \"{concatFilePath}\"")
-                .AddParameter("-c:v copy")
-                .AddParameter(r_options.EncodingAudio);
-
-            StartAndHandleFfmpegProgress(concatConversion, retimedVideo);
+            StartAndHandleFfmpegProgress(
+                $"-f concat -safe 0 -i \"{concatFilePath}\" -c:v copy {r_options.EncodingAudio}",
+                retimedVideo,
+                currentOutputTime);
             WriteInfo("Variable speed video generation complete!");
 
             // Auto-Sync Assets after render finishes

@@ -1,4 +1,5 @@
-﻿using Newtonsoft.Json;
+﻿using FunscriptToolbox.Core.Infra;
+using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -7,7 +8,6 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Xabe.FFmpeg;
 
 namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
 {
@@ -79,21 +79,36 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
         /// <summary>The frames per second analysed for a video (SampleFps, otherwise the one of the video).</summary>
         public async Task<double> GetFpsAsync(string videoPath, CancellationToken ct = default)
         {
-            var info = await FFmpeg.GetMediaInfo(videoPath, ct);
-            var video = info.VideoStreams.FirstOrDefault()
+            var info = await Ffmpeg.ProbeAsync(videoPath, ct);
+            var video = info.Video
                 ?? throw new InvalidOperationException("No video stream found.");
-            double fps = _o.SampleFps ?? video.Framerate;
+            double fps = _o.SampleFps ?? video.Framerate ?? 0;
             return fps <= 0 || double.IsNaN(fps) ? 25 : fps;
         }
 
         /// <summary>
         /// The size (in bytes, one byte per pixel) of a frame given by GetFramesFilter for this video, decoded with these ffmpeg options
-        /// (before the input, ex. a graphic card; null: none).
+        /// (before the input, ex. a graphic card; null: none): the first frame, read from the output of ffmpeg ('rawvideo', 'gray').
         /// </summary>
         public async Task<int> GetFrameSizeAsync(string videoPath, double fps, string inputOptions, CancellationToken ct = default)
         {
-            var (w, h) = await GetFilteredSizeAsync(videoPath, GetFramesFilter(fps), ct, inputOptions);
-            return w * h;
+            long size = 0;
+            await Ffmpeg.RunAsync(
+                $"{(string.IsNullOrWhiteSpace(inputOptions) ? string.Empty : inputOptions + " ")}-i \"{videoPath}\" -frames:v 1 -vf \"{GetFramesFilter(fps)}\" -f rawvideo -pix_fmt gray pipe:1",
+                new FfmpegRunOptions
+                {
+                    CancellationToken = ct,
+                    ReadOutput = async (stream, token) =>
+                    {
+                        var buffer = new byte[1 << 16];
+                        int read;
+                        while ((read = await stream.ReadAsync(buffer, token)) > 0)
+                            size += read;
+                    }
+                });
+            if (size <= 0 || size > int.MaxValue)
+                throw new InvalidOperationException($"The frames for the title cards of '{Path.GetFileName(videoPath)}' can't be read (a frame of {size} bytes).");
+            return (int)size;
         }
 
         /// <summary>
@@ -320,28 +335,6 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
                 }
             }
             return result;
-        }
-
-        // Runs the filter on 1 frame via Xabe and reads the resulting image size.
-        private static async Task<(int w, int h)> GetFilteredSizeAsync(string videoPath, string filter, CancellationToken ct, string inputOptions = null)
-        {
-            var tmp = Path.Combine(Path.GetTempPath(), $"tc_{Guid.NewGuid():N}.png");
-            try
-            {
-                await FFmpeg.Conversions.New()
-                    .SetOverwriteOutput(true)
-                    .AddParameter($"{(string.IsNullOrWhiteSpace(inputOptions) ? string.Empty : inputOptions + " ")}-i \"{videoPath}\" -frames:v 1 -vf \"{filter}\"")
-                    .SetOutput(tmp)
-                    .Start(ct);
-
-                var img = await FFmpeg.GetMediaInfo(tmp, ct);
-                var v = img.VideoStreams.First();
-                return (v.Width, v.Height);
-            }
-            finally
-            {
-                try { File.Delete(tmp); } catch { }
-            }
         }
 
         private static async Task<bool> ReadFullAsync(Stream s, byte[] buf, CancellationToken ct)

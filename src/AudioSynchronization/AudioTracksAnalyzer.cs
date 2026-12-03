@@ -3,7 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using Xabe.FFmpeg;
+using System.Threading.Tasks;
 
 namespace AudioSynchronization
 {
@@ -16,60 +16,51 @@ namespace AudioSynchronization
                 ExtractSamples(filename, nbSamplesPerSeconds).ToArray());
         }
 
+        /// <summary>The peaks of the first audio stream: ffmpeg gives its samples (16 bits, mono) on its standard output, read as they come.</summary>
         private static IEnumerable<ushort> ExtractSamples(string filename, int nbSamplesPerSeconds)
         {
-            var tempFile = PathExtension.GetTempFileName(".raw");
-            File.Delete(tempFile);
-
-            //create a command adding a video file
             var nbSamplesPerPeak = 200;
 
-            var mediaInfo = FFmpeg.GetMediaInfo(filename).GetAwaiter().GetResult();
-            var audioStream = mediaInfo.AudioStreams.FirstOrDefault();
-            FFmpeg.Conversions.New()
-                .AddStream(audioStream)
-                .SetOverwriteOutput(true)
-                .AddParameter($"-f s16le -acodec pcm_s16le -vn -ac 1 -ar {nbSamplesPerSeconds * nbSamplesPerPeak}")
-                .SetOutput(tempFile)
-                .Start()
-                .Wait();
-
-            try
-            {
-                using (var file = File.Open(tempFile, FileMode.Open, FileAccess.Read))
+            var mediaInfo = Ffmpeg.Probe(filename);
+            var audioStream = mediaInfo.Audio
+                ?? throw new InvalidOperationException($"'{Path.GetFileName(filename)}' has no audio.");
+            var peaks = new List<ushort>();
+            Ffmpeg.Run(
+                $"-i \"{filename}\" -map 0:{audioStream.Index} -f s16le -acodec pcm_s16le -vn -ac 1 -ar {nbSamplesPerSeconds * nbSamplesPerPeak} pipe:1",
+                new FfmpegRunOptions
                 {
-                    var nbSampleInCurrentPeak = nbSamplesPerPeak / 2;
-                    var maxValue = ushort.MinValue;
-
-                    while (true)
+                    ReadOutput = (stream, _) =>
                     {
-                        var b1 = file.ReadByte();
-                        var b2 = file.ReadByte();
-                        if (b1 < 0 || b2 < 0)
-                        {
-                            yield return maxValue;
-                            yield break;
-                        }
-                        var value = (short)((b2 << 8) + b1);
+                        using var input = new BufferedStream(stream, 1 << 16);
+                        var nbSampleInCurrentPeak = nbSamplesPerPeak / 2;
+                        var maxValue = ushort.MinValue;
 
-                        nbSampleInCurrentPeak--;
-                        if (nbSampleInCurrentPeak <= 0)
+                        while (true)
                         {
-                            yield return maxValue;
-                            nbSampleInCurrentPeak = nbSamplesPerPeak;
-                            maxValue = ushort.MinValue;
-                        }
-                        else
-                        {
-                            maxValue = Math.Max(maxValue, (ushort)Math.Abs((int)value));
+                            var b1 = input.ReadByte();
+                            var b2 = input.ReadByte();
+                            if (b1 < 0 || b2 < 0)
+                            {
+                                peaks.Add(maxValue);
+                                return Task.CompletedTask;
+                            }
+                            var value = (short)((b2 << 8) + b1);
+
+                            nbSampleInCurrentPeak--;
+                            if (nbSampleInCurrentPeak <= 0)
+                            {
+                                peaks.Add(maxValue);
+                                nbSampleInCurrentPeak = nbSamplesPerPeak;
+                                maxValue = ushort.MinValue;
+                            }
+                            else
+                            {
+                                maxValue = Math.Max(maxValue, (ushort)Math.Abs((int)value));
+                            }
                         }
                     }
-                }
-            }
-            finally
-            {
-                File.Delete(tempFile);
-            }
+                });
+            return peaks;
         }
     }
 }

@@ -86,7 +86,13 @@ namespace FunscriptToolbox.RetimerVerbs
                 return 1;
             }
 
-            TimeSpan videoDuration = videoStream.Duration;
+            var duration = GetDuration(mediaInfo, videoStream);
+            if (duration == null)
+            {
+                WriteError("The duration of the video can't be read.");
+                return 1;
+            }
+            TimeSpan videoDuration = duration.Value;
             WriteInfo($"Video Loaded. Duration: {videoDuration}, Framerate: {videoStream.Framerate}");
 
             var subBlocks = new List<Subtitle>();

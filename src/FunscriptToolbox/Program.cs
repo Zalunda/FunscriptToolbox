@@ -113,7 +113,7 @@ namespace FunscriptToolbox
                         "subtitles.create",
                         "--verbose",
                         "--recursive",
-                        "--skipupdate",
+                        //"--skipupdate",
                         "--autovseq",
                         "--config", ".\\--FSTB-SubtitleGenerator.config",
                         "--ui", "5055",

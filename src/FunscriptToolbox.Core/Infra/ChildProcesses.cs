@@ -3,17 +3,17 @@ using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-namespace FunscriptToolbox.SubtitlesVerbs.Infra
+namespace FunscriptToolbox.Core.Infra
 {
     /// <summary>
-    /// The programs started by the application that can be paused (ffmpeg making a video, Whisper): suspended / resumed by the system
-    /// (the 'Pause' of a step that costs nothing, see SubtitleGeneratorContext.PauseFreeWorkIfRequested), and ended with the application.
+    /// The programs started by the application (ffmpeg, see <see cref="Ffmpeg"/>; Whisper): ended with the application, and those that can
+    /// be paused suspended / resumed by the system (the 'Pause' of a step that costs nothing, see SubtitleGeneratorContext.PauseFreeWorkIfRequested).
     /// Windows: they are in a 'job' that ends them when the application ends, even after a crash: a suspended one is never left frozen
     /// (its file open, its memory of the graphic card kept). Linux / macOS: SIGSTOP / SIGCONT (not tested).
     /// Measured (RTX 4090, ffmpeg decoding an 8K video): suspended, the decoder goes from 100 % to 0 % at once and the process continues
     /// fine when resumed, but its memory of the graphic card (~3.3 GB) stays allocated until it ends.
     /// </summary>
-    internal static class ChildProcesses
+    public static class ChildProcesses
     {
         private static readonly ILog rs_log = LogManager.GetLogger(typeof(ChildProcesses));
         private static readonly object rs_gate = new object();

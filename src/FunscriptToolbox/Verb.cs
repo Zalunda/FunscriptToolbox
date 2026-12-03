@@ -12,9 +12,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Threading.Tasks;
-using Xabe.FFmpeg;
-using Xabe.FFmpeg.Downloader;
 
 namespace FunscriptToolbox
 {
@@ -54,7 +51,6 @@ namespace FunscriptToolbox
 
         private readonly ILog r_log;
         private readonly OptionsBase r_options;
-        private readonly string r_ffmpegFolder;
 
         public FunscriptVault FunscriptVault { get; }
 
@@ -66,12 +62,19 @@ namespace FunscriptToolbox
 
             r_log = log;
             r_options = options;
-            r_ffmpegFolder = Path.Combine(appDataFolder, "ffmpeg");
-            FFmpeg.SetExecutablesPath(r_ffmpegFolder);
 
             this.FunscriptVault = new FunscriptVault(Path.Combine(appDataFolder, "Vault"));
 
-            UpdateFfmpeg();
+            // (null: no ffmpeg, --skipupdate; then what needs it says so)
+            var ffmpegFolder = FfmpegInstaller.Prepare(
+                Settings.Default.FfmpegVersion,
+                r_options.SkipFfmpegUpdate,
+                (message, isProgress) => WriteInfo(message, isProgress: isProgress),
+                message => WriteInfo(message, ConsoleColor.Yellow));
+            Ffmpeg.Folder = ffmpegFolder;
+            Ffmpeg.MissingReason = ffmpegFolder == null
+                ? "ffmpeg is not installed (started with --skipupdate): start once without it to download it."
+                : null;
         }
 
         protected string GetApplicationFolder(string relativePath = null)
@@ -91,108 +94,37 @@ namespace FunscriptToolbox
             return new AudioSignature(signature.NbSamplesPerSecond, signature.CompressedSamples);
         }
 
-        protected void UpdateFfmpeg()
+        /// <summary>
+        /// Runs ffmpeg with these arguments (the output file is added after them): it writes a temporary file, renamed to outputFile at
+        /// the end. outputDuration: the duration expected for the output, for the % and the time left (null: not shown). The messages of
+        /// ffmpeg: in verbose mode.
+        /// </summary>
+        protected void StartAndHandleFfmpegProgress(string arguments, string outputFile, TimeSpan? outputDuration)
         {
-            if (!r_options.SkipFfmpegUpdate)
-            {
-                UpdateFfmpegAsync().GetAwaiter().GetResult();
-            }
-        }
-
-        protected async Task UpdateFfmpegAsync()
-        {
-            var oldCurrentDirectory = Environment.CurrentDirectory;
-            try
-            {
-                Directory.CreateDirectory(FFmpeg.ExecutablesPath);
-                Environment.CurrentDirectory = FFmpeg.ExecutablesPath;
-                // (the first run: ffmpeg is downloaded, it takes a moment: said, otherwise it looks stuck)
-                var isFirstDownload = !File.Exists(Path.Combine(FFmpeg.ExecutablesPath, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg"));
-                if (isFirstDownload)
-                    WriteInfo($"Downloading ffmpeg (needed to read the videos; only the first time, it can take a few minutes) into '{Path.GetFullPath(FFmpeg.ExecutablesPath)}'...");
-                await FFmpegDownloader.GetLatestVersion(FFmpegVersion.Official);
-                if (isFirstDownload)
-                    WriteInfo("ffmpeg downloaded.");
-            }
-            finally
-            {
-                Environment.CurrentDirectory = oldCurrentDirectory;
-            }
-        }
-
-        //private void UpdateFfmpegCustom(bool forceUpdate = false)
-        //{
-        //    var neededFiles = new[] { "ffmpeg.exe", "ffprobe.exe" };
-        //    if (forceUpdate || !neededFiles.All(f => File.Exists(Path.Combine(r_ffmpegFolder, f))))
-        //    {
-        //        if (!forceUpdate)
-        //            WriteInfo("ffmpeg/ffprobe missing.");
-        //        Directory.CreateDirectory(r_ffmpegFolder);
-        //        var url = Settings.Default.FfmpegSourceUrl;
-        //        var archiveFilename = Path.Combine(r_ffmpegFolder, url.Substring(url.LastIndexOf("/") + 1));
-        //        WriteInfo($"Downloading ffmpeg/ffprobe from '{url}'...");
-        //        using (var client = new WebClient())
-        //        {
-        //            client.DownloadFile(url, archiveFilename);
-        //        }
-        //        using (var file = SevenZipArchive.Open(archiveFilename))
-        //        {
-        //            var options = new ExtractionOptions() { 
-        //                Overwrite = true, 
-        //                PreserveAttributes = true,
-        //                PreserveFileTime = true
-        //            };
-        //            foreach (var neededFile in neededFiles)
-        //            {
-        //                var entry = file.Entries.FirstOrDefault(e => Path.GetFileName(e.Key).Equals(neededFile, StringComparison.OrdinalIgnoreCase))
-        //                    ?? throw new Exception($"Can't find '{neededFile}' in archive '{url}'.");
-        //                WriteInfo($"Extracting '{entry.Key}'...");
-        //                entry.WriteToFile(
-        //                    Path.Combine(r_ffmpegFolder, Path.GetFileName(entry.Key)), 
-        //                    options);
-        //            }
-        //        }
-        //    }
-        //}
-
-        protected void StartAndHandleFfmpegProgress(IConversion conversion, string outputFile)
-        {
-            conversion.OnDataReceived += (sender, args) => WriteVerbose($"[ffmpeg]   {args.Data}", isProgress: args.Data.StartsWith("frame="));
             var stopwatch = Stopwatch.StartNew();
-            var total = TimeSpan.Zero;
-            conversion.OnProgress += (sender, args) =>
-            {
-                if (args.TotalLength.TotalSeconds > 0)
-                {
-                    var percent = args.Duration.TotalSeconds / args.TotalLength.TotalSeconds * 100;
-                    if (percent > 0)
-                    {
-                        var timeLeft = TimeSpan.FromMilliseconds(stopwatch.ElapsedMilliseconds / percent * (100 - percent));
-                        if (!r_options.Verbose)
-                        {
-                            var line = $"[ffmpeg]   [{args.Duration} / {args.TotalLength}] {(int)(Math.Round(percent, 2))}% => elapsed : {stopwatch.Elapsed} left: {timeLeft}";
-                            WriteInfo($"{line}{new string(' ', Math.Max(0, Console.WindowWidth - line.Length - 1))}", isProgress: true);
-                        }
-                        total = args.TotalLength;
-                    }
-                }
-            };
-
             var tempFile = Path.Combine(
                     Path.GetDirectoryName(outputFile) ?? ".",
                     $"{Path.GetFileName(outputFile)}.temp{Path.GetExtension(outputFile)}");
 
-            var conversionCommand = conversion
-                .SetOutput(tempFile);
-            r_log.Info($"Starting process: ffmpeg {conversionCommand.Build()}");
-            var conversionResult = conversionCommand
-                .Start();
-            ApplicationExitHandler.AddKillProcessAction("ffmpeg", TimeSpan.FromSeconds(15));
-            conversionResult.Wait();
-            ApplicationExitHandler.RemoveCleanUpAction();
+            var fullArguments = $"{arguments} \"{tempFile}\"";
+            r_log.Info($"Starting process: ffmpeg {fullArguments}");
+            Ffmpeg.Run(fullArguments, new FfmpegRunOptions
+            {
+                InputDuration = outputDuration,
+                OnMessage = message => WriteVerbose($"[ffmpeg]   {message}"),
+                OnProgress = p =>
+                {
+                    if (p.Percent > 0 && !r_options.Verbose)
+                    {
+                        var percent = p.Percent.Value;
+                        var timeLeft = TimeSpan.FromMilliseconds(stopwatch.ElapsedMilliseconds / (double)percent * (100 - percent));
+                        WriteInfo($"[ffmpeg]   [{p.Position} / {outputDuration}] {percent}% => elapsed : {stopwatch.Elapsed} left: {timeLeft}", isProgress: true);
+                    }
+                }
+            });
 
             File.Move(tempFile, outputFile);
-            WriteInfo($"[ffmpeg]   Handling a video of {total} took {stopwatch.Elapsed}.");
+            WriteInfo($"[ffmpeg]   Handling a video of {outputDuration} took {stopwatch.Elapsed}.");
         }
 
         private bool m_lastWriteIsProgress = false;

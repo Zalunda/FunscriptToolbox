@@ -15,8 +15,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 {
     /// <summary>
     /// 'Download' of Whisper in the web UI ('Next step'), instead of installing it with Subtitle Edit: Purfview's Faster-Whisper-XXL (the
-    /// last free release on GitHub, for Windows or Linux) unpacked in 'Tools\Purfview-Whisper-Faster' next to FunscriptToolbox (not in
-    /// AppData: several GB, in a place the user sees), and its model (Hugging Face 'Systran/faster-whisper-&lt;model&gt;') in the '_models'
+    /// last free release on GitHub, for Windows or Linux) unpacked in '&lt;ToolsFolder&gt;\Purfview-Whisper-Faster' (see ToolsLocation; by
+    /// default 'Tools' next to FunscriptToolbox; not in AppData: several GB, in a place the user sees), and its model (Hugging Face 'Systran/faster-whisper-&lt;model&gt;') in the '_models'
     /// folder next to it, where faster-whisper looks for it. One download at a time, in the background (its state: GetState). What was
     /// downloaded is kept ('.part') and continued by the next download.
     /// </summary>
@@ -26,8 +26,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         // (the folder of the program in the archive; 'license.txt' is next to it)
         private const string ArchiveTopFolder = "Faster-Whisper-XXL/";
 
-        /// <summary>Where the program is installed: 'Tools\Purfview-Whisper-Faster' in the folder of FunscriptToolbox.</summary>
-        public static string InstallFolder => Path.Combine(AppContext.BaseDirectory, "Tools", "Purfview-Whisper-Faster");
+        /// <summary>Where the program is installed: '&lt;ToolsFolder&gt;\Purfview-Whisper-Faster' (see ToolsLocation).</summary>
+        public static string InstallFolder => Path.Combine(ToolsLocation.Folder, "Purfview-Whisper-Faster");
 
         public static string ExeName => OperatingSystem.IsWindows() ? "faster-whisper-xxl.exe" : "faster-whisper-xxl";
 

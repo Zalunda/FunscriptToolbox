@@ -3,8 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using Xabe.FFmpeg;
 using FunscriptToolbox.Core;
+using FunscriptToolbox.Core.Infra;
 using AudioSynchronization;
 
 namespace FunscriptToolbox.RetimerVerbs
@@ -15,13 +15,17 @@ namespace FunscriptToolbox.RetimerVerbs
         {
         }
 
-        protected IMediaInfo GetMediaInfo(string videoPath)
+        protected FfmpegMediaInfo GetMediaInfo(string videoPath)
         {
             if (!File.Exists(videoPath))
                 throw new ArgumentException($"Video file '{videoPath}' does not exist.");
 
-            return FFmpeg.GetMediaInfo(videoPath).GetAwaiter().GetResult();
+            return Ffmpeg.Probe(videoPath);
         }
+
+        /// <summary>The duration of a video stream (some containers, ex. .mkv, only have the duration of the file). null: unknown.</summary>
+        protected static TimeSpan? GetDuration(FfmpegMediaInfo mediaInfo, FfmpegStreamInfo videoStream)
+            => videoStream.Duration ?? mediaInfo.Duration;
 
         /// <summary>
         /// Synchronizes sidecar files (.srt and .funscript) using the generated offsets map.

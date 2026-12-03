@@ -239,7 +239,8 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     // ('crop=iw/2:ih:0:0': the left eye of a VR video, side by side), and its title cards (the track, used by the preparer: the
                     // frames shrunk to 2048 'neighbor', then the zone of the cards). Both take the time of the decoding of the video (~1 s per s of
                     // an 8K video; ~2.5x with an NVIDIA graphic card): the light video costs little more. Run or not: 'video-processing-choice';
-                    // what decodes the video: 'video-decoder-choice' (the values here: the CPU); VR / 2D: 'video-choice'.
+                    // what decodes the video: 'video-decoder-choice' (the values here: the CPU); VR / 2D: 'video-choice'. ('-pix_fmt yuv420p': 8 bits,
+                    // otherwise a 10-bit video gives a 'High 10' H.264 that the browsers don't play)
                     new VideoProcessor()
                     {
                         Id = "video-processing",
@@ -250,7 +251,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         LightVideoFileSuffix = ".FAST.mp4",
                         LightVideoShrinkFilter = "scale=-2:512",
                         LightVideoFilter = "crop=iw/2:ih:0:0",
-                        LightVideoEncodingParameters = "-af \"highpass=f=300,lowpass=f=3500,loudnorm=I=-16:TP=-1\" -ar 48000 -c:v libx264 -g 1 -c:a aac -b:a 128k -movflags +faststart",
+                        LightVideoEncodingParameters = "-af \"highpass=f=300,lowpass=f=3500,loudnorm=I=-16:TP=-1\" -ar 48000 -c:v libx264 -pix_fmt yuv420p -g 1 -c:a aac -b:a 128k -movflags +faststart",
                         TitleCardDetection = new TitleCardDetectorOptions()
                         {
                             ShrinkFilter = "scale='min(2048,iw)':-2:flags=neighbor",
@@ -264,7 +265,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     {
                         Id = "video-decoder-choice",
                         DisplayName = "What decodes the videos?",
-                        Selected = "[TOREPLACE-WITH-cpu|nvidia]",
+                        Selected = "[TOREPLACE-WITH-cpu|nvidia|amd-intel]",
                         Suggested = "cpu",
                         Choices = new[]
                         {
@@ -315,7 +316,8 @@ namespace FunscriptToolbox.SubtitlesVerbs
                                         ["TitleCardDetection"] = new JObject { ["ShrinkFilter"] = "scale_cuda='min(2048,iw)':-2:interp_algo=nearest:format=yuv420p,hwdownload,format=yuv420p" }
                                     },
                                     // (the screenshots sent to the AI: decoded on the card, the whole image copied to the memory (v360 needs all of
-                                    //  it). Measured on IPVR-399 (8K VR): 2.05 s per screenshot instead of 3.35 s, the same image)
+                                    //  it). Measured on IPVR-399 (8K VR): 2.05 s per screenshot instead of 3.35 s, the same image. ',scale': the
+                                    //  JPEG wants the full range: converted on the CPU (ffmpeg 7.1+ otherwise asks scale_cuda, which can't: no screenshot))
                                     ["analysis-and-translation-en"] = new JObject
                                     {
                                         ["Options"] = new JObject
@@ -326,7 +328,43 @@ namespace FunscriptToolbox.SubtitlesVerbs
                                                 {
                                                     ["OutputFieldName"] = "Screenshot",
                                                     ["InputOptions"] = "-hwaccel cuda -hwaccel_output_format cuda",
-                                                    ["DecodeFilter"] = "scale_cuda=format=yuv420p,hwdownload,format=yuv420p"
+                                                    ["DecodeFilter"] = "scale_cuda=format=yuv420p,hwdownload,format=yuv420p,scale"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            // (DirectX 12 (D3D12): any graphic card on Windows, named for AMD / Intel so that an NVIDIA owner takes 'nvidia' (CUDA, a
+                            //  little faster). Shrunk on the card in 8 bits, whatever the video (8 or 10 bits), then copied to the memory. Measured on
+                            //  SIVR-518-A (8K HEVC 10-bit, ffmpeg 9.1): the same title cards as the CPU; 2 min of video: Intel UHD 770 81 s, CPU 115 s,
+                            //  RTX 4090 47 s (= CUDA); screenshots: the same image. Not tested on an AMD card)
+                            new ChoiceOption
+                            {
+                                Id = "amd-intel",
+                                DisplayName = "An AMD or Intel graphic card (Windows)",
+                                Details = "Faster than the CPU (an Intel chip: ~1.4x, a gaming card: more). Windows only (DirectX 12).",
+                                Settings = new Dictionary<string, JObject>
+                                {
+                                    ["video-processing"] = new JObject
+                                    {
+                                        ["InputOptions"] = "-hwaccel d3d12va -hwaccel_output_format d3d12",
+                                        ["LightVideoShrinkFilter"] = "scale_d3d12=w=-2:h=512:format=nv12,hwdownload,format=nv12",
+                                        // (no 'nearest' scaler on D3D12: the same cards anyway)
+                                        ["TitleCardDetection"] = new JObject { ["ShrinkFilter"] = "scale_d3d12=w='min(2048,iw)':h=-2:format=nv12,hwdownload,format=nv12" }
+                                    },
+                                    // (the screenshots sent to the AI: decoded on the card, the whole image copied to the memory; ',scale': see 'nvidia')
+                                    ["analysis-and-translation-en"] = new JObject
+                                    {
+                                        ["Options"] = new JObject
+                                        {
+                                            ["BinaryDataExtractors"] = new JArray
+                                            {
+                                                new JObject
+                                                {
+                                                    ["OutputFieldName"] = "Screenshot",
+                                                    ["InputOptions"] = "-hwaccel d3d12va -hwaccel_output_format d3d12",
+                                                    ["DecodeFilter"] = "scale_d3d12=format=nv12,hwdownload,format=nv12,scale"
                                                 }
                                             }
                                         }

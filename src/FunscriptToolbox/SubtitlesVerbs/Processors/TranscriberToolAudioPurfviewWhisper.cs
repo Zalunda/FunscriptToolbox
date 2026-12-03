@@ -1,4 +1,5 @@
 ﻿using FunscriptToolbox.Core;
+using FunscriptToolbox.Core.Infra;
 using FunscriptToolbox.SubtitlesVerbs.Progress;
 using FunscriptToolbox.SubtitlesVerbs.Inputs;
 using FunscriptToolbox.SubtitlesVerbs.Infra;

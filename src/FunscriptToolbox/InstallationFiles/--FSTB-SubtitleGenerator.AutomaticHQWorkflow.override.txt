@@ -520,8 +520,15 @@ _______________________________________="
         {
           "Id": "nvidia",
           "Settings": {
-            "on-screen-texts": { "Options": { "BinaryDataExtractors": [ { "OutputFieldName": "ScreenCapture", "InputOptions": "-hwaccel cuda -hwaccel_output_format cuda", "DecodeFilter": "scale_cuda=format=yuv420p,hwdownload,format=yuv420p" } ] } },
-            "analysis-and-transcription": { "Options": { "BinaryDataExtractors": [ { "OutputFieldName": "Screenshot", "InputOptions": "-hwaccel cuda -hwaccel_output_format cuda", "DecodeFilter": "scale_cuda=format=yuv420p,hwdownload,format=yuv420p" } ] } }
+            "on-screen-texts": { "Options": { "BinaryDataExtractors": [ { "OutputFieldName": "ScreenCapture", "InputOptions": "-hwaccel cuda -hwaccel_output_format cuda", "DecodeFilter": "scale_cuda=format=yuv420p,hwdownload,format=yuv420p,scale" } ] } },
+            "analysis-and-transcription": { "Options": { "BinaryDataExtractors": [ { "OutputFieldName": "Screenshot", "InputOptions": "-hwaccel cuda -hwaccel_output_format cuda", "DecodeFilter": "scale_cuda=format=yuv420p,hwdownload,format=yuv420p,scale" } ] } }
+          }
+        },
+        {
+          "Id": "amd-intel",
+          "Settings": {
+            "on-screen-texts": { "Options": { "BinaryDataExtractors": [ { "OutputFieldName": "ScreenCapture", "InputOptions": "-hwaccel d3d12va -hwaccel_output_format d3d12", "DecodeFilter": "scale_d3d12=format=nv12,hwdownload,format=nv12,scale" } ] } },
+            "analysis-and-transcription": { "Options": { "BinaryDataExtractors": [ { "OutputFieldName": "Screenshot", "InputOptions": "-hwaccel d3d12va -hwaccel_output_format d3d12", "DecodeFilter": "scale_d3d12=format=nv12,hwdownload,format=nv12,scale" } ] } }
           }
         }
       ]

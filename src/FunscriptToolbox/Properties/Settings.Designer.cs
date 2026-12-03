@@ -31,5 +31,23 @@ namespace FunscriptToolbox.Properties {
                 return ((string)(this["AppDataSettings"]));
             }
         }
+
+        [global::System.Configuration.ApplicationScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("9.1")]
+        public string FfmpegVersion {
+            get {
+                return ((string)(this["FfmpegVersion"]));
+            }
+        }
+
+        [global::System.Configuration.ApplicationScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("Tools")]
+        public string ToolsFolder {
+            get {
+                return ((string)(this["ToolsFolder"]));
+            }
+        }
     }
 }
