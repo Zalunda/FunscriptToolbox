@@ -575,6 +575,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         DisplayName = "Timings proposed for the review (snapped on the audio)",
                         Stage = "Transcription",
                         PrivateMetadataNames = "TimingTrace",
+                        GroundTruthExtension = ".manual-input.srt",
                         ExportMetadataSrt = true,
                         Metadatas = new MetadataAggregator()
                         {

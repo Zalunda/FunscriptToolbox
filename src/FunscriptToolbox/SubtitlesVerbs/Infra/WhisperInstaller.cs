@@ -36,9 +36,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         /// <summary>The name of this system in the files of the release ('_windows.7z', '_linux.7z'); null: no build for it (ex. macOS).</summary>
         public static string SystemName => OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux" : null;
 
+        /// <summary>
+        /// The name of a model for faster-whisper (its --model) and for its folder: in lowercase (ex. 'large-v2' for 'Large-V2'), like the
+        /// folders of Subtitle Edit and the models on Hugging Face; on Linux, the case of the folder must be the one given to --model.
+        /// </summary>
+        public static string ModelName(string model) => model?.Trim().ToLowerInvariant();
+
         /// <summary>The folder of a model next to a faster-whisper (ex. '_models\faster-whisper-large-v2' for 'Large-V2').</summary>
         public static string ModelFolder(string exePath, string model)
-            => Path.Combine(Path.GetDirectoryName(exePath), "_models", "faster-whisper-" + model.Trim().ToLowerInvariant());
+            => Path.Combine(Path.GetDirectoryName(exePath), "_models", "faster-whisper-" + ModelName(model));
 
         public static bool HasModel(string exePath, string model)
             => File.Exists(Path.Combine(ModelFolder(exePath, model), "model.bin"));
@@ -50,6 +56,18 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         private static bool? s_ok;
         private static string s_text;
         private static int? s_percent;
+        // (the .exe of the last download that ended well: it was started once, see Start)
+        private static string s_startedExe;
+
+        /// <summary>This .exe was started once at the end of a download (it works: no 'Check' needed).</summary>
+        public static bool StartedAfterDownload(string exePath)
+        {
+            lock (s_gate)
+                return s_startedExe != null && exePath != null && string.Equals(
+                    Path.GetFullPath(s_startedExe),
+                    Path.GetFullPath(exePath),
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        }
 
         /// <summary>{ running, ok (null while running), text, percent }; null: no download since the start.</summary>
         public static object GetState()
@@ -68,8 +86,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         }
 
         /// <summary>
-        /// Starts the download in the background: the program when exePath is null (then saveExePath(its .exe): the error, or null), and
-        /// the model when it's not next to the program yet. Returns the error that stops it from starting, or null.
+        /// Starts the download in the background: the program when exePath is null, and the model when it's not next to the program yet;
+        /// then, when saveExePath is given, saveExePath(its .exe) (the error, or null): the configuration changed only once the program
+        /// and its model are both there. Returns the error that stops it from starting, or null.
         /// </summary>
         public static string Start(string exePath, string model, Func<string, string> saveExePath)
         {
@@ -88,18 +107,18 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             {
                 bool ok;
                 string text;
+                string startedExe = null;
                 try
                 {
-                    var exe = exePath;
-                    if (exe == null)
-                    {
-                        exe = await InstallProgramAsync();
-                        var error = saveExePath(exe);
-                        if (error != null)
-                            throw new Exception($"installed in '{InstallFolder}', but its path can't be saved: {error}");
-                    }
+                    var exe = exePath ?? await InstallProgramAsync();
                     if (!string.IsNullOrWhiteSpace(model) && !HasModel(exe, model))
                         await DownloadModelAsync(exe, model);
+                    if (saveExePath != null)
+                    {
+                        var error = saveExePath(exe);
+                        if (error != null)
+                            throw new Exception($"installed in '{Path.GetDirectoryName(exe)}', but its path can't be saved: {error}");
+                    }
                     // (started once: the first start after a download can take minutes (ex. an antivirus that looks at its thousands of
                     //  new files); done here, it's not the first transcription or 'Check' that waits)
                     Report("Starting it once (the first start can take a few minutes)…");
@@ -108,6 +127,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                         throw new Exception(notStarting);
                     ok = true;
                     text = "Whisper is ready.";
+                    startedExe = exe;
                 }
                 catch (Exception ex)
                 {
@@ -118,6 +138,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 {
                     s_running = false;
                     s_ok = ok;
+                    s_startedExe = startedExe;
                     s_text = text;
                     s_percent = null;
                 }
@@ -273,7 +294,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         /// <summary>Downloads the files of the model (Hugging Face 'Systran/faster-whisper-&lt;model&gt;') in the '_models' folder next to the .exe.</summary>
         private static async Task DownloadModelAsync(string exe, string model)
         {
-            var repo = "Systran/faster-whisper-" + model.Trim().ToLowerInvariant();
+            var repo = "Systran/faster-whisper-" + ModelName(model);
             Report($"Looking for the model '{model}'…");
             JObject info;
             try

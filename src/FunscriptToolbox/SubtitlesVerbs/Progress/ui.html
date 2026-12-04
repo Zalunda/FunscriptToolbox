@@ -923,12 +923,16 @@
     });
   }
   function rootOf(n) { while (n && n.parentId != null) n = state.byId[n.parentId]; return n; }
-  // The name shown for a task on the lines of a scene: a step by its DisplayName (its task keeps "Class 'id'": the tree, the logs, the tooltips)
+  // The name shown for a task (the lines of a scene, the tree, the logs, the details): a step by its DisplayName ("Class 'id'", the name
+  // of its task, in the tooltips)
   function stepName(n) {
     if (!n || n.kind !== "Worker") return n ? n.name : "";
-    var root = rootOf(n);
-    var found = root && root.stepNames && root.stepNames.filter(function (s) { return s.step === n.name; })[0];
-    return (found && found.name) || n.name;
+    return taskDisplayName(rootOf(n), n.name);
+  }
+  // The DisplayName of the step of a scene that has this task name ("Class 'id'"), otherwise the name itself
+  function taskDisplayName(root, name) {
+    var found = root && root.stepNames && root.stepNames.filter(function (s) { return s.step === name; })[0];
+    return (found && found.name) || name;
   }
   function sceneName(n) { return n.shortName || n.name; }
   function sceneTip(n) {
@@ -1437,7 +1441,9 @@
     var dl = w.download;
     if (dl && dl.running)
       return '<div class="nsrow">' + esc(dl.text) + (dl.percent != null ? ' <b>' + dl.percent + '%</b>' : '') + '</div>';
-    var dlHtml = dl ? '<div class="nsrow">' + nsMsg({ ok: dl.ok, text: dl.text }) + '</div>' : '';
+    // (it was started at the end of the download: 'Configured: Whisper is ready.', no 'Check')
+    var started = !!(w.exists && w.startedAfterDownload && dl);
+    var dlHtml = dl && !started ? '<div class="nsrow">' + nsMsg({ ok: dl.ok, text: dl.text }) + '</div>' : '';
     var dlButton = function (label) {
       return '<button class="mini primary" data-nswdl title="' + esc("In " + w.downloadFolder + (w.model ? ", with its model " + w.model : "") +
         ". Faster-Whisper-XXL from github.com/Purfview, its model from huggingface.co. Stopped: 'Download' again continues where it stopped.") + '">' + label + '</button>';
@@ -1446,9 +1452,9 @@
       ? '<div class="nsrow">Found in: <code>' + esc(w.path) + '</code></div>' +
         // (the result of 'Check' next to it: 'Testing…', then ✓ / ✗; only for this path)
         // (it works: no 'Check' anymore)
-        '<div class="nsrow">Configured:' + (ns.check && ns.check.path === w.path && ns.check.ok === true ? '' :
+        '<div class="nsrow">Configured:' + ((ns.check && ns.check.path === w.path && ns.check.ok === true) || started ? '' :
           '<button class="mini primary" data-nswcheck title="Starts it (a few seconds; the first start after an install can take a few minutes), and looks for its model">Check</button>') +
-        (ns.check && ns.check.path === w.path ? nsMsg(ns.check) : '') + '</div>' +
+        (ns.check && ns.check.path === w.path ? nsMsg(ns.check) : started ? nsMsg({ ok: true, text: dl.text }) : '') + '</div>' +
         (w.hasModel ? '' : '<div class="nsrow">Its model <b>' + esc(w.model) + '</b> is missing.' + dlButton("Download it") + '<span class="nsnote">about 3 GB</span></div>')
       : (w.path ? '<div class="nsrow nsnote">Not found: <code>' + esc(w.path) + '</code></div>' : '') +
         (w.downloadFolder && !(w.found || []).length
@@ -1523,7 +1529,7 @@
         return {
           kind: "whisper", target: !busy && canReload(r) ? '[data-reload="' + r.id + '"]' : null,
           html: '<b>' + name + '</b> needs Whisper (on your computer).' + nsWhisperHtml() +
-            '<div class="nsrow">' + (busy ? 'When it\'s done: <b>&#8635; Reload</b> on the scene.'
+            '<div class="nsrow">' + (busy ? 'Wait while it downloads.'
               // (the first '↻ Reload' the user sees: how a change of the configuration is taken, said once here)
               : ready ? 'A scene keeps the configuration it started with: after a change (here, the path of Whisper), the scenes affected are marked &#9881;.</div>' +
                 '<div class="nsrow">Click <b>&#8635; Reload</b> on the scene (below), or <b>&#8635; Reload all</b> (top), to start it again with the new configuration.'
@@ -1779,7 +1785,7 @@
     var open = isExpanded(n), hasKids = kids(n).length > 0;
     var status = n.reason && !terminal[n.state] ? n.reason : (n.status || n.reason || "");
     if ((n.state === "Skipped" || n.state === "Blocked") && n.reason) status = n.reason;
-    var name = n.parentId == null && n.kind !== "General" ? sceneName(n) : n.name;
+    var name = n.parentId == null && n.kind !== "General" ? sceneName(n) : stepName(n);
     return {
       key: n.id, cls: "row" + (n.parentId == null ? " root" : "") + (n.background ? " bg" : "") + (n.id === selectedId ? " sel" : ""),
       html: '<span style="width:' + (depth * 16) + 'px;flex:none"></span>' +
@@ -1857,7 +1863,7 @@
         var mine = blocked.filter(function (b) { return b.scene === r; });
         if (!mine.length && !(rep && rep.todos.length)) return;
         lines.push('<div class="rs">' + sceneLink(r) + '</div>');
-        mine.forEach(function (b) { lines.push('<div class="ri blk"><b>' + esc(b.worker.name) + '</b> can\'t run yet: ' + esc(b.worker.reason || "") + '</div>'); });
+        mine.forEach(function (b) { lines.push('<div class="ri blk"><b title="' + esc(b.worker.name) + '">' + esc(stepName(b.worker)) + '</b> can\'t run yet: ' + esc(b.worker.reason || "") + '</div>'); });
         (rep ? rep.todos : []).forEach(function (t) { lines.push('<div class="ri todo">' + esc(t) + '</div>'); });
       });
     }
@@ -4183,7 +4189,10 @@
     var openFolder = r && r.kind !== "General" && !state.server
       ? '<button class="mini" data-openfolder="' + r.id + '" title="Opens the folder of this scene' + (r.results ? ', its subtitles selected' : '') + '">&#128194; Open folder</button>'
       : "";
-    var head = '<div class="hl"><div class="path">' + esc(r && r !== n ? sceneName(r) + " > " + detail.path.split(" > ").slice(1).join(" > ") : detail.path) + '</div>' + cost + openFolder + viewer + pause + retry + '</div><div class="sub">' + esc(n.state) +
+    // (the step: by its DisplayName; its "Class 'id'" in the tooltip)
+    var pathParts = detail.path.split(" > ").slice(1);
+    if (r && pathParts.length) pathParts[0] = taskDisplayName(r, pathParts[0]);
+    var head = '<div class="hl"><div class="path" title="' + esc(detail.path) + '">' + esc(r && r !== n ? sceneName(r) + " > " + pathParts.join(" > ") : detail.path) + '</div>' + cost + openFolder + viewer + pause + retry + '</div><div class="sub">' + esc(n.state) +
       (n.startedMs ? ' &middot; started ' + fmtClock(n.startedMs) + ' &middot; ' + elapsedText(n) : '') + (n.reason ? ' &middot; ' + esc(n.reason) : '') + '</div>';
     if ($("detailHead")._html !== head) { $("detailHead").innerHTML = head; $("detailHead")._html = head; }
     // (a scene: also its 'Flow', the graph of its workers and of the data between them)
@@ -4205,7 +4214,7 @@
     if (activeTab === "Log") {
       // (a task with sub-tasks: the log of all its sub-tasks, with the start / end of the important ones; the sub-task is shown before the text)
       // (the lines of another task than the line before, ex. another worker: half a line of space before them)
-      var prevGroup = null;
+      var prevGroup = null, logRoot = rootOf(n);
       html = detail.log.length ? detail.log.map(function (l, li) {
         var group = l.task ? l.task.split(" > ")[0] : "";
         var cls = "ll" + (l.error ? " err" : "") + (l.color ? " c-" + esc(l.color) : "") + (l.ev ? " ev ev-" + esc(l.ev) : "") + (l.stream ? " stream" : "") +
@@ -4213,7 +4222,9 @@
         prevGroup = group;
         var task = "";
         if (l.task) {
+          // (the step: by its DisplayName; its "Class 'id'" in the tooltip)
           var parts = l.task.split(" > ");
+          parts[0] = taskDisplayName(logRoot, parts[0]);
           task = '<span class="tk" title="' + esc(l.task) + '">' + esc(parts.length > 1 ? parts[0] + " › " + parts[parts.length - 1] : parts[0]) + '</span>';
         }
         return '<span class="' + cls + '"><span class="t">' + fmtClock(l.t) + '</span>' + task + esc(l.text) + '</span>';

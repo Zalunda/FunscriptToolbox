@@ -1,4 +1,4 @@
-# FunscriptToolbox in Docker: the subtitles server (web UI on port 5055) on a folder of the host mounted on /work.
+# FunscriptToolbox in Docker: the subtitles server (web UI on port 5055, or FSTB_PORT) on a folder of the host mounted on /work.
 # Build, from the root of the repository: docker build -f docker/Dockerfile -t funscripttoolbox .
 # How to use it: docker/README.md.
 
@@ -32,7 +32,9 @@ RUN sed -i 's/\r$//' /usr/local/bin/fstb-entrypoint.sh \
 
 # (NVIDIA: used when the container is started with the card, ex. '--gpus all', with the NVIDIA Container Toolkit on the host;
 #  'video': the decoding of the videos by ffmpeg)
+# (FSTB_PORT: the port of the web page, ex. '-e FSTB_PORT=8080 -p 8080:8080'; see docker-entrypoint.sh)
 ENV HOME=/fstb/home \
+    FSTB_PORT=5055 \
     NVIDIA_VISIBLE_DEVICES=all \
     NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
 

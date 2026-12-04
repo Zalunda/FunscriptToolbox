@@ -185,7 +185,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     hasModel = whisperModel == null || (whisperExists && WhisperInstaller.HasModel(whisperPath, whisperModel)),
                     // ('Download': where it goes, null: no build for this system; the download going on / the last one)
                     downloadFolder = WhisperInstaller.SystemName == null ? null : WhisperInstaller.InstallFolder,
-                    download = WhisperInstaller.GetState()
+                    download = WhisperInstaller.GetState(),
+                    // (the one configured was started at the end of the download: no 'Check')
+                    startedAfterDownload = whisperExists && WhisperInstaller.StartedAfterDownload(whisperPath)
                 }
             };
         }
@@ -335,7 +337,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
         /// <summary>
         /// 'Download' (see WhisperInstaller): the Whisper configured when it exists, only its model if missing; otherwise the one downloaded
-        /// before when it's there, or the program (in 'Tools' next to FunscriptToolbox), its path saved like 'Use it', then its model.
+        /// before when it's there, or the program (in 'Tools' next to FunscriptToolbox), then its model, then its path saved like 'Use
+        /// it' (not before: the configuration doesn't point to a Whisper without its model).
         /// </summary>
         public object DownloadWhisper()
         {
@@ -343,17 +346,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             if (tool == null)
                 return new { ok = (bool?)false, message = "No workflow uses Whisper." };
             var configured = string.IsNullOrWhiteSpace(tool.ApplicationFullPath) || Choice.IsPlaceholder(tool.ApplicationFullPath) ? null : tool.ApplicationFullPath;
-            string exe = null;
-            if (configured != null && File.Exists(configured))
-                exe = configured;
-            else if (File.Exists(WhisperInstaller.InstalledExe))
-            {
-                exe = WhisperInstaller.InstalledExe;
-                var error = SaveWhisperPath(exe);
-                if (error != null)
-                    return new { ok = (bool?)false, message = error };
-            }
-            var notStarted = WhisperInstaller.Start(exe, tool.Model, SaveWhisperPath);
+            var notStarted = configured != null && File.Exists(configured)
+                ? WhisperInstaller.Start(configured, tool.Model, saveExePath: null)
+                : WhisperInstaller.Start(File.Exists(WhisperInstaller.InstalledExe) ? WhisperInstaller.InstalledExe : null, tool.Model, SaveWhisperPath);
             return new { ok = notStarted == null ? (bool?)null : false, message = notStarted ?? "Started." };
         }
 

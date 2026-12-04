@@ -2,7 +2,8 @@
 # FunscriptToolbox in Docker (see README.md): the subtitles server on the folder mounted on /work.
 # - First start (no configuration in /work): the configuration files and the workflow folders are created there (the 'installation'
 #   verb), nothing already there is replaced.
-# - Without arguments: the subtitles server (web UI on port 5055). With arguments: FunscriptToolbox with them (ex. 'as.cfs -i ...').
+# - Without arguments: the subtitles server (web UI on the port FSTB_PORT, 5055 in the image). With arguments: FunscriptToolbox with
+#   them (ex. 'as.cfs -i ...').
 set -e
 
 # (no folder of the host mounted on /work: everything would be written in the container, and lost with it)
@@ -34,12 +35,18 @@ if [ ! -f "$CONFIG" ]; then
 fi
 
 if [ "$#" -eq 0 ]; then
+    case "$FSTB_PORT" in
+        ''|*[!0-9]*)
+            echo "Error: FSTB_PORT (the port of the web page) must be a number, ex. 5055 (it is '$FSTB_PORT')." >&2
+            exit 1
+            ;;
+    esac
     set -- subtitles.create \
         --config "./$CONFIG" \
         --recursive \
         --verbose \
         --autovseq \
-        --runasserver '*:5055' \
+        --runasserver "*:$FSTB_PORT" \
         '*.mp4' '*.vseq'
 fi
 exec /app/FunscriptToolbox "$@"

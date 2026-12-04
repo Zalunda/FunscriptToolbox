@@ -73,7 +73,7 @@ Without it, everything works, but Whisper (the transcription on your computer) i
 
 1. Install the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
    (Docker Desktop on Windows: already included, with a recent NVIDIA driver).
-2. In `docker-compose.yml`, remove the `#` in front of the `deploy:` lines (or add `--gpus all` to the `docker run` command).
+2. In `docker-compose.yml`, remove the `#` in front of `runtime: nvidia` (or add `--gpus all` to the `docker run` command).
 3. On the web page, choose `nvidia` for *What decodes the videos?*.
 
 AMD / Intel graphic cards are not used in Docker.
@@ -89,7 +89,8 @@ docker compose run --rm funscripttoolbox as.cfs -i "Staging/my-scene.srt" -o "St
 ## Limits
 
 - No *Open folder* button on the web page: the subtitles are next to the videos, in your folder.
-- Another port: change the left part of `5055:5055`, ex. `8080:5055`, then open http://localhost:8080/.
+- Another port: in `docker-compose.yml`, change `FSTB_PORT: &port 5055` (ex. `FSTB_PORT: &port 8080`, the only place), then open
+  http://localhost:8080/. With the single command: `-e FSTB_PORT=8080 -p 8080:8080` instead of `-p 5055:5055`.
 - From another computer: http://&lt;the name or IP of this computer&gt;:5055/.
 
 ## Build the image yourself

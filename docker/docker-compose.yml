@@ -1,28 +1,24 @@
-# FunscriptToolbox in Docker: the subtitles server, web UI on http://<this machine>:5055 (see README.md).
+# FunscriptToolbox in Docker: the subtitles server, web UI on http://<this machine>:5055 (see README.md; another port: FSTB_PORT below).
 # Start: 'docker compose up -d' in this folder. Update: 'docker compose pull' then 'docker compose up -d'.
 services:
   funscripttoolbox:
     image: ghcr.io/zalunda/funscripttoolbox:latest
     container_name: funscripttoolbox
     restart: unless-stopped
+    # runtime: nvidia # Expose NVIDIA GPUs
     init: true
     tty: true
+    environment:
+      # The port of the web page (http://<this machine>:<port>/); to change it, only here (also used below, by '*port')
+      FSTB_PORT: &port 5055
     ports:
-      - "5055:5055"
+      - target: *port
+        published: *port
     volumes:
       # [TO CHANGE] Your root folder: the videos (in the workflow folders) and the configuration (created there on the first start).
-      - /path/to/your/FSTB-CreateSubtitles2025:/work
+      - /path/to/your/root-folder-videos:/work
       # ffmpeg, Whisper and the data of the application (managed by Docker, kept when the image is updated)
       - fstb-data:/fstb
-    # (the application runs as the owner of your folder: the files it writes there are yours)
-    # (an NVIDIA graphic card: needs the NVIDIA Container Toolkit on the host; then choose 'nvidia' to 'What decodes the videos?')
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: all
-    #           capabilities: [gpu]
 
 volumes:
   fstb-data:

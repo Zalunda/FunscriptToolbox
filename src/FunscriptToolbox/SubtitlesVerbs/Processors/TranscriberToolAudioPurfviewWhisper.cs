@@ -26,6 +26,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             @"^\s*(?<Percent>\d+)%\s*\|\s*(?<Done>\d+)/(?<Total>\d+)\s*\|\s*(?<Elapsed>[\d:]+)<<(?<Remaining>[\d:]+)\s*\|\s*(?<Speed>.*?)\s*$",
             RegexOptions.Compiled);
 
+        // (the codes for a terminal in its output, ex. on Linux, before each progress line, the same text for the title of the window:
+        //  'ESC ]0; 61% | ... BEL'; also the colors / moves of the cursor: 'ESC [ ... letter')
+        private static readonly Regex rs_terminalCodesRegex = new Regex(
+            @"\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)|\x1B\[[0-9;?]*[A-Za-z]",
+            RegexOptions.Compiled);
+
         private const string ToolName = "PurfviewWhisper";
 
         public TranscriberToolAudioPurfviewWhisper()
@@ -111,7 +117,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
 
                     // Construct command-line arguments for transcription
                     var arguments = new StringBuilder();
-                    arguments.Append($" --model {this.Model}");
+                    // (in lowercase, like its folder in '_models': on Linux, faster-whisper looks for 'faster-whisper-<model>' with the case given)
+                    arguments.Append($" --model {WhisperInstaller.ModelName(this.Model)}");
                     if (transcription.Language != null)
                         arguments.Append($" --language {transcription.Language.ShortName}");
                     arguments.Append($" --task transcribe");
@@ -143,17 +150,18 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     ITaskNode runNode = null; // (the task of the tool: the output is received on another thread)
                     void dataHandler(object s, DataReceivedEventArgs e)
                     {
-                        logs.AppendLine(e.Data);
-                        errorMessageIfJsonMissing.AppendLine(e.Data);
+                        var line = e.Data == null ? null : rs_terminalCodesRegex.Replace(e.Data, string.Empty);
+                        logs.AppendLine(line);
+                        errorMessageIfJsonMissing.AppendLine(line);
 
-                        var match = Regex.Match(e.Data ?? string.Empty, "Starting.*:.*-(?<Index>\\d+).wav$", RegexOptions.IgnoreCase);
+                        var match = Regex.Match(line ?? string.Empty, "Starting.*:.*-(?<Index>\\d+).wav$", RegexOptions.IgnoreCase);
                         if (match.Success)
                         {
                             currentFileIndex = int.Parse(match.Groups["Index"].Value) + 1;
                         }
 
                         // Progress lines of the tool, ex. "  2% |  126/5384 | 00:01<<01:17 | 68.03 audio seconds/s" (seconds of audio done / total)
-                        var progressMatch = rs_progressRegex.Match(e.Data ?? string.Empty);
+                        var progressMatch = rs_progressRegex.Match(line ?? string.Empty);
                         if (progressMatch.Success && runNode != null)
                         {
                             runNode.SetProgress(int.Parse(progressMatch.Groups["Percent"].Value), 100, "%");
@@ -169,7 +177,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                             audios.Length == 1
                             ? "all"
                             : $"{currentFileIndex}/{audios.Length}",
-                            e.Data);
+                            line);
                     }
                     process.ErrorDataReceived += dataHandler;
                     process.OutputDataReceived += dataHandler;
