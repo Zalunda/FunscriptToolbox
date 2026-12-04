@@ -243,7 +243,18 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 "// Your own changes (see the comment at the top of the '.override.config'). Also written by the web UI ('Config' tab of a step):" + Environment.NewLine
                 + "// the comments are not kept, the file before the last change is in '.bak'.");
             File.WriteAllText(filePath, text, new System.Text.UTF8Encoding(true));
+            NotifyConfigFileWritten(filePath);
         }
+
+        /// <summary>
+        /// A configuration file written (or deleted) by the application itself: the full path of the file, after the change. Taken like an
+        /// event of the watcher of the configuration files (see subtitles.create), which doesn't always get one (ex. Docker on Windows: a
+        /// folder of the host mounted in the container).
+        /// </summary>
+        internal static event Action<string> ConfigFileWritten;
+
+        /// <summary>See ConfigFileWritten: to call after the application wrote (or deleted) a configuration file.</summary>
+        internal static void NotifyConfigFileWritten(string filePath) => ConfigFileWritten?.Invoke(Path.GetFullPath(filePath));
 
         /// <summary>A short hash of the merged configuration (to know if the files changed since a scene loaded its configuration).</summary>
         private static string HashOfMergedConfig(string finalConfigText)

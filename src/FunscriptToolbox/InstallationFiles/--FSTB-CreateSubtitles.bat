@@ -7,6 +7,7 @@ set "path=[[FunscriptToolboxFolder]];%path%"
 echo --- subtitles.create ---
 "FunscriptToolbox.exe" ^
 		subtitles.create ^
+		--updateconfig ^
 		--config ".\--FSTB-SubtitleGenerator.config" ^
 		--recursive ^
 		--verbose ^

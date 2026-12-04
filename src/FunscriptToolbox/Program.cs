@@ -111,11 +111,12 @@ namespace FunscriptToolbox
                     args = new[]
                     {
                         "subtitles.create",
+                        "--updateconfig",
+                        "--config", ".\\--FSTB-SubtitleGenerator.config",
                         "--verbose",
                         "--recursive",
                         //"--skipupdate",
                         "--autovseq",
-                        "--config", ".\\--FSTB-SubtitleGenerator.config",
                         "--ui", "5055",
                         //"--openbrowser",
                         $"{prefix}.vseq",

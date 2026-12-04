@@ -6,6 +6,7 @@ export PATH="[[FunscriptToolboxFolder]]:$PATH"
 echo "--- subtitles.create ---"
 FunscriptToolbox \
 		subtitles.create \
+		--updateconfig \
 		--config "./--FSTB-SubtitleGenerator.config" \
 		--recursive \
 		--verbose \

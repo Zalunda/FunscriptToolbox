@@ -5,8 +5,23 @@
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <!-- The version of the application (ex. in the '.installation.json' of the configuration files): the one given to the build
+         ('-p:Version=3.4.0': the release workflow, Docker), otherwise the one of git describe, with the tags (see FstbVersionFromGit) -->
+    <FstbVersionGiven Condition="'$(Version)' != ''">true</FstbVersionGiven>
   </PropertyGroup>
+
+  <!-- No version given: the one of git describe, with the tags (ex. '4.0.0-alpha2-2-g100dfab', like a test build of the release workflow);
+       no git, or no tag: an error, the version has to be given ('-p:Version=...') -->
+  <Target Name="FstbVersionFromGit" BeforeTargets="GetAssemblyVersion" Condition="'$(FstbVersionGiven)' != 'true'">
+    <Exec Command="git describe --tags" WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_FstbGitDescribe" />
+      <Output TaskParameter="ExitCode" PropertyName="_FstbGitExitCode" />
+    </Exec>
+    <Error Condition="'$(_FstbGitExitCode)' != '0' or '$(_FstbGitDescribe)' == ''" Text="The version of the application: no '-p:Version=...' given, and 'git describe --tags' didn't give one (exit code $(_FstbGitExitCode)). Build with '-p:Version=&lt;version&gt;'." />
+    <PropertyGroup>
+      <Version>$(_FstbGitDescribe.Trim().TrimStart('v'))</Version>
+    </PropertyGroup>
+  </Target>
 
   <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('windows'))">
     <TargetFrameworks>net10.0-windows;net10.0</TargetFrameworks>

@@ -80,6 +80,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 File.Copy(path, path + ".bak", overwrite: true);
             }
             File.WriteAllText(path, text.Replace("\r\n", "\n").Replace("\n", newLine), new UTF8Encoding(hasBom));
+            SubtitleGeneratorConfigLoader.NotifyConfigFileWritten(path);
             return new { ok = true, message = $"Saved: '{Path.GetRelativePath(RootFolder, path)}'.", line = (int?)null };
         }
     }

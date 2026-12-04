@@ -172,6 +172,11 @@
   .cfsug { color: var(--warn); font-weight: 600; margin-left: 4px; }
   /* (where the choice made applies: All workflows / Workflow / Scene, see cfgChoiceWhere) */
   .cfwhere { font-size: 11px; font-weight: 600; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 0 6px; margin-left: 6px; }
+  /* (a choice made, closed: one line, the choice made after its name; a click opens it, a click on the name of an open one closes it) */
+  #flowPanel .cfchoice.cfclosed, #flowPanel .cfchoicehead { cursor: pointer; }
+  #flowPanel .cfchoice.cfclosed:hover { background: var(--row-hover); }
+  .cfcaret { display: inline-block; width: 14px; color: var(--muted); }
+  .cfchosen { margin-left: 10px; padding: 1px 8px; border-radius: 4px; background: var(--row-sel); font-weight: 600; }
   .pkdlg select[data-chlevel] { max-width: 100%; }
   #flowPanel .cfnote { color: var(--accent); margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #flowPanel .cfmeta .cfref { color: var(--wait); }
@@ -1804,7 +1809,9 @@
   // In the 'Flow' tab of a scene, the right pane is the Flow panel (switches, help, inspector of the clicked box) instead of the tree
   function isFlowMode() {
     var n = selectedId != null ? state.byId[selectedId] : null;
-    return !reportView && activeTab === "Flow" && n && n.parentId == null && n.kind !== "General";
+    // (a boolean: the selected node gone (ex. its scene removed by a Rescan) gave 'undefined', and classList.toggle("flowmode", undefined)
+    //  flipped the class at each refresh: the right pane flashed between the tree and the Flow panel)
+    return !!(!reportView && activeTab === "Flow" && n && n.parentId == null && n.kind !== "General");
   }
 
   // Only the tasks of the selected scene (the list of the scenes is above)
@@ -2657,7 +2664,8 @@
   /// show: "all", "overrides" (written in an override file / a shortcut) or "user" (written in a .override.user.config)
   /// rows: the values shown (path -> where they are), lists: the lists merged by key / dictionaries shown (path -> where they are),
   /// listItems: their items / keys (path -> { list, key }), edit: the value (or the change of a list) being changed, notice: the result of the last change
-  var flowConfig = { sceneId: null, key: null, data: null, dataId: 0, loading: false, open: {}, search: "", defaults: true, show: "all", rows: {}, lists: {}, listItems: {}, edit: null, notice: null };
+  // (openChoices: the choices made shown open, by their id (a choice made: one line, its choice; a click opens it, see cfgChoiceBlock))
+  var flowConfig = { sceneId: null, key: null, data: null, dataId: 0, loading: false, open: {}, openChoices: {}, search: "", defaults: true, show: "all", rows: {}, lists: {}, listItems: {}, edit: null, notice: null };
   // (a choice: its configuration, see SceneConfigView.FindRunningWorker)
   function isConfigKey(key) { return /^w\d+$/.test(key || "") || /^choice:/.test(key || "") || key === CFG_ALL; }
   // (no box selected in the graph: the whole configuration of the scene, all its steps, read-only; see SceneConfigView.WholeConfigKey)
@@ -3395,16 +3403,24 @@
     var ci = cfgChoiceInfo(d);
     return ci ? cfgChoiceBlock(ci, key.substring("choice:".length)) : "";
   }
-  /// The block of a choice: its name, a button per choice, the file to write in (its own level kept, by choice: flowConfig.chooseLevels)
+  /// The block of a choice: its name, a button per choice, the file to write in (its own level kept, by choice: flowConfig.chooseLevels).
+  /// A choice made: one line (its name, where it applies, the choice made), opened with a click (flowConfig.openChoices), closed with a
+  /// click on its name or once another one is chosen
   function cfgChoiceBlock(ci, choiceId) {
     if (!ci.levels.length) return "";
     var kept = (flowConfig.chooseLevels || {})[choiceId];
     var level = kept && ci.levels.some(function (l) { return l.level === kept; }) ? kept : ci.level;
     var attr = 'data-cfchoice="' + esc(choiceId) + '" ';
     var where = cfgChoiceWhere(ci);
-    return '<div class="cfchoice"><div title="' + esc("Only the steps of the choice made run. The settings of each choice: in 'Choices' of the choice (its diamond).") + '">' +
-      '<b>◇ ' + esc(ci.label) + '</b>' + (ci.selected ? "" : ' <span class="cfsug">nothing chosen yet</span>') +
-      (where.text ? ' <span class="cfwhere" title="' + esc(where.tip) + '">' + esc(where.text) + '</span>' : '') + '</div>' +
+    var whereHtml = where.text ? ' <span class="cfwhere" title="' + esc(where.tip) + '">' + esc(where.text) + '</span>' : '';
+    if (ci.selected && !flowConfig.openChoices[choiceId])
+      return '<div class="cfchoice cfclosed" data-cfchoiceopen="' + esc(choiceId) + '" title="' + esc((where.tip ? where.tip + "\n" : "") + "Click to change it") + '">' +
+        '<div><span class="cfcaret">&#9656;</span><b>◇ ' + esc(ci.label) + '</b>' + whereHtml +
+        '<span class="cfchosen">' + esc(ci.selected.label) + '</span></div></div>';
+    return '<div class="cfchoice"><div' + (ci.selected ? ' class="cfchoicehead" data-cfchoiceclose="' + esc(choiceId) + '"' : '') +
+      ' title="' + esc("Only the steps of the choice made run. The settings of each choice: in 'Choices' of the choice (its diamond)." + (ci.selected ? "\nClick to close it" : "")) + '">' +
+      (ci.selected ? '<span class="cfcaret">&#9662;</span>' : '') +
+      '<b>◇ ' + esc(ci.label) + '</b>' + (ci.selected ? "" : ' <span class="cfsug">nothing chosen yet</span>') + whereHtml + '</div>' +
       '<div class="cfchoicebtns">' + cfgChoiceButtons(ci, "data-cfchoose", false, null, attr) + '</div>' +
       '<div class="cfedrow"><span class="cfedlbl">Written in</span>' + cfgChoiceLevelSelect(ci, level, attr + "data-cfchooselevel") + '</div></div>';
   }
@@ -3675,6 +3691,8 @@
       .then(function (r) { return r.ok ? r.json() : r.text().then(function (t) { return { error: t || ("HTTP " + r.status) }; }); })
       .then(function (res) {
         if (res.error) { done({ text: res.error, warn: true }, null); return; }
+        // (chosen: shown closed again, the choice made on its line)
+        delete flowConfig.openChoices[choiceId];
         // (the whole configuration: read again (the answer is the configuration of the choice only))
         done({ text: "Saved in " + level + " (" + res.file + ")." + (res.warning ? " " + res.warning : ""), warn: !!res.warning }, whole ? null : res.config);
         if (whole) loadFlowConfig(true);
@@ -3696,6 +3714,7 @@
       pendingConfigAction = null;
     }
     var sig = [flowConfig.dataId, flowConfig.loading, flowConfig.show, flowConfig.defaults, flowConfig.docs, flowConfig.search, Object.keys(flowConfig.open).sort().join("|"),
+      Object.keys(flowConfig.openChoices).sort().join("|"),
       ed ? [ed.path, ed.level, ed.shared, ed.isNull, ed.busy, ed.error, ed.obj, ed.newType, ed.copyFrom].join("|") : "", flowConfig.notice ? flowConfig.notice.text : "", !!flowConfig.sourcesOpen].join("§");
     if (body._cfgSig === sig && body.querySelector(".cftree")) return;
     body._cfgSig = sig;
@@ -4287,6 +4306,14 @@
         // The selected scene was started again ('Rescan'): its tasks are new, the same scene is selected again
         if (selectedId != null && !state.byId[selectedId] && selectedRootName != null) {
           var again = state.roots.filter(function (r) { return r.name === selectedRootName; })[0];
+          // (moved to another folder, ex. from 'Staging' to 'ManualHQWorkflow-G4', then found by a Rescan: its name starts with its new
+          //  folder; the same scene folder and file name, only when there is one)
+          if (!again) {
+            var sceneTail = function (name) { return (name || "").split(/[\\/]/).slice(-2).join("/").toLowerCase(); };
+            var tail = sceneTail(selectedRootName);
+            var moved = state.roots.filter(function (r) { return r.kind !== "General" && sceneTail(r.name) === tail; });
+            if (moved.length === 1) { again = moved[0]; selectedRootName = again.name; }
+          }
           if (again) {
             var oldSelectedId = selectedId;
             selectedId = again.id; detail = null; stickToBottom = true; lastVersion = -1;
@@ -4633,6 +4660,14 @@
     // 'Config' tab of a choice (◇): the step that runs, chosen with a click
     var chooseBtn = e.target.closest && e.target.closest("[data-cfchoose]");
     if (chooseBtn) { cfgChoose(chooseBtn.getAttribute("data-cfchoose"), chooseBtn.getAttribute("data-cfchoice")); return; }
+    // (a choice made: opened with a click on its line, closed with a click on its name)
+    var choiceOpen = e.target.closest && e.target.closest("[data-cfchoiceopen], [data-cfchoiceclose]");
+    if (choiceOpen) {
+      if (choiceOpen.hasAttribute("data-cfchoiceopen")) flowConfig.openChoices[choiceOpen.getAttribute("data-cfchoiceopen")] = true;
+      else delete flowConfig.openChoices[choiceOpen.getAttribute("data-cfchoiceclose")];
+      renderInspector();
+      return;
+    }
     // 'Config' tab: a list / a dictionary changed (+ / ⇅ / ✕, then Add / Move / Remove; ↶ on a removed item)
     var clbtn = e.target.closest && e.target.closest("[data-cladd], [data-clmove], [data-clremove], [data-clrevert], [data-clsave]");
     if (clbtn) {

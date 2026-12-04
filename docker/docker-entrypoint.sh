@@ -1,9 +1,9 @@
 #!/bin/sh
 # FunscriptToolbox in Docker (see README.md): the subtitles server on the folder mounted on /work.
-# - First start (no configuration in /work): the configuration files and the workflow folders are created there (the 'installation'
-#   verb), nothing already there is replaced.
-# - Without arguments: the subtitles server (web UI on the port FSTB_PORT, 5055 in the image). With arguments: FunscriptToolbox with
-#   them (ex. 'as.cfs -i ...').
+# - Without arguments: the subtitles server (web UI on the port FSTB_PORT, 5055 in the image), with '--updateconfig': at each start,
+#   the configuration files and the workflow folders are created in /work, or replaced by the ones of this version (the old ones kept
+#   in '.bak-<date>'; never the '.override.user.config'; see ConfigInstaller in the application).
+# - With arguments: FunscriptToolbox with them (ex. 'as.cfs -i ...').
 set -e
 
 # (no folder of the host mounted on /work: everything would be written in the container, and lost with it)
@@ -22,17 +22,7 @@ if [ "$(id -u)" = "0" ]; then
     fi
 fi
 
-CONFIG="--FSTB-SubtitleGenerator.config"
 cd /work
-
-if [ ! -f "$CONFIG" ]; then
-    echo "First start: '$CONFIG' is not in the folder mounted on /work, creating the configuration files there..."
-    TMP="$(mktemp -d)"
-    (cd "$TMP" && /app/FunscriptToolbox installation)
-    # (the configuration and the workflow folders; not the .sh scripts: they would start the application of the container)
-    (cd "$TMP/FSTB-CreateSubtitles2025" && find . -name '*.sh' -delete && cp -r --update=none . /work/)
-    rm -rf "$TMP"
-fi
 
 if [ "$#" -eq 0 ]; then
     case "$FSTB_PORT" in
@@ -42,7 +32,8 @@ if [ "$#" -eq 0 ]; then
             ;;
     esac
     set -- subtitles.create \
-        --config "./$CONFIG" \
+        --config "./--FSTB-SubtitleGenerator.config" \
+        --updateconfig \
         --recursive \
         --verbose \
         --autovseq \

@@ -1,6 +1,5 @@
 using CommandLine;
 using FunscriptToolbox.Properties;
-using FunscriptToolbox.SubtitlesVerbs;
 using log4net;
 using System;
 using System.IO;
@@ -19,7 +18,7 @@ namespace FunscriptToolbox.MotionVectorsVerbs
         [Verb("installation", aliases: new[] { "inst" }, HelpText = "Installation and creation of multiple 'use-case' folders.")]
         public class Options : OptionsBase
         {
-            [Option('o', "override", Required = false, HelpText = "Override files content, even if they exists", Default = false)]
+            [Option('o', "override", Required = false, HelpText = "Override the scripts (.bat / .sh), even if they exist (the configuration files: created / updated by '--FSTB-CreateSubtitles', see 'subtitles.create --updateconfig')", Default = false)]
             public bool OverrideFileContent { get; set; }
         }
 
@@ -40,13 +39,8 @@ namespace FunscriptToolbox.MotionVectorsVerbs
             CreateScriptUseCaseFolder("FSTB-CreateSubtitles2025", "--FSTB-GenericCmd", isWindows,
                 Resources.FSTB_GenericCmd_bat, Resources.FSTB_GenericCmd_sh);
 
-            CreateUseCaseFolder("FSTB-CreateSubtitles2025", "--FSTB-SubtitleGenerator", ".config", SubtitleGeneratorConfigExample.GetExample(), Encoding.UTF8);
-            CreateUseCaseFolder("FSTB-CreateSubtitles2025", "--FSTB-SubtitleGenerator", ".override.config", Resources.__FSTB_SubtitleGenerator_override, Encoding.UTF8);
-            CreateUseCaseFolder("FSTB-CreateSubtitles2025\\Staging", "--FSTB-SubtitleGenerator", ".override.config", Resources.__FSTB_SubtitleGenerator_Staging_override, Encoding.UTF8);
-            CreateUseCaseFolder("FSTB-CreateSubtitles2025\\ManualHQWorkflow", "--FSTB-SubtitleGenerator", ".override.config", Resources.__FSTB_SubtitleGenerator_ManualHQWorkflow_override, Encoding.UTF8);
-            CreateUseCaseFolder("FSTB-CreateSubtitles2025\\ManualHQWorkflow-G4", "--FSTB-SubtitleGenerator", ".override.config", Resources.__FSTB_SubtitleGenerator_ManualHQWorkflow_G4_override, Encoding.UTF8);
-            // (several speakers, 2D: choices of the scene now, 'speakers-choice' / 'video-choice' (a '[2D]' / '[Multi]' in a folder name))
-            CreateUseCaseFolder("FSTB-CreateSubtitles2025\\AutomaticHQWorkflow", "--FSTB-SubtitleGenerator", ".override.config", Resources.__FSTB_SubtitleGenerator_AutomaticHQWorkflow_override, Encoding.UTF8);
+            // (the configuration files and the workflow folders: created / updated by the script, 'subtitles.create --updateconfig', at each
+            //  start; see ConfigInstaller)
 
             CreateScriptUseCaseFolder("FSTB-PrepareScriptForRelease", "--FSTB-PrepareScriptForRelease", isWindows,
                 Resources.FSTB_PrepareScriptForRelease_bat, Resources.FSTB_PrepareScriptForRelease_sh);

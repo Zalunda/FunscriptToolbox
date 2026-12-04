@@ -694,6 +694,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             private static void RestoreFile(string filePath, string previousText)
             {
                 if (previousText == null) File.Delete(filePath); else File.WriteAllText(filePath, previousText, new System.Text.UTF8Encoding(true));
+                SubtitleGeneratorConfigLoader.NotifyConfigFileWritten(filePath);
             }
 
             private static readonly System.Text.RegularExpressions.Regex rs_itemIndex = new System.Text.RegularExpressions.Regex(@"^\[(\d+)\]");

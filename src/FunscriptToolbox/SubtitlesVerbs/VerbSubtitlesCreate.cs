@@ -38,6 +38,9 @@ namespace FunscriptToolbox.SubtitlesVerbs
             [Option("config", Required = true, HelpText = "Path to the main configuration file (e.g., 'FSTB.config').")]
             public string ConfigPath { get; set; }
 
+            [Option("updateconfig", Required = false, HelpText = "At the start, creates the configuration files next to --config, or replaces them with the ones of this version (the main configuration and the '.override.config' of the workflows; the old ones kept in '.bak-<date>'; never the '.override.user.config' / '.private.config'; a file deleted is not created again).", Default = false)]
+            public bool UpdateConfig { get; set; }
+
             [Option("ui", Required = false, HelpText = "The port of the web page that shows the progress (e.g., --ui 5056): all the videos are processed in parallel. Default: 5055 (or the port given with --runasserver).")]
             public int? UiPort { get; set; }
 
@@ -104,6 +107,23 @@ namespace FunscriptToolbox.SubtitlesVerbs
             if (r_options.Background && !r_options.IsBackgroundChild)
             {
                 return StartInBackground();
+            }
+            // (the configuration files of this version, before they are read; in the process that works, not the one that starts it in the
+            //  background)
+            if (r_options.UpdateConfig)
+            {
+                try
+                {
+                    Infra.ConfigInstaller.Update(
+                        r_options.ConfigPath,
+                        message => WriteInfo(message),
+                        message => WriteInfo(message, ConsoleColor.Yellow));
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    WriteError($"The configuration files can't be created / updated next to '{r_options.ConfigPath}': {ex.Message}");
+                    return 1;
+                }
             }
             return Task.Run<int>(() => ExecuteAsync()).Result;
         }
@@ -613,6 +633,10 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     webOutput.RequestWakeUp();
                 };
                 configWatcher.EnableRaisingEvents = true;
+                // (a file written by the application itself (the web UI): taken like an event of the watcher, which doesn't always get one,
+                //  ex. Docker on Windows; when it does too, nothing more: the folder is checked once, after the last change)
+                SubtitleGeneratorConfigLoader.ConfigFileWritten += OnConfigFileEvent;
+                using var configWrittenSubscription = new OnDispose(() => SubtitleGeneratorConfigLoader.ConfigFileWritten -= OnConfigFileEvent);
 
                 // The folders created in a workflow folder (a folder that has a .override.config) while the application runs: shown in the
                 // page ('Next step': once its files are copied there, '↻ Rescan'), until a scene is found in it. Only watched: nothing is
@@ -986,6 +1010,14 @@ namespace FunscriptToolbox.SubtitlesVerbs
             {
                 webServer.Dispose();
             }
+        }
+
+        /// <summary>Runs an action when disposed (ex. 'using var', an event unsubscribed at the end of a block).</summary>
+        private sealed class OnDispose : IDisposable
+        {
+            private readonly Action r_action;
+            public OnDispose(Action action) => r_action = action;
+            public void Dispose() => r_action();
         }
 
         /// <summary>A scene of the web UI mode: it can be started again by a 'Rescan' (when blocked).</summary>
