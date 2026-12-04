@@ -12,25 +12,15 @@ namespace FunscriptToolbox.AudioSyncVerbs
             this.Id = id;
             this.Files = files.ToArray();
 
-            var nbSamplesPerSecond = 0;
             var samples = new List<ushort>();
             var currentTime = TimeSpan.Zero;
             foreach (var file in this.Files)
             {
-                if (nbSamplesPerSecond == 0)
-                {
-                    nbSamplesPerSecond = file.AudioSignature.NbSamplesPerSecond;
-                }
-                else if (nbSamplesPerSecond != file.AudioSignature.NbSamplesPerSecond)
-                {
-                    throw new ArgumentException($"File '{file.Id}' has a NbSamplesPerSecond {file.AudioSignature.NbSamplesPerSecond} while first file had {nbSamplesPerSecond}. They should all have the same value.");
-                }
-
                 samples.AddRange(file.AudioSignature.UncompressedSamples);
                 file.StartTime = currentTime;
                 currentTime += file.Duration;
             }
-            MergedAudioSignature = AudioSignature.FromSamples(nbSamplesPerSecond, samples.ToArray());
+            MergedAudioSignature = AudioSignature.FromSamples(samples.ToArray());
         }
 
         public string Id { get; }

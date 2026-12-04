@@ -6,96 +6,47 @@ using System.IO.Compression;
 namespace FunscriptToolbox.Core
 {
     /// <summary>
-    /// How the samples of an audio signature (16 bits, the peaks of the audio, NbSamplesPerSecond: 120) are stored, by the 'Version'
-    /// of the signature:
-    /// - "1.0": gzip of the samples (2 bytes each, big-endian). Still read (the signatures made before).
-    /// - "2/[precision]/[rate]": a range coder with a small adaptive model (each value: its difference with the previous one; the
+    /// How the samples of an audio signature (16 bits, the peaks of the audio, AudioSignature.MaximumSamplingRate: 120 per second) are
+    /// stored, by the format of the signature (see AudioSignatureFormat):
+    /// - "1/GZ/120" (version 1, the old files): gzip of the samples (2 bytes each, big-endian). Only read (the signatures made before).
+    /// - "2/[scheme]/[rate]": a range coder with a small adaptive model (each value: its difference with the previous one; the
     ///   context: the level of the previous value and the size of the previous difference).
-    ///   - precision: 'LL' lossless; 'L4': the log2 of the value, in steps of 1/4 octave (~19%).
-    ///   - rate: the values stored per second, 120, 60 or 30; lower than NbSamplesPerSecond (that it divides): each one is the
-    ///     largest of its samples, and the samples between them are made again by a linear interpolation (back to NbSamplesPerSecond).
+    ///   - scheme: 'LL' lossless; 'L4': the log2 of the value, in steps of 1/4 octave (~19%).
+    ///   - rate: the values stored per second, 120, 60 or 30; lower than MaximumSamplingRate (that it divides): each one is the
+    ///     largest of its samples, and the samples between them are made again by a linear interpolation (back to MaximumSamplingRate).
     ///   Only these (tested); the code takes any count of steps per octave (Quantize), but fewer than 3 was never tested.
-    ///   Ex. "2/LL/120" (lossless, ~26% smaller than "1.0"), "2/L4/120" (~27% of "1.0"), "2/L4/60" (~14% of "1.0"). Tested: the
-    ///   offsets found by the synchronization are the same as with lossless signatures (also with a "1.0" one on the other side).
-    ///   Format: the count of samples (at NbSamplesPerSecond; 4 bytes, little-endian), then the bytes of the range coder (the one
+    ///   Ex. "2/LL/120" (lossless, ~26% smaller than version 1), "2/L4/120" (~27% of version 1), "2/L4/60" (~14% of version 1).
+    ///   Tested: the offsets found by the synchronization are the same as with lossless signatures (also with a version 1 one on
+    ///   the other side).
+    ///   Data: the count of samples (at MaximumSamplingRate; 4 bytes, little-endian), then the bytes of the range coder (the one
     ///   of LZMA).
+    /// Decompressed: always at MaximumSamplingRate.
     /// </summary>
     public static class AudioSignatureCodec
     {
-        public const string VersionGzip = "1.0";
-
-        /// <summary>The lossless version (for the signatures kept in memory).</summary>
-        public static string Lossless(int nbSamplesPerSecond) => $"2/LL/{nbSamplesPerSecond}";
-
-        /// <summary>The signature can't be read with this version (an exception that says why).</summary>
-        public static void Validate(string version, int nbSamplesPerSecond)
+        /// <param name="samples">At AudioSignature.MaximumSamplingRate.</param>
+        public static byte[] Compress(ushort[] samples, AudioSignatureFormat format)
         {
-            if (version != VersionGzip)
-                Parse(version, nbSamplesPerSecond);
-        }
-
-        public static bool IsLossless(string version, int nbSamplesPerSecond)
-        {
-            if (version == VersionGzip)
-                return true;
-            var format = Parse(version, nbSamplesPerSecond);
-            return format.Levels == 0 && format.Factor == 1;
-        }
-
-        public static byte[] Compress(ushort[] samples, int nbSamplesPerSecond, string version)
-        {
-            if (version == VersionGzip)
-                return GzipCodec.Compress(samples);
-            var format = Parse(version, nbSamplesPerSecond);
-            var values = format.Factor == 1 ? samples : Largest(samples, format.Factor);
-            if (format.Levels > 0)
-                values = Quantize(values, format.Levels);
+            if (!format.CanBeSaved)
+                throw new InvalidOperationException($"The audio signatures of format '{format}' are only read.");
+            var factor = format.SamplesPerValue;
+            var values = factor == 1 ? samples : Largest(samples, factor);
+            if (format.StepsPerOctave > 0)
+                values = Quantize(values, format.StepsPerOctave);
             return RangeCoderCodec.Compress(values, samples.Length);
         }
 
-        public static ushort[] Decompress(byte[] data, int nbSamplesPerSecond, string version)
+        /// <summary>The samples, at AudioSignature.MaximumSamplingRate.</summary>
+        public static ushort[] Decompress(byte[] data, AudioSignatureFormat format)
         {
-            if (version == VersionGzip)
+            if (format.Scheme == AudioSignatureScheme.GZ)
                 return GzipCodec.Decompress(data);
-            var format = Parse(version, nbSamplesPerSecond);
+            var factor = format.SamplesPerValue;
             var count = RangeCoderCodec.GetSampleCount(data);
-            var values = RangeCoderCodec.Decompress(data, (int)(((long)count + format.Factor - 1) / format.Factor));
-            if (format.Levels > 0)
-                values = Dequantize(values, format.Levels);
-            return format.Factor == 1 ? values : Interpolate(values, format.Factor, count);
-        }
-
-        /// <summary>The count of samples (without decoding them when the format says it).</summary>
-        public static int GetSampleCount(byte[] data, int nbSamplesPerSecond, string version)
-        {
-            if (version == VersionGzip)
-                return GzipCodec.Decompress(data).Length;
-            Parse(version, nbSamplesPerSecond);
-            return RangeCoderCodec.GetSampleCount(data);
-        }
-
-        /// <summary>A version of the family "2/[precision]/[rate]": Levels (0: lossless), Factor (the samples per stored value).</summary>
-        private static (int Levels, int Factor) Parse(string version, int nbSamplesPerSecond)
-        {
-            if (version == null)
-                throw new InvalidDataException("The audio signature has no version.");
-            var parts = version.Split('/');
-            if (parts.Length != 3 || parts[0] != "2")
-                throw new InvalidDataException($"Unknown version of audio signature '{version}' (made by a newer version of FunscriptToolbox?).");
-            // (only the ones tested: see the class)
-            int levels;
-            if (parts[1] == "LL")
-                levels = 0;
-            else if (parts[1] == "L4")
-                levels = 4;
-            else
-                throw new InvalidDataException($"Audio signature '{version}': unknown precision '{parts[1]}' (LL: lossless, L4: steps of 1/4 octave).");
-            var rate = parts[2] switch { "120" => 120, "60" => 60, "30" => 30, _ => 0 };
-            if (rate == 0)
-                throw new InvalidDataException($"Audio signature '{version}': unknown rate '{parts[2]}' (120, 60 or 30 values per second).");
-            if (nbSamplesPerSecond <= 0 || rate > nbSamplesPerSecond || nbSamplesPerSecond % rate != 0)
-                throw new InvalidDataException($"Audio signature '{version}': its rate ({rate}) must divide {nbSamplesPerSecond} (the samples per second).");
-            return (levels, nbSamplesPerSecond / rate);
+            var values = RangeCoderCodec.Decompress(data, (int)(((long)count + factor - 1) / factor));
+            if (format.StepsPerOctave > 0)
+                values = Dequantize(values, format.StepsPerOctave);
+            return factor == 1 ? values : Interpolate(values, factor, count);
         }
 
         /// <summary>The largest sample of each group of 'factor' samples (the peaks are kept).</summary>
@@ -141,22 +92,9 @@ namespace FunscriptToolbox.Core
             return result;
         }
 
+        /// <summary>Version 1 (only read).</summary>
         private static class GzipCodec
         {
-            public static byte[] Compress(ushort[] samples)
-            {
-                var bytes = new byte[samples.Length * 2];
-                for (var i = 0; i < samples.Length; i++)
-                {
-                    bytes[2 * i] = (byte)(samples[i] >> 8);
-                    bytes[2 * i + 1] = (byte)(samples[i] & 0xFF);
-                }
-                var memoryStream = new MemoryStream();
-                using (var gzipStream = new GZipStream(memoryStream, CompressionLevel.Optimal))
-                    gzipStream.Write(bytes, 0, bytes.Length);
-                return memoryStream.ToArray();
-            }
-
             public static ushort[] Decompress(byte[] data)
             {
                 var output = new MemoryStream();

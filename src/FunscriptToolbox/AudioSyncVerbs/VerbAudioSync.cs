@@ -99,7 +99,7 @@ namespace FunscriptToolbox.AudioSyncVerbs
         /// </summary>
         private void WarnIfNotSameVideo(AudioSignature used, string usedPath, AudioSignature other, string otherPath, CompareOptions compareOptions)
         {
-            if (other.Version == used.Version && other.CompressedSamples.AsSpan().SequenceEqual(used.CompressedSamples))
+            if (other.Format == used.Format && other.CompressedSamples.AsSpan().SequenceEqual(used.CompressedSamples))
                 return;
 
             WriteInfo($"    Comparing the audio signature of '{Path.GetFileName(otherPath)}' to the one used...");

@@ -9,12 +9,7 @@ namespace AudioSynchronization
     {
         public SamplesComparer(AudioSignature signatureA, AudioSignature signatureB, CompareOptions options)
         {
-            if (signatureA.NbSamplesPerSecond != signatureB.NbSamplesPerSecond)
-            {
-                throw new Exception($"NbSamplesPerSecond mismatch. First audio is: {signatureA.NbSamplesPerSecond}, second audio is: {signatureB.NbSamplesPerSecond}");
-            }
-
-            r_nbSamplesPerSecond = signatureA.NbSamplesPerSecond;
+            r_nbSamplesPerSecond = AudioSignature.MaximumSamplingRate;
             var nbSamplesOffsetForDiff = Math.Min(1, r_nbSamplesPerSecond / 20);
             r_samplesA = ComputeItems(nbSamplesOffsetForDiff, signatureA.UncompressedSamples);
             r_samplesB = ComputeItems(nbSamplesOffsetForDiff, signatureB.UncompressedSamples);

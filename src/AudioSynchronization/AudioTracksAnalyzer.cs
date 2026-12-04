@@ -10,11 +10,10 @@ namespace AudioSynchronization
 {
     public static class AudioTracksAnalyzer
     {
-        public static AudioSignature ExtractSignature(string filename, int nbSamplesPerSeconds = 120)
+        public static AudioSignature ExtractSignature(string filename)
         {
             return AudioSignature.FromSamples(
-                nbSamplesPerSeconds,
-                ExtractSamples(filename, nbSamplesPerSeconds).ToArray());
+                ExtractSamples(filename, AudioSignature.MaximumSamplingRate).ToArray());
         }
 
         /// <summary>The peaks of the first audio stream: ffmpeg gives its samples (16 bits, mono) on its standard output, read as they come.</summary>

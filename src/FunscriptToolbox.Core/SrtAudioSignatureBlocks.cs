@@ -10,20 +10,18 @@ namespace FunscriptToolbox.Core
     /// <summary>
     /// The blocks of a .srt that hide the audio signature of its video (like the one of a .funscript): after the end of the video (a
     /// player never shows them). The signature in base64, cut in pieces, one per block, each one '[n]' + its piece; the first one
-    /// starts with '[FunscriptToolboxAudioSignature v2/L4/60, 27 blocks]' (the version: how the samples are compressed, see
-    /// AudioSignatureCodec; the count of blocks), ex. '[FunscriptToolboxAudioSignature v2/L4/60, 27 blocks][1]PL4DAAAA...', then
-    /// '[2]Q0hBZ7mp...'. The samples per second: always 120 (like all the signatures, see AudioTracksAnalyzer).
+    /// starts with '[FunscriptToolboxAudioSignature v2/L4/60, 27 blocks]' (the format: how the samples are compressed, see
+    /// AudioSignatureFormat; the count of blocks), ex. '[FunscriptToolboxAudioSignature v2/L4/60, 27 blocks][1]PL4DAAAA...', then
+    /// '[2]Q0hBZ7mp...'.
     /// Read by SubtitleFile.FromSrtFile (the blocks taken out of the subtitles: SubtitleFile.AudioSignature), written by SaveSrt.
     /// </summary>
     public static class SrtAudioSignatureBlocks
     {
         private const string Key = "FunscriptToolboxAudioSignature";
         private static readonly Regex rs_header = new Regex(
-            @"^\[" + Key + @" v(?<version>[^,\]\s]+), (?<count>\d+) blocks?\](?<piece>.*)$",
+            @"^\[" + Key + @" v(?<format>[^,\]\s]+), (?<count>\d+) blocks?\](?<piece>.*)$",
             RegexOptions.Compiled);
         private static readonly Regex rs_piece = new Regex(@"^\[(?<part>\d+)\](?<data>[A-Za-z0-9+/]+={0,2})$", RegexOptions.Compiled);
-
-        private const int NbSamplesPerSecond = 120;
 
         /// <summary>The characters of base64 in each block (~27 blocks per hour of video with '2/L4/60').</summary>
         private const int CharactersPerBlock = 4000;
@@ -75,7 +73,7 @@ namespace FunscriptToolbox.Core
                 all.RemoveAt(headerIndex);
                 return all;
             }
-            var version = match.Groups["version"].Value;
+            var format = match.Groups["format"].Value;
             var count = int.Parse(match.Groups["count"].Value, CultureInfo.InvariantCulture);
 
             // The piece in the header, then the blocks '[n]piece' after it
@@ -107,7 +105,7 @@ namespace FunscriptToolbox.Core
             try
             {
                 var bytes = Convert.FromBase64String(string.Concat(Enumerable.Range(1, count).Select(p => pieces[p])));
-                var read = new AudioSignature(NbSamplesPerSecond, bytes, version);
+                var read = new AudioSignature(AudioSignatureFormat.Parse(format), bytes);
                 _ = read.UncompressedSamples; // (damaged: an error now, not when it's used)
                 signature = read;
             }
@@ -121,8 +119,8 @@ namespace FunscriptToolbox.Core
         /// <summary>The blocks of the signature, placed after the end of the video (its duration, from the signature) and of the last subtitle.</summary>
         public static IEnumerable<Subtitle> ToBlocks(AudioSignature signature, TimeSpan lastSubtitleEnd)
         {
-            if (signature.NbSamplesPerSecond != NbSamplesPerSecond)
-                throw new InvalidOperationException($"A signature of {signature.NbSamplesPerSecond} samples per second can't be saved in a .srt (only {NbSamplesPerSecond}).");
+            if (!signature.Format.CanBeSaved)
+                throw new InvalidOperationException($"The audio signatures of format '{signature.Format}' are only read (convert it with WithFormat first).");
             var text = Convert.ToBase64String(signature.CompressedSamples);
             var count = Math.Max(1, (text.Length + CharactersPerBlock - 1) / CharactersPerBlock);
             var end = TimeSpanMax(lastSubtitleEnd, signature.Duration);
@@ -136,7 +134,7 @@ namespace FunscriptToolbox.Core
                     new[]
                     {
                         part == 1
-                            ? string.Create(CultureInfo.InvariantCulture, $"[{Key} v{signature.Version}, {count} {(count == 1 ? "block" : "blocks")}][{part}]{data}")
+                            ? string.Create(CultureInfo.InvariantCulture, $"[{Key} v{signature.Format}, {count} {(count == 1 ? "block" : "blocks")}][{part}]{data}")
                             : string.Create(CultureInfo.InvariantCulture, $"[{part}]{data}")
                     });
                 start += rs_blockDuration;
