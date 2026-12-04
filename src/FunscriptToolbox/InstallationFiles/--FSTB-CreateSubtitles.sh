@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ScriptVersion:2.2
+# ScriptVersion:2.3
 
 export PATH="[[FunscriptToolboxFolder]]:$PATH"
 
@@ -12,6 +12,7 @@ FunscriptToolbox \
 		--verbose \
 		--autovseq \
 		--openbrowser \
+		--appupdate \
 		"*.mp4" "*.vseq"
 
 read -p "Press [Enter] to continue..."

@@ -34,5 +34,6 @@ if not exist "%CONFIG%" (
 		--verbose ^
 		--autovseq ^
 		--runasserver *:5055 ^
+		--appupdate ^
 		"*.mp4" "*.vseq"
 pause

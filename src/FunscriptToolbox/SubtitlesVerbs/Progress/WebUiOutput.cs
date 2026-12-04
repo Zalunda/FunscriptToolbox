@@ -70,6 +70,48 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// <summary>Downloads Whisper (the program, its model) in the background; its progress: in GetSetupInfo.</summary>
         public Func<object> DownloadWhisper { get; set; }
 
+        // ---- A new version of FunscriptToolbox (see AppUpdater): null when not possible (ex. in Docker) ----
+
+        /// <summary>The version of this application, the new one (if any), the download, for the page.</summary>
+        public Func<object> GetUpdateInfo { get; set; }
+
+        /// <summary>'⬆ &lt;version&gt;': downloaded, then installed once nothing runs (see RequestCloseForUpdate). Null: OK; otherwise, why not.</summary>
+        public Func<string> RequestUpdate { get; set; }
+
+        /// <summary>The update is not installed anymore ('Don't update').</summary>
+        public Action CancelUpdate { get; set; }
+
+        /// <summary>The closing mode is for an update: once nothing runs, the new version is installed and started (see AppUpdater).</summary>
+        public bool IsClosingForUpdate { get; private set; }
+
+        /// <summary>The update is downloaded and asked: the closing mode (each scene pauses at its next safe point), then installed.</summary>
+        internal void RequestCloseForUpdate()
+        {
+            lock (this.Gate)
+            {
+                if (IsClosing)
+                    return; // (already closing, ex. 'Close' of the user: no update)
+                IsClosing = true;
+                IsClosingForUpdate = true;
+                Touch();
+            }
+            r_requestReceived.Set();
+        }
+
+        /// <summary>'Don't update': the update is not installed (also leaves the closing mode it started).</summary>
+        internal void CancelUpdateRequest()
+        {
+            var isClosingForUpdate = false;
+            lock (this.Gate)
+            {
+                isClosingForUpdate = IsClosingForUpdate;
+            }
+            if (isClosingForUpdate)
+                CancelClose();
+            else
+                CancelUpdate?.Invoke();
+        }
+
         /// <summary>'Fix configuration' of a scene whose configuration can't be read: its configuration files (see ConfigFileFixer).</summary>
         internal Infra.ConfigFileFixer ConfigFiles { get; set; }
 
@@ -289,12 +331,18 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
 
         internal void RequestClose(bool force)
         {
+            var wasClosingForUpdate = false;
             lock (this.Gate)
             {
                 IsClosing = true;
                 IsForceClose |= force;
+                // ('Close' of the user while it waits to install an update: it only closes)
+                wasClosingForUpdate = IsClosingForUpdate;
+                IsClosingForUpdate = false;
                 Touch();
             }
+            if (wasClosingForUpdate)
+                CancelUpdate?.Invoke();
             r_requestReceived.Set();
         }
 
@@ -329,11 +377,20 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// <summary>Leaves the 'closing' mode (not possible after a force close).</summary>
         internal void CancelClose()
         {
+            var wasClosingForUpdate = false;
             lock (this.Gate)
             {
-                if (!IsForceClose) IsClosing = false;
+                if (!IsForceClose)
+                {
+                    IsClosing = false;
+                    // ('Don't update': the update is not installed)
+                    wasClosingForUpdate = IsClosingForUpdate;
+                    IsClosingForUpdate = false;
+                }
                 Touch();
             }
+            if (wasClosingForUpdate)
+                CancelUpdate?.Invoke();
         }
 
         /// <summary>True once for each 'Rescan' asked by the user.</summary>
@@ -621,6 +678,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     nowMs,
                     finished = IsFinished,
                     closing = IsClosing,
+                    // (the closing mode is for an update: installed once nothing runs, the page reloads by itself after)
+                    closingForUpdate = IsClosingForUpdate,
+                    update = GetUpdateInfo?.Invoke(),
                     canClose = AllowCloseFromPage,
                     server = IsServer,
                     pausedAll = IsPausedAll,

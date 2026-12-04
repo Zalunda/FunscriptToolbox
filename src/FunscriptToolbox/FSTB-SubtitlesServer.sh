@@ -36,6 +36,7 @@ fi
 		--verbose \
 		--autovseq \
 		--runasserver '*:5055' \
+		--appupdate \
 		"*.mp4" "*.vseq"
 
 read -p "Press [Enter] to continue..."

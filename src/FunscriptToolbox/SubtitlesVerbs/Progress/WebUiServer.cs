@@ -457,6 +457,20 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     r_output.CancelClose();
                     WriteResponse(context, 200, "text/plain", "OK");
                 }
+                else if (method == "POST" && path == "/api/update")
+                {
+                    // '⬆ <version>': the new version of FunscriptToolbox downloaded, then installed once nothing runs (closing mode), and the
+                    // application started again (see AppUpdater)
+                    if (r_output.RequestUpdate == null) { WriteResponse(context, 404, "text/plain", "Not possible here."); return; }
+                    var error = r_output.RequestUpdate();
+                    WriteResponse(context, error == null ? 200 : 409, "text/plain", error ?? "OK");
+                }
+                else if (method == "POST" && path == "/api/update/cancel")
+                {
+                    // 'Don't update' (also while it's downloaded: what is downloaded is kept)
+                    r_output.CancelUpdateRequest();
+                    WriteResponse(context, 200, "text/plain", "OK");
+                }
                 else if (method == "POST" && path == "/api/rescan")
                 {
                     r_output.RequestRescan();

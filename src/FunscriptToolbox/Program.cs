@@ -200,6 +200,8 @@ namespace FunscriptToolbox
             {
                 UpdateLog4NetFileNameIfAnotherProcessIsRunning();
                 Console.OutputEncoding = Encoding.UTF8;
+                // (the files replaced by the last update of the application: not in use anymore, deleted)
+                AppUpdater.CleanUpAfterUpdate();
 
                 rs_log.Info("Application started with arguments:");
                 foreach (var arg in args)

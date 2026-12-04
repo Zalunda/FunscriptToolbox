@@ -1,5 +1,5 @@
 @echo off
-REM ScriptVersion:2.2
+REM ScriptVersion:2.3
 
 set "path=[[FunscriptToolboxFolder]];%path%"
 
@@ -13,6 +13,7 @@ echo --- subtitles.create ---
 		--verbose ^
 		--autovseq ^
 		--openbrowser ^
+		--appupdate ^
 		"*.mp4" "*.vseq"
 pause
 REM Remove REM from the start of the next line to have a looping script (i.e. run tool, press space, run tool, ...)

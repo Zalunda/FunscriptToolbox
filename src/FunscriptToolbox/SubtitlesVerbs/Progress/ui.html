@@ -743,6 +743,8 @@
     <button id="wrongBtn" class="mini" style="display:none" title="The errors of all the scenes">&#9888; What went wrong</button>
     <button id="nextBtn" class="mini" style="display:none" title="What you need to do: the blocked scenes (and what they wait for), and the tasks asked by the workers">&#10140; What's next</button>
     <div class="spacer"></div>
+    <!-- (a new version of FunscriptToolbox: see renderUpdateButton) -->
+    <button id="updateBtn" class="mini" style="display:none"></button>
     <button id="keysBtn" class="mini" title="The API keys of the AI engines: set one in advance, replace one, test them (free)">&#128273; API keys</button>
     <!-- (the guide for a new user, on or off; checked again: from the start, see renderNextStep) -->
     <label id="guideOpt" class="topopt" title="The guide for a new user: the 'Next step' section, and the help of the Review editor (in this browser). Unchecked: hidden. Checked again: from the start (also for the workflows that already made subtitles)."><input type="checkbox" id="guideChk"> &#128129; Guide</label>
@@ -4298,6 +4300,8 @@
       clientOffset = s.nowMs - Date.now();
       state.prompts = s.prompts; state.locks = s.locks; state.finished = s.finished; state.closing = s.closing; state.pausedForClose = s.pausedForClose;
       state.canClose = s.canClose; state.server = s.server; state.pausedAll = s.pausedAll;
+      state.update = s.update; state.closingForUpdate = s.closingForUpdate;
+      if (s.closingForUpdate && window.fstTiming) window.fstTiming.saveBeforeUpdate();
       state.rescanning = s.rescanning; state.lastRescan = s.lastRescan; state.sceneReports = s.sceneReports; state.generalErrors = s.generalErrors;
       state.pausedScenes = s.pausedScenes || []; state.newFolders = s.newFolders || [];
       state.reloadPending = s.reloadPending || [];
@@ -4331,6 +4335,8 @@
       lastVersion = s.version;
     }, function () {
       isDisconnected = true;
+      // (closing for an update: the new version is installed and started, this page reloads when it answers)
+      if (state.closingForUpdate) { showUpdating(); return; }
       // (in closing mode, the application closes by itself when the last scene is finished)
       if (state.closing) { showClosed(); return; }
       var msg = $("finishedMsg");
@@ -5070,8 +5076,18 @@
       : "Closes FunscriptToolbox.";
     $("closingBox").style.display = closing ? "" : "none";
     var nbBusy = Math.max(0, nbActiveScenes - (state.pausedForClose || 0));
-    var text = "⏻ Closing: waiting for " + nbBusy + " scene(s) to finish their current step" + (state.pausedForClose ? " (" + state.pausedForClose + " paused)" : "");
+    // (closing for an update: 'Don't update' instead of 'Don't close', no 'Force close now': installed only once nothing runs)
+    var forUpdate = !!state.closingForUpdate;
+    var text = (forUpdate ? "⬆ Update to " + (state.update && state.update.latest) + ": waiting for " : "⏻ Closing: waiting for ") +
+      nbBusy + " scene(s) to finish their current step" + (state.pausedForClose ? " (" + state.pausedForClose + " paused)" : "");
     if (closing && $("closingText").textContent !== text) $("closingText").textContent = text;
+    var cancelText = forUpdate ? "Don't update" : "Don't close";
+    if ($("cancelCloseBtn").textContent !== cancelText) $("cancelCloseBtn").textContent = cancelText;
+    $("cancelCloseBtn").title = forUpdate
+      ? "The update is not installed: the paused scenes continue (what is downloaded is kept)"
+      : "Leave the closing mode: the paused scenes continue";
+    $("forceCloseBtn").style.display = forUpdate ? "none" : "";
+    renderUpdateButton();
     // 'Rescan': "Rescanning..." from the click until the server has listed the scenes again (it can take a few seconds)
     var rescanning = !!state.rescanning || Date.now() < rescanClickedUntil;
     if (state.rescanning) rescanClickedUntil = 0;   // (the server took it: its state is used from now on)
@@ -5099,6 +5115,59 @@
     isDisconnected = true;   // (if FunscriptToolbox is started again on this port, this tab reloads by itself)
     document.body.innerHTML = '<div class="empty">FunscriptToolbox is closed. You can close this tab (it will come back by itself if FunscriptToolbox is started again).</div>';
   }
+  function showUpdating() {
+    isDisconnected = true;   // (the new version answers on this port: this tab reloads by itself)
+    var version = state.update && state.update.latest ? " " + state.update.latest : "";
+    // (changes of the Review editor made in the last moment, not saved: the editor is kept, the page doesn't replace it)
+    if (window.fstTiming && window.fstTiming.saveBeforeUpdate()) {
+      var msg = $("finishedMsg");
+      if (msg) { msg.style.display = ""; msg.textContent = "FunscriptToolbox" + version + " is being installed. ⚠ The last changes of the Review editor are not saved."; }
+      return;
+    }
+    document.body.innerHTML = '<div class="empty">FunscriptToolbox' + esc(version) + ' is being installed: this page reloads by itself once it\'s started (if it doesn\'t, see the window of FunscriptToolbox, or its log).</div>';
+  }
+
+  // ---- A new version of FunscriptToolbox (not in Docker, see AppUpdater): '⬆ <version>' in the top bar, the details in its tooltip ----
+  function renderUpdateButton() {
+    var u = state.update, b = $("updateBtn");
+    // (none, or closing for it: the closing mode shows it)
+    if (!u || !u.latest || state.closingForUpdate) { b.style.display = "none"; return; }
+    var html, tip, cls = "mini";
+    var size = u.sizeMb != null ? " (" + u.sizeMb + " MB)" : "";
+    if (u.step === "downloading") {
+      html = '<span class="spin">&#8635;</span> ' + esc(u.latest) + (u.progress ? " &middot; " + esc(u.progress) : "");
+      tip = "FunscriptToolbox " + u.latest + ": downloading" + size + ", then installed once no scene is running.\nClick: don't install it.";
+    } else if (u.step === "failed") {
+      html = "&#9888; " + esc(u.latest);
+      tip = "The update to " + u.latest + " failed: " + u.error + "\nClick to try again.";
+    } else if (!u.canInstall) {
+      html = "&#11014; " + esc(u.latest);
+      tip = "FunscriptToolbox " + u.latest + " is available (this one: " + u.current + ").\nIt can't be installed from here: " + u.reason + ".\nClick: its page on GitHub.";
+    } else {
+      html = "&#11014; " + esc(u.latest);
+      cls += " primary";
+      tip = "FunscriptToolbox " + u.latest + " is available (this one: " + u.current + ").\nClick: downloaded" + size + ", then installed once no scene is running " +
+        "(they pause at their next safe point, like 'Close'), and FunscriptToolbox starts again. Your settings are kept.\nWhat's new: " + u.url;
+    }
+    b.style.display = "";
+    if (b._html !== html) { b.innerHTML = html; b._html = html; }
+    b.className = cls;
+    b.title = tip;
+  }
+  $("updateBtn").onclick = function () {
+    var u = state.update;
+    if (!u || !u.latest) return;
+    if (u.step === "downloading") {
+      if (window.confirm("Don't install FunscriptToolbox " + u.latest + "?\n\n(the download continues: it's kept for later)")) fetch("/api/update/cancel", { method: "POST" });
+      return;
+    }
+    if (!u.canInstall) { window.open(u.url, "_blank"); return; }
+    if (!window.confirm("Update FunscriptToolbox to " + u.latest + "? (this one: " + u.current + ")\n\nIt's downloaded now" + (u.sizeMb != null ? " (" + u.sizeMb + " MB)" : "") +
+      ". Then, once no scene is running (they pause at their next safe point, like 'Close'), it's installed and FunscriptToolbox starts again: this page reloads by itself.\n\n" +
+      "Your settings are kept. What's new: " + u.url)) return;
+    fetch("/api/update", { method: "POST" })
+      .then(function (r) { return r.ok ? null : r.text().then(function (t) { window.alert("Not updated: " + t); }); });
+  };
   $("closeBtn").onclick = function () {
     fetch("/api/exit", { method: "POST" }).then(function () { if (nbActiveScenes === 0) showClosed(); });
   };
@@ -11654,7 +11723,13 @@
     open: open, close: close,
     openViewer: function (sceneId, name, fullName) { open(sceneId, name, fullName, null, true); },
     // (read only, for the tests of the page: the view of the timeline [start ms, duration ms])
-    view: function () { return S ? [S.viewStart, S.viewDur] : null; }
+    view: function () { return S ? [S.viewStart, S.viewDur] : null; },
+    // (closing to install an update: the changes saved right away, at each poll, not at the next auto-save; the editor is lost with the
+    //  restart). Returns true when changes are still not saved.
+    saveBeforeUpdate: function () {
+      if (S && S.unsaved && !S.saving && !S.edgeDrag && !(S.readOnly && !S.metaOnly)) save(false);
+      return !!(S && S.unsaved);
+    }
   };
 })();
 </script>

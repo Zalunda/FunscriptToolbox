@@ -57,6 +57,9 @@ namespace FunscriptToolbox.SubtitlesVerbs
             public bool IsServer => RunAsServer != null;
 
             /// <summary>(internal) The copy started by --background.</summary>
+            [Option("appupdate", Required = false, HelpText = "Looks for a new version of FunscriptToolbox: the last stable release on GitHub, at the start, then every day ('⬆ Update' in the page, installed only when asked there; never in Docker, nor for a build of the developer). Without it: never looked for.", Default = false)]
+            public bool AppUpdate { get; set; }
+
             [Option("backgroundchild", Required = false, Hidden = true, Default = false)]
             public bool IsBackgroundChild { get; set; }
         }
@@ -347,6 +350,21 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 ConfigFiles = new Infra.ConfigFileFixer(r_options.ConfigPath)
             };
             IUserOutput output = webOutput;
+            // A new version of FunscriptToolbox: looked for at the start, then every day (not in Docker: a new image there, see
+            // docker/README.md). '⬆ <version>' in the page: downloaded, installed once nothing runs (the scenes pause at their next safe
+            // point, like 'Close'), and the application started again (see AppUpdater, and after the main loop). Only with --appupdate.
+            AppUpdater updater = null;
+            if (!IsInContainer && r_options.AppUpdate)
+            {
+                updater = new AppUpdater(
+                    webOutput.RequestCloseForUpdate,
+                    message => output.WriteInfo(message, null, false),
+                    message => output.WriteInfo(message, ConsoleColor.Yellow, false));
+                webOutput.GetUpdateInfo = updater.GetInfo;
+                webOutput.RequestUpdate = updater.RequestInstall;
+                webOutput.CancelUpdate = updater.CancelInstall;
+                updater.StartChecking();
+            }
             var webServer = new WebUiServer(webOutput, m_uiPort.Value, m_uiHost);
             webServer.Start();
             // (in Docker, the name of the machine is the one of the container: the page is on the port published by Docker)
@@ -369,6 +387,8 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 webServer.StartClientWatcher();
             }
 
+            int exitCode;
+            var isInstallingUpdate = false;
             try
             {
                 var ffmpegHelper = new FfmpegHelper(locks);
@@ -1004,12 +1024,17 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     webOutput.WaitForRequest(TimeSpan.FromMilliseconds(500));
                 }
 
-                return base.NbErrors;
+                exitCode = base.NbErrors;
+                isInstallingUpdate = updater != null && webOutput.IsClosingForUpdate && !webOutput.IsForceClose;
             }
             finally
             {
                 webServer.Dispose();
             }
+            // (the new version: installed now that nothing runs and the port of the page is free for it, then started with the same arguments)
+            return isInstallingUpdate
+                ? updater.InstallAndRestart(Program.EffectiveArguments ?? Environment.GetCommandLineArgs().Skip(1).ToArray(), r_options.IsBackgroundChild) ?? exitCode
+                : exitCode;
         }
 
         /// <summary>Runs an action when disposed (ex. 'using var', an event unsubscribed at the end of a block).</summary>

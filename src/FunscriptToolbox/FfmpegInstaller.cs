@@ -102,6 +102,9 @@ namespace FunscriptToolbox
 
         private static readonly HttpClient s_http = CreateHttpClient();
 
+        /// <summary>The client for the downloads of the application (with the 'User-Agent' that GitHub needs; ex. the updates, see AppUpdater).</summary>
+        internal static HttpClient Http => s_http;
+
         private static HttpClient CreateHttpClient()
         {
             // (the time to get an answer; a download that stalls: see DownloadFileAsync)
@@ -280,8 +283,12 @@ namespace FunscriptToolbox
             }
         }
 
-        /// <summary>Downloads a file, continued from its '.part' when there is one; a download that gets nothing for a minute stops.</summary>
-        private static async Task DownloadFileAsync(string url, string path, string label, Action<string, bool> info)
+        /// <summary>
+        /// Downloads a file, continued from its '.part' when there is one; a download that gets nothing for a minute stops.
+        /// (notFoundHint: what a '404 not found' can mean, in its error)
+        /// </summary>
+        internal static async Task DownloadFileAsync(string url, string path, string label, Action<string, bool> info,
+            string notFoundHint = "a version that can't be downloaded? see the setting 'FfmpegVersion'")
         {
             if (File.Exists(path))
                 return;
@@ -298,7 +305,7 @@ namespace FunscriptToolbox
                 return;
             }
             if (response.StatusCode == HttpStatusCode.NotFound)
-                throw new Exception($"'{url}' doesn't exist (a version that can't be downloaded? see the setting 'FfmpegVersion').");
+                throw new Exception($"'{url}' doesn't exist ({notFoundHint}).");
             if (!response.IsSuccessStatusCode)
                 throw new Exception($"'{url}' can't be downloaded: {(int)response.StatusCode} {response.ReasonPhrase}.");
             if (response.StatusCode != HttpStatusCode.PartialContent)
