@@ -28,7 +28,7 @@ It runs a little slower than the Windows version (mostly the scan of the videos,
 ### Or with a single command
 
 ```
-docker run -d --name funscripttoolbox --init -t --restart unless-stopped -p 5055:5055 -v "C:/FSTB-CreateSubtitles2025:/work" -v fstb-data:/fstb ghcr.io/zalunda/funscripttoolbox:latest
+docker run -d --name funscripttoolbox --init -t --restart unless-stopped -p 5055:5055 -e FSTB_EXTRA_ARGS=--appupdate -v "C:/FSTB-CreateSubtitles2025:/work" -v fstb-data:/fstb ghcr.io/zalunda/funscripttoolbox:latest
 ```
 
 ## The first start
@@ -52,6 +52,9 @@ The volume is kept when the image is updated. To download ffmpeg / Whisper again
 On Linux, the application runs as the owner of your folder: the files it creates there are yours.
 
 ## Update
+
+With `--appupdate` (in `FSTB_EXTRA_ARGS`, see [More options](#more-options)), the web page shows **⬆ &lt;version&gt;** when a new
+version is out (looked for at the start, then every day). It's not installed from the page: update the image.
 
 ```
 docker compose pull
@@ -84,6 +87,12 @@ Without it, everything works, but Whisper (the transcription on your computer) i
 3. On the web page, choose `nvidia` for *What decodes the videos?*.
 
 AMD / Intel graphic cards are not used in Docker.
+
+## More options
+
+`FSTB_EXTRA_ARGS` in `docker-compose.yml` (or `-e FSTB_EXTRA_ARGS=...` with `docker run`): more options for the application,
+separated by spaces (see `subtitles.create --help`; an option can't contain a space). By default: `--appupdate` (the page says when
+a new version is out); remove it to never look for one. Then `docker compose up -d` again.
 
 ## Other commands
 

@@ -5140,6 +5140,10 @@
     } else if (u.step === "failed") {
       html = "&#9888; " + esc(u.latest);
       tip = "The update to " + u.latest + " failed: " + u.error + "\nClick to try again.";
+    } else if (u.inContainer) {
+      html = "&#11014; " + esc(u.latest);
+      tip = "FunscriptToolbox " + u.latest + " is available (this one: " + u.current + ").\nIn Docker, update the image:\n  docker compose pull\n  docker compose up -d\n" +
+        "(with 'docker run': see the README of Docker)\nClick: what's new (its page on GitHub).";
     } else if (!u.canInstall) {
       html = "&#11014; " + esc(u.latest);
       tip = "FunscriptToolbox " + u.latest + " is available (this one: " + u.current + ").\nIt can't be installed from here: " + u.reason + ".\nClick: its page on GitHub.";

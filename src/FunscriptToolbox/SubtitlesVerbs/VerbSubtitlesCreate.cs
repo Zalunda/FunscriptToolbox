@@ -57,7 +57,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
             public bool IsServer => RunAsServer != null;
 
             /// <summary>(internal) The copy started by --background.</summary>
-            [Option("appupdate", Required = false, HelpText = "Looks for a new version of FunscriptToolbox: the last stable release on GitHub, at the start, then every day ('⬆ Update' in the page, installed only when asked there; never in Docker, nor for a build of the developer). Without it: never looked for.", Default = false)]
+            [Option("appupdate", Required = false, HelpText = "Looks for a new version of FunscriptToolbox: the last stable release on GitHub, at the start, then every day ('⬆ Update' in the page, installed only when asked there; never for a build of the developer; in Docker: only said, update the image). Without it: never looked for.", Default = false)]
             public bool AppUpdate { get; set; }
 
             [Option("backgroundchild", Required = false, Hidden = true, Default = false)]
@@ -350,16 +350,17 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 ConfigFiles = new Infra.ConfigFileFixer(r_options.ConfigPath)
             };
             IUserOutput output = webOutput;
-            // A new version of FunscriptToolbox: looked for at the start, then every day (not in Docker: a new image there, see
-            // docker/README.md). '⬆ <version>' in the page: downloaded, installed once nothing runs (the scenes pause at their next safe
-            // point, like 'Close'), and the application started again (see AppUpdater, and after the main loop). Only with --appupdate.
+            // A new version of FunscriptToolbox: looked for at the start, then every day. '⬆ <version>' in the page: downloaded, installed
+            // once nothing runs (the scenes pause at their next safe point, like 'Close'), and the application started again (see
+            // AppUpdater, and after the main loop); in Docker: only said (a new image, see docker/README.md). Only with --appupdate.
             AppUpdater updater = null;
-            if (!IsInContainer && r_options.AppUpdate)
+            if (r_options.AppUpdate)
             {
                 updater = new AppUpdater(
                     webOutput.RequestCloseForUpdate,
                     message => output.WriteInfo(message, null, false),
-                    message => output.WriteInfo(message, ConsoleColor.Yellow, false));
+                    message => output.WriteInfo(message, ConsoleColor.Yellow, false),
+                    IsInContainer);
                 webOutput.GetUpdateInfo = updater.GetInfo;
                 webOutput.RequestUpdate = updater.RequestInstall;
                 webOutput.CancelUpdate = updater.CancelInstall;

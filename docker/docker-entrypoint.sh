@@ -2,8 +2,9 @@
 # FunscriptToolbox in Docker (see README.md): the subtitles server on the folder mounted on /work.
 # - Without arguments: the subtitles server (web UI on the port FSTB_PORT, 5055 in the image), with '--updateconfig': at each start,
 #   the configuration files and the workflow folders are created in /work, or replaced by the ones of this version (the old ones kept
-#   in '.bak-<date>'; never the '.override.user.config'; see ConfigInstaller in the application).
-# - With arguments: FunscriptToolbox with them (ex. 'as.cfs -i ...').
+#   in '.bak-<date>'; never the '.override.user.config'; see ConfigInstaller in the application), and the options of
+#   FSTB_EXTRA_ARGS (ex. '--appupdate'; separated by spaces, an option can't contain one).
+# - With arguments: FunscriptToolbox with them (ex. 'as.cfs -i ...'; FSTB_EXTRA_ARGS not added).
 set -e
 
 # (no folder of the host mounted on /work: everything would be written in the container, and lost with it)
@@ -31,6 +32,8 @@ if [ "$#" -eq 0 ]; then
             exit 1
             ;;
     esac
+    # (FSTB_EXTRA_ARGS split on the spaces, without expanding a '*': 'set -f')
+    set -f
     set -- subtitles.create \
         --config "./--FSTB-SubtitleGenerator.config" \
         --updateconfig \
@@ -38,6 +41,8 @@ if [ "$#" -eq 0 ]; then
         --verbose \
         --autovseq \
         --runasserver "*:$FSTB_PORT" \
+        $FSTB_EXTRA_ARGS \
         '*.mp4' '*.vseq'
+    set +f
 fi
 exec /app/FunscriptToolbox "$@"

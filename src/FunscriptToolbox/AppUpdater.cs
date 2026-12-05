@@ -20,9 +20,10 @@ using System.Xml.Linq;
 namespace FunscriptToolbox
 {
     /// <summary>
-    /// A new version of FunscriptToolbox (the web UI of subtitles.create; not in Docker: a new image there, see docker/README.md):
-    /// - only with 'subtitles.create --appupdate' (in the scripts installed, '--FSTB-CreateSubtitles' / 'FSTB-SubtitlesServer': the user
-    ///   can remove it);
+    /// A new version of FunscriptToolbox (the web UI of subtitles.create):
+    /// - only with 'subtitles.create --appupdate' (in the scripts installed, '--FSTB-CreateSubtitles' / 'FSTB-SubtitlesServer', and in
+    ///   FSTB_EXTRA_ARGS of docker/docker-compose.yml: the user can remove it);
+    /// - in Docker: only said ('⬆ &lt;version&gt;': update the image, see DockerUpdateHint), never installed;
     /// - looked for at the start, then every day: the last release of GitHub that is not a prerelease (stable versions only);
     /// - '⬆ &lt;version&gt;' in the page: the package of the same kind as this one (the same system, 'full' / 'partial') is downloaded in
     ///   '.update\&lt;version&gt;' (next to the application: the same disk, the files are only renamed), checked (its size, its sha256) and unpacked;
@@ -66,6 +67,15 @@ namespace FunscriptToolbox
             var plus = version.IndexOf('+');
             return (plus >= 0 ? version.Substring(0, plus) : version).TrimStart('v');
         }
+
+        /// <summary>
+        /// The version compared with the releases: a build between two tags (ex. '3.2.0-15-gabc1234', the image ':edge') as the tag it
+        /// comes after ('3.2.0'; otherwise, as a prerelease, it would be older than it).
+        /// </summary>
+        private static string ComparableCurrentVersion => Regex.Replace(CurrentVersion, @"-\d+-g[0-9a-f]{7,}$", "", RegexOptions.IgnoreCase);
+
+        /// <summary>In Docker: how to update (the image, not the application in it).</summary>
+        private const string DockerUpdateHint = "update the image: 'docker compose pull', then 'docker compose up -d' (see the README of Docker)";
 
         /// <summary>Why this application is a build of the developer, never replaced by an update (null: a release).</summary>
         private static string DevelopmentBuildReason
@@ -200,6 +210,7 @@ namespace FunscriptToolbox
         private readonly Action<string> r_warn;
         private readonly string r_packageKind;
         private readonly string r_installImpossibleReason;
+        private readonly bool r_isInContainer;
 
         private string m_latestVersion;     // (only when it's newer than this one)
         private string m_releasePageUrl;
@@ -220,11 +231,18 @@ namespace FunscriptToolbox
         /// <param name="onReadyToInstall">Asked to install (downloaded, and the user asked for it): the closing mode, see WebUiOutput.RequestCloseForUpdate.</param>
         /// <param name="info">A message for the user (the General log).</param>
         /// <param name="warn">A problem for the user.</param>
-        public AppUpdater(Action onReadyToInstall, Action<string> info, Action<string> warn)
+        /// <param name="isInContainer">In Docker: a new version is only said (the image is updated, not the application in it).</param>
+        public AppUpdater(Action onReadyToInstall, Action<string> info, Action<string> warn, bool isInContainer)
         {
             r_onReadyToInstall = onReadyToInstall;
             r_info = info;
             r_warn = warn;
+            r_isInContainer = isInContainer;
+            if (isInContainer)
+            {
+                r_installImpossibleReason = $"in Docker, {DockerUpdateHint}";
+                return;
+            }
             try
             {
                 r_packageKind = ReadPackageKind(AppFolder);
@@ -278,7 +296,7 @@ namespace FunscriptToolbox
             {
                 var release = JObject.Parse(FfmpegInstaller.Http.GetStringAsync(LatestReleaseApiUrl).GetAwaiter().GetResult());
                 var version = ((string)release["tag_name"] ?? "").Trim().TrimStart('v');
-                var isNewer = CompareVersions(version, CurrentVersion) > 0;
+                var isNewer = CompareVersions(version, ComparableCurrentVersion) > 0;
                 var suffix = $"-{PackageSystem}-{r_packageKind}{PackageExtension}";
                 var asset = (release["assets"] as JArray ?? new JArray())
                     .OfType<JObject>()
@@ -308,7 +326,9 @@ namespace FunscriptToolbox
                     }
                 }
                 if (announce)
-                    Info($"FunscriptToolbox {version} is available (this one: {CurrentVersion}): '⬆ {version}' at the top of the page.");
+                    Info(r_isInContainer
+                        ? $"FunscriptToolbox {version} is available (this one: {CurrentVersion}): {DockerUpdateHint}."
+                        : $"FunscriptToolbox {version} is available (this one: {CurrentVersion}): '⬆ {version}' at the top of the page.");
             }
             catch (Exception ex)
             {
@@ -334,6 +354,7 @@ namespace FunscriptToolbox
                     sizeMb = m_assetSize > 0 ? Math.Round(m_assetSize / 1048576.0, 1) : (double?)null,
                     canInstall = reason == null,
                     reason,
+                    inContainer = r_isInContainer,
                     step = m_step.ToString().ToLowerInvariant(),
                     progress = m_progress,
                     error = m_error,

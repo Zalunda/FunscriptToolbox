@@ -11,6 +11,9 @@ services:
     environment:
       # The port of the web page (http://<this machine>:<port>/); to change it, only here (also used below, by '*port')
       FSTB_PORT: &port 5055
+      # More options for the application, separated by spaces (see 'subtitles.create --help'). '--appupdate': the page says when a new
+      # version is out (then update the image, see above); remove it to never look for one.
+      FSTB_EXTRA_ARGS: "--appupdate"
     ports:
       - target: *port
         published: *port
