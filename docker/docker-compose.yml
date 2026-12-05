@@ -19,7 +19,8 @@ services:
         published: *port
     volumes:
       # [TO CHANGE] Your root folder: the videos (in the workflow folders) and the configuration (created there on the first start).
-      - /path/to/your/root-folder-videos:/work
+      # Ex. C:\XYZ\SubtitlesCreation or /home/me/SubtitlesCreation (not changed: 'docker compose' refuses to start)
+      - [TO CHANGE]:/work
       # ffmpeg, Whisper and the data of the application (managed by Docker, kept when the image is updated)
       - fstb-data:/fstb
 
