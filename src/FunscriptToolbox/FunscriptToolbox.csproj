@@ -58,17 +58,17 @@
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
     </EmbeddedResource>
     <EmbeddedResource Include="SubtitlesVerbs\Progress\ui.html" LogicalName="FunscriptToolbox.SubtitlesVerbs.Progress.ui.html" />
-    <EmbeddedResource Include="InstallationFiles\--FSTB-PrepareScriptForRelease.bat" />
-    <EmbeddedResource Include="InstallationFiles\--FSTB-GenericCmd.bat" />
-    <EmbeddedResource Include="InstallationFiles\--FSTB-CreateSubtitles.bat" />
-    <EmbeddedResource Include="InstallationFiles\--FSTB-PrepareScriptForRelease.sh" />
-    <EmbeddedResource Include="InstallationFiles\--FSTB-GenericCmd.sh" />
-    <EmbeddedResource Include="InstallationFiles\--FSTB-CreateSubtitles.sh" />
-    <EmbeddedResource Include="InstallationFiles\--FSTB-VerifyDownloadedScripts.sh" />
+    <EmbeddedResource Include="InstallationFiles\_FSTB-PrepareScriptForRelease.bat" />
+    <EmbeddedResource Include="InstallationFiles\_FSTB-GenericCmd.bat" />
+    <EmbeddedResource Include="InstallationFiles\_FSTB-CreateSubtitles.bat" />
+    <EmbeddedResource Include="InstallationFiles\_FSTB-PrepareScriptForRelease.sh" />
+    <EmbeddedResource Include="InstallationFiles\_FSTB-GenericCmd.sh" />
+    <EmbeddedResource Include="InstallationFiles\_FSTB-CreateSubtitles.sh" />
+    <EmbeddedResource Include="InstallationFiles\_FSTB-VerifyDownloadedScripts.sh" />
   </ItemGroup>
 
   <ItemGroup>
-    <None Update="--FSTB-Installation.bat">
+    <None Update="_FSTB-Installation.bat">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Update="FSTB-SubtitlesServer.bat">

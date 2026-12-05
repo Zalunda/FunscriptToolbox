@@ -38,7 +38,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 ForceSplitOnComma = false
             });
 
-            // All engine should be overriden in --FSTB-SubtitleGenerator.override.txt
+            // All engine should be overriden in the '.override.config' of the main folder (InstallationFiles\*.override.txt)
             var defaultEngine = AddSharedObject("AIEngineNeedToBeOverriden", new AIEngineNeedToBeOverriden());
 
             // The transcription model of Google (another API than the other Gemini models, no batch mode): see TranscriberAudioFullAIGoogleTranscribe.

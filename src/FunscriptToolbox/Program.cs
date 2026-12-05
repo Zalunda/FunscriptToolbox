@@ -112,7 +112,7 @@ namespace FunscriptToolbox
                     {
                         "subtitles.create",
                         "--updateconfig",
-                        "--config", ".\\--FSTB-SubtitleGenerator.config",
+                        "--config", "_FSTB-SubtitleGenerator.config",
                         "--verbose",
                         "--recursive",
                         //"--skipupdate",
@@ -128,10 +128,10 @@ namespace FunscriptToolbox
                     Directory.CreateDirectory(@"InstallationTest");
                     Environment.CurrentDirectory = "InstallationTest";
                     new VerbInstallation(new VerbInstallation.Options() { OverrideFileContent = true }).Execute();
-                    File.Copy("--FSTB-SubtitleGenerator.private.config", @"FSTB-CreateSubtitles2025\--FSTB-SubtitleGenerator.private.config", true);
+                    File.Copy("_FSTB-SubtitleGenerator.private.config", @"FSTB-CreateSubtitles2025\_FSTB-SubtitleGenerator.private.config", true);
                     File.WriteAllText(
-                        @"FSTB-CreateSubtitles2025\--FSTB-SubtitleGenerator.override.config",
-                        File.ReadAllText(@"FSTB-CreateSubtitles2025\--FSTB-SubtitleGenerator.override.config")
+                        @"FSTB-CreateSubtitles2025\_FSTB-SubtitleGenerator.override.config",
+                        File.ReadAllText(@"FSTB-CreateSubtitles2025\_FSTB-SubtitleGenerator.override.config")
                             .Replace("//\"ApplicationFullPath\"", "\"ApplicationFullPath\"")
                             .Replace("[TOREPLACE-WITH-PathToPurfview]", "D:\\\\OthersPrograms\\\\SubtitleEditor\\\\Whisper"),
                         Encoding.UTF8);
@@ -152,7 +152,7 @@ namespace FunscriptToolbox
                         "--recursive",
                         "--skipupdate",
                         "--autovseq",
-                        "--config", ".\\--FSTB-SubtitleGenerator.config",
+                        "--config", "_FSTB-SubtitleGenerator.config",
                         "*.vseq", "*.mp4"
                     };
                     break;

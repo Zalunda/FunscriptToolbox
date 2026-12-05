@@ -7,7 +7,7 @@ echo "--- subtitles.create ---"
 FunscriptToolbox \
 		subtitles.create \
 		--updateconfig \
-		--config "./--FSTB-SubtitleGenerator.config" \
+		--config "_FSTB-SubtitleGenerator.config" \
 		--recursive \
 		--verbose \
 		--autovseq \

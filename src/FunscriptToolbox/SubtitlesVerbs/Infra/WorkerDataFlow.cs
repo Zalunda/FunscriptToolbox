@@ -119,8 +119,29 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     dataItems[key] = new { key, kind, name = id };
             }
 
-            // The choices (enabled): a diamond each; the steps that use the name a choice gives (OutputId) are linked to its diamond
+            // The choices (enabled): a diamond each; the steps that use the name a choice gives (OutputId) are linked to the tracks it can be
             var choices = Choice.GetChoices(config);
+
+            // The tracks that the name given by a choice (OutputId) can be: the track of the Step of each of its choices (the OutputId of another
+            // choice: its tracks), 'off' when it's not the one of the choice made (nothing chosen yet: all of them)
+            IEnumerable<(string id, bool off)> OutputCandidates(Choice choice, bool off, HashSet<Choice> seen)
+            {
+                if (!seen.Add(choice))
+                    yield break;
+                var chosen = choice.ChosenOption;
+                foreach (var option in (choice.Choices ?? Array.Empty<ChoiceOption>()).Where(c => !string.IsNullOrWhiteSpace(c?.Step)))
+                {
+                    var optionOff = off || option != chosen;
+                    var other = Choice.FindByOutputId(config, option.Step);
+                    if (other != null)
+                    {
+                        foreach (var candidate in OutputCandidates(other, optionOff, seen))
+                            yield return candidate;
+                    }
+                    else if (producedIds.Contains((DataKind.Track, option.Step)))
+                        yield return (option.Step, optionOff);
+                }
+            }
 
             for (var index = 0; index < workers.Length; index++)
             {
@@ -151,6 +172,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 {
                     var keys = new List<string>();
                     var viaAlias = new Dictionary<string, string>();   // key => the alias it was reached with
+                    var offKeys = new HashSet<string>();               // (a track a choice can give, not the one of the choice made)
                     if (input.Kind == DataKind.Sources)
                     {
                         // Same rule as the run: the transcription / translation with this id
@@ -159,14 +181,23 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                             AddData(kind, id);
                             keys.Add(DataKey(kind, id));
                         }
-                        // The name given by a choice (OutputId): its diamond (once, even if it's also matched by its own id)
+                        // The name given by a choice (OutputId): the tracks it can be (the diamond is before the steps it runs, see below),
+                        // the one of the choice made solid, the others 'off' (once, even if a track is also matched by its own id)
                         foreach (var choice in choices.Where(c => c.OutputId != null && MetadataAggregator.IsSourceMatch(input.Id, c.OutputId)))
                         {
-                            var choiceKey = DataKey(DataKind.Choice, choice.Id);
-                            if (!keys.Contains(choiceKey))
+                            foreach (var (id, off) in OutputCandidates(choice, false, new HashSet<Choice>()))
                             {
-                                keys.Add(choiceKey);
-                                viaAlias[choiceKey] = choice.OutputId;
+                                var trackKey = DataKey(DataKind.Track, id);
+                                AddData(DataKind.Track, id);
+                                if (!keys.Contains(trackKey))
+                                {
+                                    keys.Add(trackKey);
+                                    viaAlias[trackKey] = choice.OutputId;
+                                    if (off)
+                                        offKeys.Add(trackKey);
+                                }
+                                else if (!off)
+                                    offKeys.Remove(trackKey);   // (also the one of the choice made, through another of its choices)
                             }
                         }
                         if (keys.Count == 0)
@@ -187,33 +218,27 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                         var role = viaAlias.TryGetValue(key, out var aliasName)
                             ? (input.Role == null ? $"as '{aliasName}'" : $"{input.Role} (as '{aliasName}')")
                             : input.Role;
-                        edges.Add(new { from = key, to = workerKey, role });
+                        edges.Add(new { from = key, to = workerKey, role, off = offKeys.Contains(key) });
                     }
                 }
             }
 
-            // The diamonds: an arrow from the track of each step of its choices (or from the diamond of another choice, when a Step is its
-            // OutputId). The steps of the choice made: solid (its Step: 'chosen', AlsoRuns: 'runs with it'); the others: 'off', dashed.
-            // (a choice after the ones it uses: the page builds them in this order)
-            var ordered = new List<Choice>();
-            for (var pass = 0; pass < choices.Length && ordered.Count < choices.Length; pass++)
-            {
-                foreach (var choice in choices.Where(c => !ordered.Contains(c)))
-                {
-                    var usesOther = choice.AllSteps.Select(s => Choice.FindByOutputId(config, s)).Any(o => o != null && o != choice && !ordered.Contains(o));
-                    if (!usesOther || pass == choices.Length - 1)
-                        ordered.Add(choice);
-                }
-            }
-            foreach (var choice in ordered)
+            // The diamonds: before what they decide, an arrow to each step of its choices (it runs them or not; or to the diamond of another
+            // choice, when a Step is its OutputId). The steps of the choice made: solid (its Step: 'chosen', AlsoRuns: 'runs with it'); the
+            // others: 'off', dashed. (the steps that use the name it gives: from the tracks it can be, see OutputCandidates)
+            // A disabled choice: a diamond too (shown with the disabled steps: to enable it, tab 'Config'), all its arrows 'off' (it decides
+            // nothing: its steps run or not by their own Enabled), and the steps never get its OutputId from it (see 'choices' above).
+            var allChoices = (config?.Workers ?? Array.Empty<SubtitleWorker>()).OfType<Choice>().ToArray();
+            foreach (var choice in allChoices)
             {
                 var choiceKey = DataKey(DataKind.Choice, choice.Id);
-                var chosen = choice.ChosenOption;
+                var chosen = choice.Enabled ? choice.ChosenOption : null;
                 dataItems[choiceKey] = new
                 {
                     key = choiceKey,
                     kind = DataKind.Choice,
                     name = choice.Id,
+                    enabled = choice.Enabled,
                     label = choice.ShownName,
                     output = choice.OutputId,
                     selected = chosen?.Id,
@@ -226,25 +251,27 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 foreach (var step in choice.AllSteps)
                 {
                     var other = Choice.FindByOutputId(config, step);
-                    string from;
+                    var index = Array.FindIndex(workers, w => string.Equals(w.Id, step, StringComparison.Ordinal));
+                    string to;
                     if (other != null)
-                        from = DataKey(DataKind.Choice, other.Id);
-                    else if (producedIds.Contains((DataKind.Track, step)))
-                    {
-                        AddData(DataKind.Track, step);
-                        from = DataKey(DataKind.Track, step);
-                    }
+                        to = DataKey(DataKind.Choice, other.Id);
+                    else if (index >= 0)
+                        to = $"w{index}";
                     else
                         continue;
                     var inChoice = chosen != null && chosen.GetSteps().Contains(step, StringComparer.Ordinal);
                     var role = !inChoice ? null : step == chosen.Step ? "chosen" : "runs with it";
-                    edges.Add(new { from, to = choiceKey, role, off = !inChoice });
+                    edges.Add(new { from = choiceKey, to, role, off = !inChoice });
                 }
-                // (the other steps whose settings the choice changes (its Settings, a shared object they use): an arrow to them, 'settings')
+                // (the other steps whose settings the choice changes (its Settings, a shared object they use): an arrow to them, 'settings';
+                //  a disabled choice changes nothing: 'off', to the steps named in its Settings (TouchedSteps: only for the enabled ones))
+                var settingsSteps = choice.Enabled
+                    ? choice.TouchedSteps
+                    : new HashSet<string>((choice.Choices ?? Array.Empty<ChoiceOption>()).Where(c => c?.Settings != null).SelectMany(c => c.Settings.Keys), StringComparer.Ordinal);
                 for (var index = 0; index < workers.Length; index++)
                 {
-                    if (choice.TouchedSteps.Contains(workers[index].Id) && !choice.AllSteps.Contains(workers[index].Id, StringComparer.Ordinal))
-                        edges.Add(new { from = choiceKey, to = $"w{index}", role = "settings" });
+                    if (settingsSteps.Contains(workers[index].Id) && !choice.AllSteps.Contains(workers[index].Id, StringComparer.Ordinal))
+                        edges.Add(new { from = choiceKey, to = $"w{index}", role = "settings", off = !choice.Enabled });
                 }
             }
 
@@ -342,7 +369,16 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                         sections = Array.Empty<object>()
                     };
                 case DataKind.Choice:
-                    var choice = Choice.GetChoices(config).FirstOrDefault(c => c.Id == id);
+                    var choice = (config?.Workers ?? Array.Empty<SubtitleWorker>()).OfType<Choice>().FirstOrDefault(c => c.Id == id);
+                    if (choice != null && !choice.Enabled)
+                    {
+                        return new
+                        {
+                            title = $"choice '{id}'",
+                            note = "Disabled: it decides nothing, its steps run or not by their own Enabled. To use it: tab 'Config', Enabled.",
+                            sections = Array.Empty<object>()
+                        };
+                    }
                     var chosenOption = choice?.ChosenOption;
                     var otherOptions = (choice?.Choices ?? Array.Empty<ChoiceOption>()).Where(c => c != null && c != chosenOption).Select(c => $"'{Choice.Label(c)}'");
                     return new

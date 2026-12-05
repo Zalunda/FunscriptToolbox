@@ -119,28 +119,28 @@
   </resheader>
   <assembly alias="System.Windows.Forms" name="System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089" />
   <data name="FSTB-PrepareScriptForRelease_bat" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\InstallationFiles\--FSTB-PrepareScriptForRelease.bat;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
+    <value>..\InstallationFiles\_FSTB-PrepareScriptForRelease.bat;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
   </data>
   <data name="FSTB_CreateSubtitles_bat" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\InstallationFiles\--FSTB-CreateSubtitles.bat;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;Windows-1252</value>
+    <value>..\InstallationFiles\_FSTB-CreateSubtitles.bat;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;Windows-1252</value>
   </data>
   <data name="FSTB_GenericCmd_bat" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\InstallationFiles\--FSTB-GenericCmd.bat;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;Windows-1252</value>
+    <value>..\InstallationFiles\_FSTB-GenericCmd.bat;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;Windows-1252</value>
   </data>
   <data name="FSTB_VerifyDownloadedScripts_bat" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\InstallationFiles\--FSTB-VerifyDownloadedScripts.bat;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
+    <value>..\InstallationFiles\_FSTB-VerifyDownloadedScripts.bat;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
   </data>
   <data name="FSTB_CreateSubtitles_sh" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\InstallationFiles\--FSTB-CreateSubtitles.sh;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
+    <value>..\InstallationFiles\_FSTB-CreateSubtitles.sh;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
   </data>
   <data name="FSTB_GenericCmd_sh" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\InstallationFiles\--FSTB-GenericCmd.sh;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
+    <value>..\InstallationFiles\_FSTB-GenericCmd.sh;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
   </data>
   <data name="FSTB_PrepareScriptForRelease_sh" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\InstallationFiles\--FSTB-PrepareScriptForRelease.sh;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
+    <value>..\InstallationFiles\_FSTB-PrepareScriptForRelease.sh;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
   </data>
   <data name="FSTB_VerifyDownloadedScripts_sh" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\InstallationFiles\--FSTB-VerifyDownloadedScripts.sh;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
+    <value>..\InstallationFiles\_FSTB-VerifyDownloadedScripts.sh;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
   </data>
   <data name="TranscriberAudioFullSystemPrompt" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\SubtitlesVerbs\Prompts\TranscriberAudioFullSystemPrompt.txt;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
@@ -191,18 +191,18 @@
     <value>..\SubtitlesVerbs\Prompts\ValidateImageRequest.json;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
   </data>
   <data name="__FSTB_SubtitleGenerator_AutomaticHQWorkflow_override" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\InstallationFiles\--FSTB-SubtitleGenerator.AutomaticHQWorkflow.override.txt;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
+    <value>..\InstallationFiles\_FSTB-SubtitleGenerator.AutomaticHQWorkflow.override.txt;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
   </data>
   <data name="__FSTB_SubtitleGenerator_ManualHQWorkflow_G4_override" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\InstallationFiles\--FSTB-SubtitleGenerator.ManualHQWorkflow-G4.override.txt;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
+    <value>..\InstallationFiles\_FSTB-SubtitleGenerator.ManualHQWorkflow-G4.override.txt;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
   </data>
   <data name="__FSTB_SubtitleGenerator_ManualHQWorkflow_override" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\InstallationFiles\--FSTB-SubtitleGenerator.ManualHQWorkflow.override.txt;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
+    <value>..\InstallationFiles\_FSTB-SubtitleGenerator.ManualHQWorkflow.override.txt;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
   </data>
   <data name="__FSTB_SubtitleGenerator_override" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\InstallationFiles\--FSTB-SubtitleGenerator.override.txt;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;Windows-1252</value>
+    <value>..\InstallationFiles\_FSTB-SubtitleGenerator.override.txt;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;Windows-1252</value>
   </data>
   <data name="__FSTB_SubtitleGenerator_Staging_override" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\InstallationFiles\--FSTB-SubtitleGenerator.Staging.override.txt;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
+    <value>..\InstallationFiles\_FSTB-SubtitleGenerator.Staging.override.txt;System.String, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;utf-8</value>
   </data>
 </root>

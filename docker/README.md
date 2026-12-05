@@ -33,12 +33,15 @@ docker run -d --name funscripttoolbox --init -t --restart unless-stopped -p 5055
 
 ## The first start
 
-- The configuration files (`--FSTB-SubtitleGenerator.config`, ...) and the workflow folders (`Staging`, `ManualHQWorkflow`, ...)
-  are created in your folder, with `--FSTB-SubtitleGenerator.installation.json` (the list of what was installed).
+- The configuration files (`_FSTB-SubtitleGenerator.config`, ...) and the workflow folders (`Staging`, `ManualHQWorkflow`, ...)
+  are created in your folder, with `_FSTB-SubtitleGenerator.installation.json` (the list of what was installed).
 - ffmpeg is downloaded (once, about 350 MB on disk).
 - Then the web page guides you: **Next step** says what to do (where to put a video, the API keys, the download of Whisper, ...).
 
 Put your videos in a workflow folder of your folder (ex. `Staging`), then click **Rescan** on the web page.
+
+A configuration file you change yourself (not in the **Config** tab of the page): click **Rescan**, then **Reload all**. With Docker Desktop
+on Windows, the container is not told when a file of your folder changes.
 
 ## Where things are
 
@@ -63,12 +66,12 @@ docker compose up -d
 
 (with the single command: `docker pull ghcr.io/zalunda/funscripttoolbox:latest`, `docker rm -f funscripttoolbox`, then the `docker run` command again)
 
-At the start of a new version, its configuration files replace the ones in your folder (`--FSTB-SubtitleGenerator.config` and the
-`--FSTB-SubtitleGenerator.override.config` of each workflow folder): the old ones are kept next to them, as `.bak-<date>-<time>`.
-- Your own changes: in a `--FSTB-SubtitleGenerator.override.user.config` (what the **Config** tab of the web page writes): never
+At the start of a new version, its configuration files replace the ones in your folder (`_FSTB-SubtitleGenerator.config` and the
+`_FSTB-SubtitleGenerator.override.config` of each workflow folder): the old ones are kept next to them, as `.bak-<date>-<time>`.
+- Your own changes: in a `_FSTB-SubtitleGenerator.override.user.config` (what the **Config** tab of the web page writes): never
   replaced. A change made by hand in another file is in its `.bak-...` (the log says which ones): move it to a `.override.user.config`.
 - Your own workflow: in a folder with another name (ex. a copy of `ManualHQWorkflow` renamed): never replaced either.
-- A workflow folder you deleted is not created again (to get it back: remove its line in `--FSTB-SubtitleGenerator.installation.json`).
+- A workflow folder you deleted is not created again (to get it back: remove its line in `_FSTB-SubtitleGenerator.installation.json`).
 
 To test a version not released yet: `ghcr.io/zalunda/funscripttoolbox:edge` instead of `:latest` (the last test build, can be broken).
 

@@ -30,7 +30,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         [JsonProperty(Order = 12)]
         public bool ValidateModelNameInResponse { get; set; } = false;
 
-        [ConfigDoc("The name of the API key in '--FSTB-SubtitleGenerator.private.config' (ex. \"APIKeyGemini\"). null: no key (ex. a local server).\n" +
+        [ConfigDoc("The name of the API key in the '.private.config' next to the main configuration (ex. \"APIKeyGemini\"). null: no key (ex. a local server).\n" +
             "When the key is not in the private config, an AIEngineCollection skips this engine.")]
         [JsonProperty(Order = 13)]
         public string APIKeyName { get; set; }

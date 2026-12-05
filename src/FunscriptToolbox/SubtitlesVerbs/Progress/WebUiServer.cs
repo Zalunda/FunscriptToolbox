@@ -549,6 +549,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     if (info == null) { WriteResponse(context, 404, "text/plain", "Not possible here."); return; }
                     WriteJson(context, info);
                 }
+                else if (method == "GET" && path == "/api/movetargets")
+                {
+                    // 'Move to': the workflow folders (their names)
+                    var targets = r_output.GetMoveTargets?.Invoke();
+                    if (targets == null) { WriteResponse(context, 404, "text/plain", "Not possible here."); return; }
+                    WriteJson(context, targets);
+                }
                 else if (method == "POST" && path == "/api/setup/testkey")
                 {
                     // body { name, value } (value empty: the key saved): a free request to the provider
@@ -578,6 +585,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 {
                     // 'Reload': started again with its configuration read again, whatever its state (done by the main loop)
                     var ok = int.TryParse(path.Substring("/api/reload/".Length), out var nodeId) && r_output.RequestReload(nodeId);
+                    WriteResponse(context, ok ? 200 : 404, "text/plain", ok ? "OK" : "Unknown scene (or the application is closing).");
+                }
+                else if (method == "POST" && path.StartsWith("/api/move/"))
+                {
+                    // 'Move to': /api/move/<scene node id>?to=<workflow folder> (checked and done by the main loop: the result in the General log)
+                    var ok = int.TryParse(path.Substring("/api/move/".Length), out var nodeId) && r_output.RequestMove(nodeId, context.Request.QueryString["to"]);
                     WriteResponse(context, ok ? 200 : 404, "text/plain", ok ? "OK" : "Unknown scene (or the application is closing).");
                 }
                 else

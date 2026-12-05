@@ -21,7 +21,7 @@ namespace FunscriptToolbox
 {
     /// <summary>
     /// A new version of FunscriptToolbox (the web UI of subtitles.create):
-    /// - only with 'subtitles.create --appupdate' (in the scripts installed, '--FSTB-CreateSubtitles' / 'FSTB-SubtitlesServer', and in
+    /// - only with 'subtitles.create --appupdate' (in the scripts installed, '_FSTB-CreateSubtitles' / 'FSTB-SubtitlesServer', and in
     ///   FSTB_EXTRA_ARGS of docker/docker-compose.yml: the user can remove it);
     /// - in Docker: only said ('⬆ &lt;version&gt;': update the image, see DockerUpdateHint), never installed;
     /// - looked for at the start, then every day: the last release of GitHub that is not a prerelease (stable versions only);

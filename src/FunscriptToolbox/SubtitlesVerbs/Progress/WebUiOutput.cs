@@ -58,6 +58,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// <summary>The workflows, the API keys they use (present or not), Whisper.</summary>
         public Func<object> GetSetupInfo { get; set; }
 
+        /// <summary>Where a scene can be moved ('Move to'): the workflow folders (also the ones that run nothing, ex. to put scenes aside).</summary>
+        public Func<string[]> GetMoveTargets { get; set; }
+
         /// <summary>Tests an API key (name, value; value null: the saved one) with a free request of its provider.</summary>
         public Func<string, string, object> TestKey { get; set; }
 
@@ -465,6 +468,30 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
 
         /// <summary>The id of the first-level node (scene) that the user asked to reload, or null.</summary>
         public int? ConsumeReloadRequest() => r_reloadRequests.TryDequeue(out var id) ? id : (int?)null;
+
+        // ---- 'Move to' (a scene to another workflow folder): its folder renamed, then the scene started at its new place (a scene that
+        // runs / is on hold first ends at its next safe point). Checked and done by the main loop. ----
+
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(int SceneId, string Workflow)> r_moveRequests = new System.Collections.Concurrent.ConcurrentQueue<(int, string)>();
+
+        internal bool RequestMove(int rootNodeId, string workflow)
+        {
+            if (string.IsNullOrWhiteSpace(workflow))
+                return false;
+            lock (this.Gate)
+            {
+                if (IsClosing)
+                    return false;
+                if (!m_nodesById.TryGetValue(rootNodeId, out var node) || node.Parent != null || !m_roots.Contains(node))
+                    return false;
+            }
+            r_moveRequests.Enqueue((rootNodeId, workflow));
+            r_requestReceived.Set();
+            return true;
+        }
+
+        /// <summary>A scene that the user asked to move to another workflow folder (the name of the folder, from the page), or null.</summary>
+        public (int SceneId, string Workflow)? ConsumeMoveRequest() => r_moveRequests.TryDequeue(out var request) ? request : ((int, string)?)null;
 
         // ---- 'Redo this step' (the Flow inspector, on a step): what it produced is kept under another id, then the scene is started again ----
 

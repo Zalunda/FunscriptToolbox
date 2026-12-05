@@ -58,12 +58,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         private readonly SubtitleGeneratorContext r_context;
         private readonly string r_sceneFolder;
         private readonly string[] r_baseNames;
+        private readonly string r_configBaseName;
 
+        /// <param name="configPath">The main configuration (--config): its name starts the names of the configuration files of a folder.</param>
         /// <param name="containerFullPath">The video, or the .vseq of the parts.</param>
         /// <param name="videoFullPaths">The video(s) of the scene (the parts of a .vseq).</param>
-        public SceneFilesView(SubtitleGeneratorContext context, string containerFullPath, IEnumerable<string> videoFullPaths)
+        public SceneFilesView(SubtitleGeneratorContext context, string configPath, string containerFullPath, IEnumerable<string> videoFullPaths)
         {
             r_context = context;
+            r_configBaseName = Path.GetFileNameWithoutExtension(configPath);
             r_sceneFolder = Path.GetDirectoryName(Path.GetFullPath(containerFullPath));
             r_baseNames = new[] { containerFullPath }
                 .Concat(videoFullPaths ?? Array.Empty<string>())
@@ -71,6 +74,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
         }
+
+        /// <summary>A configuration file of a folder (ex. '&lt;main&gt;.override.user.config'), named after the main configuration.</summary>
+        private bool IsConfigFile(string name) => name.StartsWith(r_configBaseName + ".", StringComparison.OrdinalIgnoreCase);
 
         private class Entry
         {
@@ -158,7 +164,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 {
                     var name = Path.GetFileName(path);
                     var ofScene = r_baseNames.Any(b => name.StartsWith(b + ".", StringComparison.OrdinalIgnoreCase))
-                        || name.StartsWith("--FSTB-SubtitleGenerator", StringComparison.OrdinalIgnoreCase);
+                        || IsConfigFile(name);
                     if (ofScene)
                         entries.Add(CreateEntry(SceneFolderKind, path));
                 }
@@ -172,7 +178,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             return entries;
         }
 
-        private static Entry CreateEntry(string folder, string path)
+        private Entry CreateEntry(string folder, string path)
         {
             var info = new FileInfo(path);
             var name = info.Name;
@@ -216,7 +222,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 entry.Type = folder == BackupFolderKind ? "Screenshot" : "Image";
             else if (rs_videoExtensions.Contains(extension))
                 entry.Type = "Video";
-            else if (name.StartsWith("--FSTB-SubtitleGenerator", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".used.config", StringComparison.OrdinalIgnoreCase))
+            else if (IsConfigFile(name) || name.EndsWith(".used.config", StringComparison.OrdinalIgnoreCase))
                 entry.Type = "Configuration";
             else
             {

@@ -210,7 +210,7 @@ namespace FunscriptToolbox.Properties {
         ///echo --- subtitles.create ---
         ///&quot;FunscriptToolbox.exe&quot; ^
         ///		subtitles.create ^
-        ///		--config &quot;.\--FSTB-SubtitleGenerator.config&quot; ^
+        ///		--config &quot;.\_FSTB-SubtitleGenerator.config&quot; ^
         ///		--recursive ^
         ///		--verbose ^
         ///		--autovseq ^

@@ -5,11 +5,11 @@
 # Warning: there is no password, use it only on a trusted network.
 # (to start it: 'bash FSTB-SubtitlesServer.sh', or 'chmod +x FSTB-SubtitlesServer.sh' once, then './FSTB-SubtitlesServer.sh')
 
-# [TO CHANGE] The folder of your subtitles configuration (the one with --FSTB-SubtitleGenerator.config, ex. the
+# [TO CHANGE] The folder of your subtitles configuration (the one with _FSTB-SubtitleGenerator.config, ex. the
 # 'FSTB-CreateSubtitles2025' folder created by the installation). Ex.
 # WORK_FOLDER="$HOME/Videos/FSTB-CreateSubtitles2025"
 WORK_FOLDER=""
-CONFIG="--FSTB-SubtitleGenerator.config"
+CONFIG="_FSTB-SubtitleGenerator.config"
 
 SCRIPT_FOLDER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

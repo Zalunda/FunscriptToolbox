@@ -5,11 +5,11 @@ REM The first time, Windows asks for administrator rights (UAC prompt): the appl
 REM and a firewall rule "FunscriptToolbox 5055" (local network only). If refused, it shows the commands to run by hand.
 REM Warning: there is no password, use it only on a trusted network.
 
-REM [TO CHANGE] The folder of your subtitles configuration (the one with --FSTB-SubtitleGenerator.config, ex. the
+REM [TO CHANGE] The folder of your subtitles configuration (the one with _FSTB-SubtitleGenerator.config, ex. the
 REM 'FSTB-CreateSubtitles2025' folder created by the installation), without '\' at the end. Ex.
 REM set "WORK_FOLDER=D:\Videos\FSTB-CreateSubtitles2025"
 set "WORK_FOLDER="
-set "CONFIG=--FSTB-SubtitleGenerator.config"
+set "CONFIG=_FSTB-SubtitleGenerator.config"
 
 if not defined WORK_FOLDER (
     echo [ERROR] WORK_FOLDER is not set: edit "%~f0" and set WORK_FOLDER to the folder of your subtitles configuration.

@@ -35,7 +35,7 @@ if [ "$#" -eq 0 ]; then
     # (FSTB_EXTRA_ARGS split on the spaces, without expanding a '*': 'set -f')
     set -f
     set -- subtitles.create \
-        --config "./--FSTB-SubtitleGenerator.config" \
+        --config "_FSTB-SubtitleGenerator.config" \
         --updateconfig \
         --recursive \
         --verbose \

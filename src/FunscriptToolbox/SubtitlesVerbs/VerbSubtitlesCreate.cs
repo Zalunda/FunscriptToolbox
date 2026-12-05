@@ -111,6 +111,8 @@ namespace FunscriptToolbox.SubtitlesVerbs
             {
                 return StartInBackground();
             }
+            // (its full path: a file name alone, ex. '--config my.config', has no folder for the files next to it)
+            r_options.ConfigPath = Path.GetFullPath(r_options.ConfigPath);
             // (the configuration files of this version, before they are read; in the process that works, not the one that starts it in the
             //  background)
             if (r_options.UpdateConfig)
@@ -343,6 +345,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 IsServer = r_options.IsServer,
                 SetPrivateValue = privateConfig.SetValue,
                 GetSetupInfo = setup.GetInfo,
+                GetMoveTargets = ListWorkflowFolders,
                 TestKey = setup.TestKey,
                 UseWhisperPath = setup.UseWhisperPath,
                 CheckWhisper = setup.CheckWhisper,
@@ -536,7 +539,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
 
                 // 'Rescan' (button of the page): the new scenes on disk are started, and the blocked / inactive scenes are checked again
                 // (ex. their manual-input file is now there, workers are enabled in their configuration). The other scenes are not touched
-                // (running, finished, failed, stopped).
+                // (running, finished, failed, stopped), except that their configuration files are read again (see CheckConfigChanges).
                 // A scene that is not on disk anymore at its place (moved to another folder, ex. from '01-Staging' to 'ManualHQWorkflow-G4',
                 // or deleted) is removed from the list, and at its new place, it's a new scene (loaded with the configuration of that folder).
                 // Except if it's running: it stays, and its new place is not started (two threads on the same scene); 'Rescan' again when it's done.
@@ -595,10 +598,14 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             nbRetried++;
                         }
                     }
+                    // (the configuration files of all the scenes read again, like after an event of the watcher: it doesn't always get one,
+                    //  ex. a file changed from Windows in Docker; the scenes whose configuration changed: '↻ Reload' / '↻ Reload all')
+                    var nbConfigChanged = CheckConfigChanges(new[] { ConfigRootFolder });
                     var result = $"Rescan: {nbNew} new scene(s) found, {nbRetried} blocked scene(s) checked again"
                         + (nbRemoved > 0 ? $", {nbRemoved} scene(s) not on disk anymore removed" : "")
                         + (nbNotStarted > 0 ? $", {nbNotStarted} moved scene(s) not started (still running at their old place)" : "")
-                        + (nbActivated > 0 ? $", {nbActivated} inactive scene(s) started (workers enabled in their configuration)." : ".");
+                        + (nbActivated > 0 ? $", {nbActivated} inactive scene(s) started (workers enabled in their configuration)" : "")
+                        + (nbConfigChanged > 0 ? $", {nbConfigChanged} scene(s) whose configuration changed ('↻ Reload all')." : ".");
                     output.WriteInfo(result, null, false);
                     webOutput.SetRescanState(isRescanning: false, result);
                 }
@@ -688,8 +695,10 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 folderWatcher.Renamed += (_, e) => OnFolderCreated(e.FullPath);
                 folderWatcher.EnableRaisingEvents = true;
 
-                void CheckConfigChanges(string[] folders)
+                // (returns: the number of scenes flagged, whose configuration changed or can't be read)
+                int CheckConfigChanges(string[] folders)
                 {
+                    var nbFlagged = 0;
                     // (the scenes of a folder: the same configuration files, read once)
                     var byFolder = new Dictionary<string, (string Hash, string Error)>(StringComparer.OrdinalIgnoreCase);
                     foreach (var scene in scenes)
@@ -711,11 +720,14 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             byFolder[folder] = loaded;
                         }
                         // (back as it was, ex. a change undone: not flagged anymore)
-                        webOutput.SetSceneConfigChange(scene.Node,
-                            loaded.Error != null ? $"Its configuration can't be read: {loaded.Error}"
+                        var change = loaded.Error != null ? $"Its configuration can't be read: {loaded.Error}"
                             : loaded.Hash != scene.ConfigHash ? "changed"
-                            : null);
+                            : null;
+                        webOutput.SetSceneConfigChange(scene.Node, change);
+                        if (change != null)
+                            nbFlagged++;
                     }
+                    return nbFlagged;
                 }
 
                 // 'Retry' / 'Reload' of a scene whose thread has ended: started again, its configuration read again (see the main loop)
@@ -747,6 +759,134 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         output.WriteError($"Error while starting '{GetDisplayName(scene.Sequence)}' again: {ex.Message}");
                     }
                 }
+
+                // 'Move to' (a scene to another workflow folder, ex. from 'Staging' to 'ManualHQWorkflow-G4'): the folder of the scene is
+                // renamed (a rename only, instant: never copied then deleted; another drive, a file in use: refused, nothing changed), then
+                // the scene is started at its new place, with the configuration of that folder (like a 'Rescan' of this scene only).
+                // Only a scene alone in its own folder (its video, its parts, its .wipsubtitles, its backup folder: all moved with it).
+                // The tags of the folders it leaves (ex. 'Staging\[2D]\Some scene'): added to its folder name ('Some scene [2D]'), so that
+                // what they answer (ChoiceOption.NameTags, the language of a '[ja]') stays the same (only these tags, not the others).
+                // (checked when asked, so that a running scene is not stopped for nothing, then again just before the rename)
+                (string From, string To, string Error) GetMove(WebUiScene scene, string workflow)
+                {
+                    // (one of the workflow folders, by its name: nothing else, ex. '..', a full path)
+                    workflow = ListWorkflowFolders().FirstOrDefault(w => string.Equals(w, workflow, StringComparison.OrdinalIgnoreCase));
+                    if (workflow == null)
+                        return (null, null, $"it's not the name of a workflow folder (a folder of the main folder with a '{OverrideConfigFileName}').");
+                    var from = Path.GetDirectoryName(Path.GetFullPath(scene.Sequence.ContainerFullPath));
+                    var relative = Path.GetRelativePath(ConfigRootFolder, from);
+                    var parts = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    if (relative == "." || Path.IsPathRooted(relative) || parts[0] == "..")
+                        return (null, null, "its video is not in a folder under the main folder: only a scene in its own folder can be moved.");
+                    if (parts.Length == 1 && File.Exists(Path.Combine(from, OverrideConfigFileName)))
+                        return (null, null, $"its video is directly in the workflow folder '{parts[0]}': only a scene in its own folder can be moved (a folder for it in '{parts[0]}', its files in it, then '↻ Rescan').");
+                    if (string.Equals(parts[0], workflow, StringComparison.OrdinalIgnoreCase))
+                        return (null, null, $"it's already in '{workflow}'.");
+                    var prefix = from + Path.DirectorySeparatorChar;
+                    // (a part: relative to the folder of the scene, ex. a .vseq just made by --autovseq has only the file names)
+                    if (scene.Sequence.VideoFullPaths.Any(p => !Path.GetFullPath(p, from).StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                        return (null, null, "a part of its video is not in its folder (see its .vseq).");
+                    // (a .vseq with full paths: they would still give the old place after the rename)
+                    if (scene.Sequence.ContainerFullPath.EndsWith(".vseq", StringComparison.OrdinalIgnoreCase) && File.Exists(scene.Sequence.ContainerFullPath)
+                        && File.ReadAllLines(scene.Sequence.ContainerFullPath).Any(line => !string.IsNullOrWhiteSpace(line) && Path.IsPathRooted(line.Trim())))
+                        return (null, null, "its .vseq gives the parts with full paths: they would still point to its old place (only the file names in it, then 'Move to').");
+                    var others = scenes
+                        .Where(s => s != scene && Path.GetFullPath(s.Sequence.ContainerFullPath).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        .Select(s => $"'{GetDisplayName(s.Sequence)}'")
+                        .ToArray();
+                    if (others.Length > 0)
+                        return (null, null, $"its folder has other scenes too ({string.Join(", ", others.Take(5))}{(others.Length > 5 ? ", ..." : "")}): only a scene alone in its folder can be moved.");
+
+                    // (the tags of the folders between the workflow folder and the folder of the scene, when they're not already in its name;
+                    //  only the ones the configuration reads: the NameTags of the choices, of the folder it leaves and of the workflow it goes
+                    //  to, and a language (ex. '[ja]'); not the others, ex. '[Done]')
+                    var nameTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    void AddNameTags(SubtitleGeneratorConfig config)
+                    {
+                        foreach (var choice in config?.Workers?.OfType<Processors.Choice>() ?? Enumerable.Empty<Processors.Choice>())
+                            foreach (var option in choice.Choices ?? Array.Empty<Processors.ChoiceOption>())
+                                foreach (var nameTag in option.NameTags ?? Array.Empty<string>())
+                                    nameTags.Add($"[{nameTag}]");
+                    }
+                    AddNameTags(scene.Context?.Config ?? TryLoadConfig(scene.Sequence));
+                    try
+                    {
+                        // (a scene in the workflow: the folder of the scene doesn't need to exist, see SetupAssistant)
+                        AddNameTags(SubtitleGeneratorConfigLoader.LoadHierarchically(r_options.ConfigPath, Path.Combine(ConfigRootFolder, workflow, "_scene_", "_scene_.mp4")));
+                    }
+                    catch (Exception)
+                    {
+                        // (its configuration can't be read: the tags of the folder it leaves only; the error is shown once the scene is there)
+                    }
+                    bool IsReadTag(string tag) => nameTags.Contains(tag) || (tag.Length == 4 && Infra.Language.FromString(tag.Substring(1, 2)) != null);
+                    var folderName = Path.GetFileName(from);
+                    var fileName = Path.GetFileName(scene.Sequence.ContainerFullPath);
+                    var tags = new List<string>();
+                    var firstIsWorkflow = File.Exists(Path.Combine(ConfigRootFolder, parts[0], OverrideConfigFileName));
+                    for (var i = firstIsWorkflow ? 1 : 0; i < parts.Length - 1; i++)
+                    {
+                        foreach (Match tag in rs_folderTagRegex.Matches(parts[i]))
+                        {
+                            if (IsReadTag(tag.Value)
+                                && folderName.IndexOf(tag.Value, StringComparison.OrdinalIgnoreCase) < 0
+                                && fileName.IndexOf(tag.Value, StringComparison.OrdinalIgnoreCase) < 0
+                                && !tags.Contains(tag.Value, StringComparer.OrdinalIgnoreCase))
+                                tags.Add(tag.Value);
+                        }
+                    }
+                    var to = Path.Combine(ConfigRootFolder, workflow, tags.Count == 0 ? folderName : $"{folderName} {string.Join(" ", tags)}");
+                    if (Directory.Exists(to) || File.Exists(to))
+                        return (null, null, $"'{RelativeToRoot(to)}' already exists.");
+                    // (another drive: it could only be copied; a mount point on Linux / macOS: the rename is refused, see MoveScene)
+                    if (!string.Equals(Path.GetPathRoot(from), Path.GetPathRoot(Path.GetFullPath(to)), StringComparison.OrdinalIgnoreCase))
+                        return (null, null, $"'{workflow}' is on another drive: it could only be copied (move it yourself, then '↻ Rescan').");
+                    return (from, to, null);
+                }
+
+                // The move, once the thread of the scene has ended (wasStopped: it was running, and stopped for the move: started again at
+                // its old place if the move can't be done)
+                void MoveScene(WebUiScene scene, string workflow, bool wasStopped)
+                {
+                    var name = GetDisplayName(scene.Sequence);
+                    var (from, to, error) = GetMove(scene, workflow);
+                    if (error == null)
+                    {
+                        try
+                        {
+                            // (a rename: never copied. Windows: a file of the folder in use, or another volume: refused. Linux / macOS:
+                            //  another file system: refused (EXDEV), not copied)
+                            Directory.Move(from, to);
+                        }
+                        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                        {
+                            error = $"its folder can't be renamed ({ex.Message.TrimEnd('.')}). A file in it may be open (ex. a video player, an editor), or '{workflow}' is on another drive.";
+                        }
+                    }
+                    if (error != null)
+                    {
+                        output.WriteError($"Move: '{name}' was not moved to '{workflow}': {error}");
+                        if (wasStopped)
+                            RetryScene(scene);
+                        return;
+                    }
+                    string Moved(string path) => Path.Combine(to, Path.GetRelativePath(from, Path.GetFullPath(path, from)));
+                    var moved = new VideoSequence(Moved(scene.Sequence.ContainerFullPath), scene.Sequence.VideoFullPaths.Select(Moved).ToArray());
+                    output.WriteInfo($"Move: '{name}' moved to '{RelativeToRoot(to)}'.", null, false);
+                    try
+                    {
+                        StartScene(moved, TryLoadConfig(moved), scene);
+                        output.WriteInfo(scene.Thread == null
+                            ? $"Move: '{GetDisplayName(moved)}' is inactive there (no enabled worker in its configuration)."
+                            : $"Move: '{GetDisplayName(moved)}' started there (with the configuration of '{Path.GetFileName(Path.GetDirectoryName(to))}').", null, false);
+                    }
+                    catch (Exception ex)
+                    {
+                        output.WriteError($"Move: '{GetDisplayName(moved)}' was moved, but it can't be started there: {ex.Message} ('↻ Rescan' when it's fixed).");
+                    }
+                }
+
+                // 'Move to', on a scene whose thread has ended (see the main loop)
+                var pendingMoves = new List<(int SceneId, string Workflow)>();
 
                 // 'Redo this step', on a scene whose thread has ended (see the main loop)
                 var pendingRedos = new List<(int SceneId, string WorkerKey)>();
@@ -873,6 +1013,44 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             RedoStep(scene, pending.SceneId, pending.WorkerKey);
                     }
 
+                    // 'Move to' (see MoveScene). A scene that runs or is on hold first ends at its next safe point (what was received is
+                    // saved), then it's moved (still on hold at its new place if it was). Before 'Reload': a reload asked too is done by the move.
+                    for (var move = webOutput.ConsumeMoveRequest(); move != null; move = webOutput.ConsumeMoveRequest())
+                    {
+                        var (moveSceneId, workflow) = move.Value;
+                        var scene = scenes.FirstOrDefault(s => webOutput.GetNodeId(s.Node) == moveSceneId);
+                        if (scene == null || webOutput.IsClosing)
+                            continue;
+                        var error = GetMove(scene, workflow).Error;
+                        if (error != null)
+                        {
+                            output.WriteError($"Move: '{GetDisplayName(scene.Sequence)}' can't be moved to '{workflow}': {error}");
+                            continue;
+                        }
+                        if (scene.Thread?.IsAlive == true)
+                        {
+                            output.WriteInfo($"Move: '{GetDisplayName(scene.Sequence)}' ends at its next safe point (what was received is saved), then it's moved to '{workflow}'.", null, false);
+                            webOutput.SetSceneRestartRequested(moveSceneId, true);
+                            pendingMoves.RemoveAll(m => m.SceneId == moveSceneId);
+                            pendingMoves.Add((moveSceneId, workflow));
+                        }
+                        else
+                        {
+                            MoveScene(scene, workflow, wasStopped: false);
+                        }
+                    }
+                    // (the scenes asked to end for a move: moved once their thread has ended)
+                    foreach (var pending in pendingMoves.ToArray())
+                    {
+                        var scene = scenes.FirstOrDefault(s => webOutput.GetNodeId(s.Node) == pending.SceneId);
+                        if (scene != null && scene.Thread?.IsAlive == true && !webOutput.IsClosing)
+                            continue;
+                        pendingMoves.Remove(pending);
+                        webOutput.SetSceneRestartRequested(pending.SceneId, false);
+                        if (scene != null && !webOutput.IsClosing)
+                            MoveScene(scene, pending.Workflow, wasStopped: true);
+                    }
+
                     // 'Reload' (its configuration changed): started again with its configuration read again. A scene that runs or is on hold
                     // first ends at its next safe point (what was received is saved), then it's started again (still on hold if it was).
                     for (var reloadId = webOutput.ConsumeReloadRequest(); reloadId != null; reloadId = webOutput.ConsumeReloadRequest())
@@ -893,7 +1071,8 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     foreach (var pendingId in pendingReloads.ToArray())
                     {
                         var scene = scenes.FirstOrDefault(s => webOutput.GetNodeId(s.Node) == pendingId);
-                        if (scene != null && scene.Thread?.IsAlive == true && !webOutput.IsClosing)
+                        // (also asked to move: the move starts it again, at its new place)
+                        if (scene != null && (scene.Thread?.IsAlive == true || pendingMoves.Any(m => m.SceneId == pendingId)) && !webOutput.IsClosing)
                             continue;
                         pendingReloads.Remove(pendingId);
                         webOutput.SetSceneRestartRequested(pendingId, false);
@@ -1086,11 +1265,26 @@ namespace FunscriptToolbox.SubtitlesVerbs
         /// <summary>The folder of the main configuration (the workflows are its sub-folders).</summary>
         private string ConfigRootFolder => Path.GetDirectoryName(Path.GetFullPath(r_options.ConfigPath));
 
-        /// <summary>The name of the file that makes a folder a workflow (ex. '--FSTB-SubtitleGenerator.override.config').</summary>
+        /// <summary>The name of the file that makes a folder a workflow (ex. '&lt;main&gt;.override.config', for '--config &lt;main&gt;.config').</summary>
         private string OverrideConfigFileName => Path.GetFileNameWithoutExtension(r_options.ConfigPath) + ".override.config";
 
         /// <summary>A folder, relative to the folder of the main configuration.</summary>
         private string RelativeToRoot(string folder) => Path.GetRelativePath(ConfigRootFolder, folder);
+
+        /// <summary>The workflow folders (the folders under the main one that have a '.override.config'), by name.</summary>
+        private string[] ListWorkflowFolders()
+        {
+            return Directory.Exists(ConfigRootFolder)
+                ? Directory.EnumerateDirectories(ConfigRootFolder)
+                    .Where(d => File.Exists(Path.Combine(d, OverrideConfigFileName)))
+                    .Select(Path.GetFileName)
+                    .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                    .ToArray()
+                : Array.Empty<string>();
+        }
+
+        // A tag between brackets in a folder name (ex. '[2D]', '[Multi]', '[ja]'): see ChoiceOption.NameTags and the language of a folder
+        private static readonly Regex rs_folderTagRegex = new Regex(@"\[[^\[\]]+\]", RegexOptions.Compiled);
 
         /// <summary>
         /// The subtitles made for the user that exist for a scene (the file names): the files of its enabled OutputSrt with IsResult, next to
@@ -1279,7 +1473,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 context.SceneNodeId = TaskScope.Current.Id;
                 // (the 'Files' tab of the scene: right away, also for a scene that fails while loading; its backup folder once the
                 //  .wipsubtitles is loaded)
-                TaskScope.Current.SetFilesView(new Infra.SceneFilesView(context, videoSequence.ContainerFullPath, videoSequence.VideoFullPaths));
+                TaskScope.Current.SetFilesView(new Infra.SceneFilesView(context, r_options.ConfigPath, videoSequence.ContainerFullPath, videoSequence.VideoFullPaths));
 
                 var wipsubFullpath = Path.ChangeExtension(
                     videoSequence.ContainerFullPath,

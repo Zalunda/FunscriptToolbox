@@ -51,6 +51,7 @@
   .ctxmenu { position: fixed; z-index: 90; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.3); padding: 4px 0; font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; min-width: 200px; }
   .ctxmenu .mi { padding: 5px 14px; cursor: pointer; }
   .ctxmenu .mi:hover { background: var(--row-hover, rgba(127,127,127,.15)); }
+  .ctxmenu .mh { padding: 3px 14px 5px; color: var(--muted); font-size: 11px; }
   .spacer { flex: 1; }
   .caps { display: flex; gap: 6px; flex-wrap: wrap; }
   .cap { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 6px; background: var(--chip-bg); font-size: 11px; color: var(--muted); white-space: nowrap; cursor: default; }
@@ -238,7 +239,8 @@
   #content .flowbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font: 12px system-ui, -apple-system, "Segoe UI", sans-serif; white-space: normal; }
   #content .flowbar label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
   #content .flowhint { font: 11px system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--muted); margin: 4px 0 6px; white-space: normal; }
-  #content .flowwrap { overflow: auto; white-space: normal; position: relative; }
+  /* (the height of the pane: the graph scrolls in it, both scrollbars always in view; as high as the graph, its horizontal scrollbar was under it) */
+  #content .flowwrap { height: 100%; overflow: auto; white-space: normal; position: relative; }
   /* (the 'Files' tab of a scene: the list on top, the file opened under it) */
   #content .fwrap { height: 100%; display: flex; flex-direction: column; gap: 6px; white-space: normal; font: 12px system-ui, -apple-system, "Segoe UI", sans-serif; }
   #content .fbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
@@ -322,6 +324,10 @@
   /* A choice (Choice): a diamond (UML decision); the arrow of a choice not chosen: dashed, faded */
   .flowwrap .fd.k-choice polygon { fill: color-mix(in srgb, var(--accent) 12%, var(--panel)); stroke: var(--accent); stroke-width: 1.5; }
   .flowwrap .fd.k-choice.av-none polygon { stroke: var(--warn); stroke-dasharray: 4 3; }
+  .flowwrap .fd.k-choice.av-off { opacity: .55; }
+  .flowwrap .fd.k-choice.av-unused polygon { fill: transparent; stroke: var(--accent); stroke-dasharray: 2 3; }
+  .flowwrap .fd.k-choice.av-unused text { fill: var(--muted); }
+  .flowwrap .fd.k-choice.av-off polygon { fill: transparent; stroke: var(--skip); stroke-dasharray: 2 3; }
   .flowwrap .fnode.fd.k-choice.focus polygon { stroke-width: 3.5; }
   .flowwrap .fedge.off { stroke-dasharray: 3 4; opacity: .45; }
   .flowwrap .farrow { fill: var(--muted); }
@@ -730,7 +736,7 @@
   <!-- 1st line: name and actions -->
   <div class="hrow">
     <h1>FunscriptToolbox &middot; Subtitles</h1>
-    <button id="rescanBtn" class="mini" title="Looks again for scenes on disk: the new ones are started, and the blocked ones are checked again (ex. their manual-input file is now there). The other scenes are not touched.">&#8635; Rescan</button>
+    <button id="rescanBtn" class="mini" title="Looks again for scenes on disk: the new ones are started, and the blocked ones are checked again (ex. their manual-input file is now there), and the configuration files are read again (a scene whose configuration changed: Reload). The other scenes are not touched.">&#8635; Rescan</button>
     <button id="reloadAllBtn" class="mini primary" style="display:none" title="The scenes whose configuration files changed since they started (⚙): started again with the new configuration">&#8635; Reload all</button>
     <button id="pauseAllBtn" class="mini" title="The scenes pause at their next safe point (between two steps / AI requests: what was received is saved). The application stays open.">&#9208; Pause all</button>
     <button id="resumeAllBtn" class="mini primary" style="display:none" title="The paused scenes continue">&#9654; Resume all</button>
@@ -1491,7 +1497,7 @@
     if (!scenes.length)
       return {
         kind: "start",
-        html: 'Create a folder for your scene in one of these folders (next to <code>--FSTB-CreateSubtitles.bat</code>), then copy its video into it:' +
+        html: 'Create a folder for your scene in one of these folders (next to <code>_FSTB-CreateSubtitles.bat</code>), then copy its video into it:' +
           ((d && d.workflows) || []).map(function (w) {
             var text = [w.description, nsNeeds(w)].filter(function (t) { return !!t; }).join(" ");
             return '<div class="nsrow"><code>' + esc(w.folder) + '</code><span class="nsnote">' + esc(text) + '</span></div>';
@@ -1917,29 +1923,56 @@
     var nodes = {}, edges = [];
     var visible = {};
     var dataByKey = {}; flow.data.forEach(function (d) { dataByKey[d.key] = d; });
-    // The choices (◇): the tracks of their choices, in the order of the choices, and the workers that produce them (shown with 'Choices',
-    // even when they are disabled; kept together under the diamond by layoutFlow)
+    // The choices (◇), before what they decide: the steps of their choices, in the order of the choices (shown with 'Choices', even when they
+    // are disabled; kept together under the diamond by layoutFlow), and their tracks (under them)
     var choiceGroups = [], memberWorkers = {};
+    // (a disabled choice: only with the disabled steps; its steps are not shown because of it)
+    var choiceShown = function (d) { return d.enabled !== false || flowOpts.disabled; };
+    var workerByKey = {}; flow.workers.forEach(function (w) { workerByKey[w.key] = w; });
+    // (the steps it runs or not: its arrows to the workers, except 'settings')
+    var choiceSteps = function (d) {
+      return flow.edges.filter(function (e) { return e.from === d.key && workerByKey[e.to] && e.role !== "settings"; }).map(function (e) { return e.to; });
+    };
+    // (an enabled choice whose steps (the ones it chooses between, the ones whose settings it changes, the ones that use what its steps
+    //  make, ex. the preparer that reads 'video-processing' and asks) are all disabled here, ex. 'Who's speaking' in Staging: it changes
+    //  nothing, it never asks; shown anyway, 'no effect here'. Nothing chosen yet: the steps of its choices keep their own Enabled (often
+    //  false until it's chosen), the steps that use them say if it's needed. Linked to another choice: not this rule)
+    var choiceUseless = function (d) {
+      if (d.enabled === false) return false;
+      var related = [], withChoice = false;
+      flow.edges.forEach(function (e) {
+        if ((e.from === d.key || e.to === d.key) && dataByKey[e.from] && dataByKey[e.to]) withChoice = true;
+        if (e.from === d.key && workerByKey[e.to]) related.push(e.to);
+      });
+      choiceSteps(d).forEach(function (w) {
+        flow.edges.forEach(function (p) {
+          if (p.from !== w || !dataByKey[p.to]) return;
+          flow.edges.forEach(function (u) { if (u.from === p.to && workerByKey[u.to]) related.push(u.to); });   // (the steps that use what it makes)
+        });
+      });
+      return !withChoice && !related.some(function (k) { return workerByKey[k].enabled; });
+    };
     flow.data.forEach(function (d) {
-      if (d.kind !== "choice") return;
-      var tracks = flow.edges.filter(function (e) { return e.to === d.key && dataByKey[e.from]; }).map(function (e) { return e.from; });
-      tracks.sort(function (a, b) { return (d.steps || []).indexOf(dataByKey[a].name) - (d.steps || []).indexOf(dataByKey[b].name); });
-      var workers = tracks.map(function (t) { var pe = flow.edges.filter(function (e) { return e.to === t && !dataByKey[e.from]; })[0]; return pe ? pe.from : null; });
-      choiceGroups.push({ choice: d.key, tracks: tracks, workers: workers.filter(function (w) { return !!w; }) });
-      if (flowOpts.choices) workers.forEach(function (w) { if (w) memberWorkers[w] = true; });
+      if (d.kind !== "choice" || !choiceShown(d)) return;
+      var workers = choiceSteps(d);
+      workers.sort(function (a, b) { return (d.steps || []).indexOf(workerByKey[a].id) - (d.steps || []).indexOf(workerByKey[b].id); });
+      var tracks = [];
+      workers.forEach(function (w) { flow.edges.forEach(function (e) { if (e.from === w && dataByKey[e.to] && dataByKey[e.to].kind === "track") tracks.push(e.to); }); });
+      choiceGroups.push({ choice: d.key, tracks: tracks, workers: workers });
+      if (flowOpts.choices && d.enabled !== false) workers.forEach(function (w) { memberWorkers[w] = true; });
     });
     flow.workers.forEach(function (w) {
       if (!w.enabled && !flowOpts.disabled && !memberWorkers[w.key]) return;
       visible[w.key] = w;
       nodes[w.key] = { key: w.key, type: "worker", w: w, order: w.order, status: flowWorkerStatus(w) };
     });
-    var prod = {}, cons = {}, hasHiddenProducer = {}, choiceIn = {};
+    var prod = {}, cons = {}, hasHiddenProducer = {}, choiceOut = {};
     flow.edges.forEach(function (e) {
-      // (a track (or the diamond of another choice) => the diamond of a choice: 'off' when it's not in the choice made)
-      if (dataByKey[e.from] && dataByKey[e.to]) (choiceIn[e.to] = choiceIn[e.to] || []).push({ d: e.from, role: e.role, off: !!e.off });
+      // (the diamond of a choice => the diamond of another choice (a Step that is its OutputId): 'off' when it's not in the choice made)
+      if (dataByKey[e.from] && dataByKey[e.to]) (choiceOut[e.from] = choiceOut[e.from] || []).push({ d: e.to, role: e.role, off: !!e.off });
       else if (visible[e.from] && dataByKey[e.to]) (prod[e.to] = prod[e.to] || []).push({ w: e.from, role: e.role });
       else if (dataByKey[e.to] && !dataByKey[e.from]) hasHiddenProducer[e.to] = true;   // (produced by a disabled worker, not shown)
-      else if (dataByKey[e.from] && visible[e.to]) (cons[e.from] = cons[e.from] || []).push({ w: e.to, role: e.role });
+      else if (dataByKey[e.from] && visible[e.to]) (cons[e.from] = cons[e.from] || []).push({ w: e.to, role: e.role, off: !!e.off });
     });
     var dataNode = function (d, p) {
       // (available: one of its producers is done; no producer: an input of the scene)
@@ -1947,39 +1980,30 @@
       return { key: d.key, type: "data", d: d, avail: avail };
     };
     flow.data.forEach(function (d) {
-      if (d.kind === "choice") return;   // (after the tracks it chooses from, see below)
+      if (d.kind === "choice") return;   // (see below)
       var p = prod[d.key] || [], c = cons[d.key] || [];
       if (!p.length && !c.length) return;
       if (!p.length && hasHiddenProducer[d.key]) return;   // (only produced by hidden disabled workers: hidden too, with its arrows)
       if (d.kind === "file" && p.length && !flowOpts.files) return;   // (an output file, hidden)
       nodes[d.key] = dataNode(d, p);
       p.forEach(function (pp) { edges.push({ from: pp.w, to: d.key, label: pp.role }); });
-      c.forEach(function (cc) { edges.push({ from: d.key, to: cc.w, label: cc.role }); });
+      c.forEach(function (cc) { edges.push({ from: d.key, to: cc.w, label: cc.role, off: cc.off }); });
     });
-    // The choices: a diamond, from the tracks of its choices that are shown (the others: their step is disabled, hidden), to the steps that
-    // use it. Available: the track chosen is available; nothing chosen yet: 'none'
+    // The choices: a diamond (with 'Choices'), before what it decides: to the steps of its choices that are shown (the others: disabled,
+    // hidden; the choice made: 'chosen', 'runs with it'; the others dashed) and the steps whose settings it changes. (the steps that use
+    // the name it gives: from the tracks it can be, see SceneFlowGraph) Nothing chosen yet: 'none'
     flow.data.forEach(function (d) {
-      if (d.kind !== "choice") return;
-      var ins = (choiceIn[d.key] || []).filter(function (x) { return !!nodes[x.d]; }), c = cons[d.key] || [];
-      if (!ins.length && !c.length) return;
-      // (the track of the choice made: its Step, 'chosen'; its AlsoRuns: 'runs with it')
-      var chosen = ins.filter(function (x) { return x.role === "chosen"; })[0];
-      if (!flowOpts.choices) {
-        // (no diamond: the steps after it are linked to the track chosen (through the other choices it uses), with the name it gives)
-        var trackKey = null, seen = {};
-        for (var k = d.key; k && !seen[k]; ) {
-          seen[k] = true;
-          var x = (choiceIn[k] || []).filter(function (y) { return y.role === "chosen"; })[0];
-          k = x ? x.d : null;
-          if (k && dataByKey[k] && dataByKey[k].kind !== "choice") { trackKey = k; break; }
-        }
-        // (the label already says the name, see SceneFlowGraph: "timings (as 'audio-transcription')")
-        if (trackKey && nodes[trackKey]) c.forEach(function (cc) { edges.push({ from: trackKey, to: cc.w, label: cc.role }); });
-        return;
-      }
-      nodes[d.key] = { key: d.key, type: "data", d: d, avail: d.selected == null ? "none" : chosen ? nodes[chosen.d].avail : "no" };
-      ins.forEach(function (x) { edges.push({ from: x.d, to: d.key, label: x.role, off: x.off }); });
-      c.forEach(function (cc) { edges.push({ from: d.key, to: cc.w, label: cc.role }); });
+      if (d.kind !== "choice" || !choiceShown(d) || !flowOpts.choices) return;
+      var c = cons[d.key] || [], outs = choiceOut[d.key] || [];
+      var useless = choiceUseless(d);
+      if (!c.length && !outs.length && !useless) return;
+      // (useless: alone when its steps are hidden; with them (the disabled steps shown): its arrows, dashed)
+      nodes[d.key] = { key: d.key, type: "data", d: d, avail: useless ? "unused" : d.enabled === false ? "off" : d.selected == null ? "none" : "yes" };
+      c.forEach(function (cc) { edges.push({ from: d.key, to: cc.w, label: cc.role, off: useless || cc.off }); });
+    });
+    // (a diamond => the diamond of another choice: once both are there)
+    Object.keys(choiceOut).forEach(function (k) {
+      if (nodes[k]) choiceOut[k].forEach(function (x) { if (nodes[x.d]) edges.push({ from: k, to: x.d, label: x.role, off: x.off }); });
     });
     // (a step whose result has a box (its track, its audio, its file): the box of the step shows only what it does, its type)
     edges.forEach(function (e) {
@@ -2023,7 +2047,9 @@
   /// A step: what it does (its DisplayName), otherwise its type (ex. "TranscriberAudioFullAI"); its id only when what it produces has no
   /// box (ex. an output, the files hidden): otherwise what it produces is just below (its name is in the tooltip)
   function flowNodeLines(n) {
-    if (n.type !== "worker" && n.d.kind === "choice") return flowLabelLines(n.d.output || n.d.label || n.d.name, 20, 2);
+    if (n.type !== "worker" && n.d.kind === "choice")
+      return flowLabelLines(n.d.label || n.d.output || n.d.name, 20, 2).concat(n.avail !== "unused" ? []
+        : n.d.selected == null && (n.d.steps || []).length ? ["(choose in Config)"] : ["(no effect here)"]);
     if (n.type !== "worker") return flowLabelLines((FLOW_ICONS[n.d.kind] || "") + " " + n.d.name, 24, 2);
     var label = n.w.label ? n.w.label : n.ownDataShown ? n.w.type : n.w.type + " '" + (n.w.id || "") + "'";
     return flowLabelLines(label, 30, 3);
@@ -2070,12 +2096,29 @@
       maxSoFar = Math.max(maxSoFar, l);
     });
     Object.keys(g.nodes).forEach(function (k) { if (!isWorker(k)) dataLayer(k); });
-    // The inputs of the scene (no producer): just before their first user
-    Object.keys(g.nodes).forEach(function (k) {
-      if (layer[k] != null) return;
-      var cs = (succs[k] || []).map(function (s) { return layer[s]; }).filter(function (x) { return x != null; });
+    // The inputs of the scene and the choices (no producer): just before their first user (a choice before the choice it leads to:
+    // that one placed first)
+    function placeAbove(k) {
+      if (layer[k] != null) return layer[k];
+      if (visiting[k]) return null;
+      visiting[k] = true;
+      var cs = (succs[k] || []).map(placeAbove).filter(function (x) { return x != null; });
+      delete visiting[k];
       layer[k] = cs.length ? Math.max(0, Math.min.apply(null, cs) - 1) : 0;
-    });
+      return layer[k];
+    }
+    Object.keys(g.nodes).forEach(placeAbove);
+    // The choices (◇) on their own rows, never with a worker / a track / a file: a level becomes up to 2 rows, its other nodes, then its
+    // choices (just above the steps they decide on / change)
+    // (the order of the rows is kept: an arrow still goes down, never between 2 nodes of the same level)
+    var isChoice = function (k) { return g.nodes[k].type === "data" && g.nodes[k].d.kind === "choice"; };
+    var rowOf = function (k) { return layer[k] * 2 + (isChoice(k) ? 1 : 0); };
+    var used = {};
+    Object.keys(layer).forEach(function (k) { used[rowOf(k)] = true; });
+    var newRow = {}, nbRows = 0;
+    Object.keys(used).map(Number).sort(function (a, b) { return a - b; }).forEach(function (s) { newRow[s] = nbRows++; });
+    var rows = {}; Object.keys(layer).forEach(function (k) { rows[k] = newRow[rowOf(k)]; });
+    layer = rows;
 
     var nbLayers = 0; Object.keys(layer).forEach(function (k) { nbLayers = Math.max(nbLayers, layer[k] + 1); });
     var cols = []; for (var i = 0; i < nbLayers; i++) cols.push([]);
@@ -2150,16 +2193,17 @@
       for (var r = i + 1; r < row.length; r++) { var p = boxes[row[r - 1]], c = boxes[row[r]]; c.x = Math.max(c.x, p.x + p.w + GAP_X); }
       for (var l4 = i - 1; l4 >= 0; l4--) { var n2 = boxes[row[l4 + 1]], c2 = boxes[row[l4]]; c2.x = Math.min(c2.x, n2.x - c2.w - GAP_X); }
     };
-    // The choices: each track under its worker, the diamond centered under the tracks
+    // The choices: the diamond centered above its steps, each track under its step
     groups.forEach(function (gr) {
+      var ws = gr.workers.map(function (k) { return boxes[k]; }).filter(function (x) { return !!x; });
+      if (boxes[gr.choice] && ws.length) {
+        var left = Math.min.apply(null, ws.map(function (w) { return w.x; })), right = Math.max.apply(null, ws.map(function (w) { return w.x + w.w; }));
+        centerAt(gr.choice, (left + right) / 2);
+      }
       gr.tracks.forEach(function (t) {
         var w = (preds[t] || []).filter(function (p) { return gr.workers.indexOf(p) >= 0 && boxes[p]; })[0];
         if (w && boxes[t]) centerAt(t, boxes[w].x + boxes[w].w / 2);
       });
-      var ts = gr.tracks.map(function (k) { return boxes[k]; }).filter(function (x) { return !!x; });
-      if (!boxes[gr.choice] || !ts.length) return;
-      var left = Math.min.apply(null, ts.map(function (t) { return t.x; })), right = Math.max.apply(null, ts.map(function (t) { return t.x + t.w; }));
-      centerAt(gr.choice, (left + right) / 2);
     });
     // (moved aside: maybe past the edges, everything shifted / the width adjusted)
     var keysAll = Object.keys(boxes);
@@ -2290,13 +2334,21 @@
           '<title>' + esc(tip) + '</title><rect x="' + b.x + '" y="' + b.y + '" width="' + b.w + '" height="' + b.h + '" rx="6"/>' +
           flowNodeText(b, flowNodeLines(n)) + costBadge + '</g>');
       } else if (n.d.kind === "choice") {
-        // A choice (Choice): a diamond (UML decision), the name it gives (or its id) in the middle
+        // A choice (Choice): a diamond (UML decision), its question in the middle (otherwise the name it gives, or its id)
         var cd = n.d, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
         var copts = cd.options || [], cchosen = copts.filter(function (o) { return o.id === cd.selected; })[0];
         var chosenSteps = cchosen ? cchosen.steps || [] : [];
         var notRun = (cd.steps || []).filter(function (s) { return chosenSteps.indexOf(s) < 0; });
         var csug = copts.filter(function (o) { return o.id === cd.suggested; })[0];
-        var ctip = "Choice '" + cd.name + "'" + (cd.output ? " (gives '" + cd.output + "')" : "") + ": " + (!cchosen
+        var ctip = cd.enabled === false
+          ? "Choice '" + cd.name + "': disabled, it decides nothing (its steps run or not by their own Enabled).\nTo use it: click, then the tab 'Config', Enabled."
+          : n.avail === "unused" && cd.selected == null && (cd.steps || []).length
+          ? "Choice '" + cd.name + "': enabled, but nothing is chosen and no step of this workflow asks for it: nothing runs because of it yet." +
+            "\nTo use it: click, then the tab 'Config', choose one (its steps then run)."
+          : n.avail === "unused"
+          ? "Choice '" + cd.name + "': enabled, but no effect here: the steps it chooses between or changes are all disabled in this workflow (it never asks)." +
+            "\nTo see them: show the disabled steps. To disable it: click, then the tab 'Config', Enabled."
+          :"Choice '" + cd.name + "'" + (cd.output ? " (gives '" + cd.output + "')" : "") + ": " + (!cchosen
           ? "nothing chosen yet, one of:" + copts.map(function (o) { return "\n  " + o.label + (o === csug ? " ★ suggested" : "") + (o.details ? ": " + o.details : ""); }).join("")
           : "'" + cchosen.label + "' is chosen: " + chosenSteps.join(", ") + " run" + (cchosen.settings && cchosen.settings.length ? ", with its settings for " + cchosen.settings.join(", ") : "") +
             (notRun.length ? "; not run: " + notRun.join(", ") : "")) +
@@ -4210,10 +4262,14 @@
     var openFolder = r && r.kind !== "General" && !state.server
       ? '<button class="mini" data-openfolder="' + r.id + '" title="Opens the folder of this scene' + (r.results ? ', its subtitles selected' : '') + '">&#128194; Open folder</button>'
       : "";
+    // '➜ Move to': the scene to another workflow folder (its folder renamed there, then started there; see showMoveMenu)
+    var move = r && r.kind !== "General" && !state.closing
+      ? '<button class="mini" data-moveto="' + r.id + '" title="Moves this scene to another workflow folder: its folder is renamed there (instant, never copied; refused if a file of it is in use, or for another drive), then it\'s started there with the configuration of that folder. A scene that runs ends at its next safe point first. The tags of the folders it leaves (ex. [2D]) are added to its folder name.">&#10140; Move to</button>'
+      : "";
     // (the step: by its DisplayName; its "Class 'id'" in the tooltip)
     var pathParts = detail.path.split(" > ").slice(1);
     if (r && pathParts.length) pathParts[0] = taskDisplayName(r, pathParts[0]);
-    var head = '<div class="hl"><div class="path" title="' + esc(detail.path) + '">' + esc(r && r !== n ? sceneName(r) + " > " + pathParts.join(" > ") : detail.path) + '</div>' + cost + openFolder + viewer + pause + retry + '</div><div class="sub">' + esc(n.state) +
+    var head = '<div class="hl"><div class="path" title="' + esc(detail.path) + '">' + esc(r && r !== n ? sceneName(r) + " > " + pathParts.join(" > ") : detail.path) + '</div>' + cost + openFolder + viewer + move + pause + retry + '</div><div class="sub">' + esc(n.state) +
       (n.startedMs ? ' &middot; started ' + fmtClock(n.startedMs) + ' &middot; ' + elapsedText(n) : '') + (n.reason ? ' &middot; ' + esc(n.reason) : '') + '</div>';
     if ($("detailHead")._html !== head) { $("detailHead").innerHTML = head; $("detailHead")._html = head; }
     // (a scene: also its 'Flow', the graph of its workers and of the data between them)
@@ -4311,9 +4367,14 @@
         if (selectedId != null && !state.byId[selectedId] && selectedRootName != null) {
           var again = state.roots.filter(function (r) { return r.name === selectedRootName; })[0];
           // (moved to another folder, ex. from 'Staging' to 'ManualHQWorkflow-G4', then found by a Rescan: its name starts with its new
-          //  folder; the same scene folder and file name, only when there is one)
+          //  folder; the same scene folder and file name, only when there is one; the tags of its folder name not compared: 'Move to'
+          //  can add some, ex. 'Some scene [2D]')
           if (!again) {
-            var sceneTail = function (name) { return (name || "").split(/[\\/]/).slice(-2).join("/").toLowerCase(); };
+            var sceneTail = function (name) {
+              var p = (name || "").split(/[\\/]/).slice(-2);
+              if (p.length === 2) p[0] = p[0].replace(/\s*\[[^\[\]]+\]/g, "");
+              return p.join("/").toLowerCase();
+            };
             var tail = sceneTail(selectedRootName);
             var moved = state.roots.filter(function (r) { return r.kind !== "General" && sceneTail(r.name) === tail; });
             if (moved.length === 1) { again = moved[0]; selectedRootName = again.name; }
@@ -4383,7 +4444,7 @@
           '<button class="mini" data-pktest="' + esc(n) + '" title="Free: asks the provider for its list of models, with this key">Test</button></div>' +
           '<div class="pkr" data-pkmsg="' + esc(n) + '"></div>';
       }).join("") +
-      '<div class="pkr">Saved in --FSTB-SubtitleGenerator.private.config (next to the main configuration), never shown again here. The scenes that wait for it continue.</div>' +
+      '<div class="pkr">Saved in the .private.config next to the main configuration, never shown again here. The scenes that wait for it continue.</div>' +
       '<div class="pkbtns"><span id="pkErr" class="pkerr"></span><button class="mini" id="pkCancel">Cancel</button><button class="mini primary" id="pkSave">Save</button></div></div>';
     document.body.appendChild(dlg);
     var inputs = Array.prototype.slice.call(dlg.querySelectorAll("[data-pkname]"));
@@ -4568,7 +4629,47 @@
       activeTab = t; stickToBottom = true; renderAll();
     }
   });
+  // ---- 'Move to': the workflow folders (except the one of the scene), a confirmation, then /api/move. Done by the application (its
+  // result in the General log); the scene, started again at its new place, is selected again (see poll) ----
+  var moveMenu = null;
+  function closeMoveMenu() { if (moveMenu) { moveMenu.remove(); moveMenu = null; } }
+  function showMoveMenu(button, id) {
+    closeMoveMenu();
+    fetch("/api/movetargets").then(function (resp) { return resp.ok ? resp.json() : []; }).then(function (targets) {
+      var r = state.byId[id];
+      if (!r) return;
+      var current = (r.workflow || "").toLowerCase();
+      var others = (targets || []).filter(function (t) { return t.toLowerCase() !== current; });
+      closeMoveMenu();
+      moveMenu = document.createElement("div");
+      moveMenu.className = "ctxmenu";
+      moveMenu.innerHTML = '<div class="mh">Move to</div>' + (others.length
+        ? others.map(function (t) { return '<div class="mi" data-target="' + esc(t) + '">' + esc(t) + '</div>'; }).join("")
+        : '<div class="mh">No other workflow folder.</div>');
+      document.body.appendChild(moveMenu);
+      var b = button.getBoundingClientRect();
+      moveMenu.style.left = Math.max(4, Math.min(b.left, window.innerWidth - moveMenu.offsetWidth - 4)) + "px";
+      moveMenu.style.top = (b.bottom + 2) + "px";
+      moveMenu.addEventListener("click", function (ev) {
+        var target = ev.target.getAttribute && ev.target.getAttribute("data-target");
+        if (!target) return;
+        closeMoveMenu();
+        var rr = state.byId[id];
+        if (!rr) return;
+        if (!window.confirm("Move '" + sceneName(rr) + "' to '" + target + "'?\n\n" +
+          "Its folder is renamed there (the tags of the folders it leaves, ex. [2D], added to its name), then it's started there with the configuration of '" + target + "'." +
+          (terminal[rr.state] ? "" : "\nIt's running: it ends at its next safe point first (what was received is saved).") +
+          "\n\nThe result: in the General log.")) return;
+        fetch("/api/move/" + id + "?to=" + encodeURIComponent(target), { method: "POST" });
+      });
+    }).catch(function () { });
+  }
+  document.addEventListener("mousedown", function (e) { if (moveMenu && !moveMenu.contains(e.target)) closeMoveMenu(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeMoveMenu(); });
+
   $("detailHead").addEventListener("click", function (e) {
+    var moveId = e.target.getAttribute && e.target.getAttribute("data-moveto");
+    if (moveId) { showMoveMenu(e.target, moveId); return; }
     var pauseValue = e.target.getAttribute && e.target.getAttribute("data-scenepause");
     if (pauseValue != null) { fetch("/api/scenepause/" + e.target.getAttribute("data-root") + "?paused=" + pauseValue, { method: "POST" }); return; }
     var viewerId = e.target.getAttribute && e.target.getAttribute("data-viewer");
@@ -5098,7 +5199,7 @@
       ? "Not while closing: nothing new is started ('Don't close' to use it again)."
       : rescanning
         ? "Looking for scenes on disk..."
-        : "Looks again for scenes on disk: the new ones are started, and the blocked ones are checked again (ex. their manual-input file is now there). The other scenes are not touched.";
+        : "Looks again for scenes on disk: the new ones are started, and the blocked ones are checked again (ex. their manual-input file is now there), and the configuration files are read again (a scene whose configuration changed: Reload). The other scenes are not touched.";
 
     // The result of the last rescan, for a few seconds (it's also in the General log). Otherwise: 'All scenes processed' (nothing running anymore: the scenes can be finished, blocked, failed...).
     var msg = $("finishedMsg"), msgText = null;
@@ -11672,7 +11773,8 @@
     var dlg = document.createElement("div");
     dlg.id = "teGuide"; dlg.className = "pkdlg";
     dlg.innerHTML = '<div class="pkbox gsbox gs"><div class="gst">Your review</div>' +
-      '<div class="gsnote">The AI made the subtitles; you check them against the audio and the video. What you fix here is what the AI translates next.</div>' +
+      '<div class="gsnote">The AI proposed the <b>timings</b> of the subtitles (where each line starts and ends); you check them against the audio and the video. ' +
+        'No need to correct the text: next, the AI listens to each subtitle again, with your timings, to transcribe and translate it.</div>' +
       '<div class="gsnote">Ideally, everything is validated: the timings, the gaps and, with several people, who speaks each subtitle. But it\'s up to you to judge the time you spend against the quality of the final subtitles: the timings matter most. ' +
         'Identifying every speaker is usually not worth it: with a visual training of each person (<i>VisualTraining</i>), the AI finds who speaks, and even when it\'s wrong, the translation rarely changes.</div><ol class="tegd">' +
       '<li><b>First, the first subtitle</b>: its properties (Subtitle tab) are for the whole scene. <b>OngoingContext</b>: what the scene is about, in a few words (ex. <i>A convenience store, her first day at work</i>). ' +
@@ -11686,7 +11788,7 @@
         '<b>&#9632; End session</b> any time: the next one starts where you are.</li>' +
       '<li><b>Missed speech</b>: when you start a session, check <b>Validate the gaps</b>: it plays the parts without subtitle too (faster). Or <b>&#9654; Gap session</b> in the gaps filter of the list.</li>' +
       '<li><b>&#9873; Warnings</b> on a subtitle: something to look at (the Warnings tab says why). Right click on one: resolve or hide all the warnings of this kind.</li>' +
-      '<li><b>The text</b>: fix it in the list; delete a subtitle that is not speech (' + esc(keyName("delete")) + '); split one that holds two sentences (' + esc(keyName("split")) + ').</li>' +
+      '<li><b>The subtitles themselves</b>: delete one that is not speech (' + esc(keyName("delete")) + '); split one that holds two sentences (' + esc(keyName("split")) + ').</li>' +
       '<li><b>Speakers</b> (several people): start a session and choose <b>Speakers</b>: who speaks each subtitle, and who is present (it sets OngoingSpeakers where it changes).</li>' +
       '<li>When it\'s good enough for you: <b>&#10004; Review done</b> (top). It says what is not finalized; the scene continues by itself.</li></ol>' +
       '<div class="gsnote">Outside a session: a subtitle played to its end is finalized too, and <b>Ctrl+click</b> on the waveform moves its start / end. ' +

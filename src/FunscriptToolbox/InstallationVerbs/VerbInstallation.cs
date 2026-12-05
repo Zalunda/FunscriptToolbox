@@ -18,7 +18,7 @@ namespace FunscriptToolbox.MotionVectorsVerbs
         [Verb("installation", aliases: new[] { "inst" }, HelpText = "Installation and creation of multiple 'use-case' folders.")]
         public class Options : OptionsBase
         {
-            [Option('o', "override", Required = false, HelpText = "Override the scripts (.bat / .sh), even if they exist (the configuration files: created / updated by '--FSTB-CreateSubtitles', see 'subtitles.create --updateconfig')", Default = false)]
+            [Option('o', "override", Required = false, HelpText = "Override the scripts (.bat / .sh), even if they exist (the configuration files: created / updated by '_FSTB-CreateSubtitles', see 'subtitles.create --updateconfig')", Default = false)]
             public bool OverrideFileContent { get; set; }
         }
 
@@ -34,22 +34,22 @@ namespace FunscriptToolbox.MotionVectorsVerbs
         {
             bool isWindows = OperatingSystem.IsWindows();
 
-            CreateScriptUseCaseFolder("FSTB-CreateSubtitles2025", "--FSTB-CreateSubtitles", isWindows,
+            CreateScriptUseCaseFolder("FSTB-CreateSubtitles2025", "_FSTB-CreateSubtitles", isWindows,
                 Resources.FSTB_CreateSubtitles_bat, Resources.FSTB_CreateSubtitles_sh);
-            CreateScriptUseCaseFolder("FSTB-CreateSubtitles2025", "--FSTB-GenericCmd", isWindows,
+            CreateScriptUseCaseFolder("FSTB-CreateSubtitles2025", "_FSTB-GenericCmd", isWindows,
                 Resources.FSTB_GenericCmd_bat, Resources.FSTB_GenericCmd_sh);
 
             // (the configuration files and the workflow folders: created / updated by the script, 'subtitles.create --updateconfig', at each
             //  start; see ConfigInstaller)
 
-            CreateScriptUseCaseFolder("FSTB-PrepareScriptForRelease", "--FSTB-PrepareScriptForRelease", isWindows,
+            CreateScriptUseCaseFolder("FSTB-PrepareScriptForRelease", "_FSTB-PrepareScriptForRelease", isWindows,
                 Resources.FSTB_PrepareScriptForRelease_bat, Resources.FSTB_PrepareScriptForRelease_sh);
-            CreateScriptUseCaseFolder("FSTB-PrepareScriptForRelease", "--FSTB-GenericCmd", isWindows,
+            CreateScriptUseCaseFolder("FSTB-PrepareScriptForRelease", "_FSTB-GenericCmd", isWindows,
                 Resources.FSTB_GenericCmd_bat, Resources.FSTB_GenericCmd_sh);
 
-            CreateScriptUseCaseFolder("FSTB-VerifyDownloadedScripts", "--FSTB-VerifyDownloadedScripts", isWindows,
+            CreateScriptUseCaseFolder("FSTB-VerifyDownloadedScripts", "_FSTB-VerifyDownloadedScripts", isWindows,
                 Resources.FSTB_VerifyDownloadedScripts_bat, Resources.FSTB_VerifyDownloadedScripts_sh);
-            CreateScriptUseCaseFolder("FSTB-VerifyDownloadedScripts", "--FSTB-GenericCmd", isWindows,
+            CreateScriptUseCaseFolder("FSTB-VerifyDownloadedScripts", "_FSTB-GenericCmd", isWindows,
                 Resources.FSTB_GenericCmd_bat, Resources.FSTB_GenericCmd_sh);
 
             return 0;

@@ -15,7 +15,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
     /// The configuration files installed with the application, in the root folder of the subtitles (next to the main configuration):
     /// the main configuration and the '.override.config' of the root folder and of the workflow folders. They come with the application:
     /// a new version replaces them (the user's own changes: in the '.override.user.config', never touched; nor the '.private.config').
-    /// Update: done by 'subtitles.create --updateconfig', at each start (the '--FSTB-CreateSubtitles' scripts, Docker; 'installation' only
+    /// Update: done by 'subtitles.create --updateconfig', at each start (the '_FSTB-CreateSubtitles' scripts, Docker; 'installation' only
     /// creates the scripts):
     /// - a file missing: created; except a file the user deleted (ex. a workflow folder not used): the installed files are listed in
     ///   '&lt;main&gt;.installation.json' (the version, and each file with the hash of what was installed), one listed but missing is not
