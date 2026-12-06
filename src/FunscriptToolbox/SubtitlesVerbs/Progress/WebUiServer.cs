@@ -392,6 +392,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                                 WriteResponse(context, 503, "text/plain", $"Not kept on disk, and a Review editor is open: it holds the lock '{r_output.Locks.VideoSource.ShortName}' (no ffmpeg on the videos meanwhile). Close it to take the screenshot.");
                                 return;
                             }
+                            // (the same when the user paused it: the request would wait until it's resumed)
+                            if (r_output.Locks.VideoSource.IsPausedByUser)
+                            {
+                                WriteResponse(context, 503, "text/plain", $"Not kept on disk, and the lock '{r_output.Locks.VideoSource.ShortName}' is paused (no ffmpeg on the videos meanwhile). Click on it in the top bar to resume it, then take the screenshot.");
+                                return;
+                            }
                             try { image = r_output.GetFlowImage(sceneId, q["key"], q["field"], start, end, onlyIfAvailable: false); }
                             catch (Exception ex) { WriteResponse(context, 500, "text/plain", $"Can't take the screenshot: {ex.Message}"); return; }
                         }
@@ -439,6 +445,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     var ok = int.TryParse(path.Substring("/api/scenepause/".Length), out var nodeId)
                         && r_output.SetScenePaused(nodeId, context.Request.QueryString["paused"] == "1");
                     WriteResponse(context, ok ? 200 : 404, "text/plain", ok ? "OK" : "Unknown scene.");
+                }
+                else if (method == "POST" && path.StartsWith("/api/lockpause/"))
+                {
+                    // A lock paused / resumed by the user (a click on it in the top bar): /api/lockpause/<short name>?paused=1|0
+                    var ok = r_output.SetLockPausedByUser(Uri.UnescapeDataString(path.Substring("/api/lockpause/".Length)), context.Request.QueryString["paused"] == "1");
+                    WriteResponse(context, ok ? 200 : 404, "text/plain", ok ? "OK" : "Unknown lock, or one that can't be paused.");
                 }
                 else if (method == "POST" && (path == "/api/pause" || path == "/api/resume"))
                 {

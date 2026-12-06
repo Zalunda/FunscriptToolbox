@@ -98,6 +98,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 IsClosingForUpdate = true;
                 Touch();
             }
+            ResumeLocksPausedByUser();
             r_requestReceived.Set();
         }
 
@@ -233,6 +234,30 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             }
         }
 
+        /// <summary>
+        /// A click on a lock in the top bar (shortName, ex. 'VID'): paused (nobody gets it until it's resumed, see ResourceLock.IsPausedByUser)
+        /// or resumed. Not 'USER' (the prompts would wait forever). False: unknown lock, or 'USER'.
+        /// </summary>
+        internal bool SetLockPausedByUser(string shortName, bool isPaused)
+        {
+            var resourceLock = this.Locks?.All.FirstOrDefault(l => string.Equals(l.ShortName, shortName, StringComparison.OrdinalIgnoreCase));
+            if (resourceLock == null || resourceLock == this.Locks.UserInteraction)
+                return false;
+            resourceLock.SetPausedByUser(isPaused);
+            lock (this.Gate)
+            {
+                Touch();
+            }
+            return true;
+        }
+
+        /// <summary>'Close' (or an update): the locks paused by the user are resumed, otherwise a scene waiting for one would never reach its safe point.</summary>
+        private void ResumeLocksPausedByUser()
+        {
+            foreach (var resourceLock in this.Locks?.All ?? Enumerable.Empty<ResourceLock>())
+                resourceLock.SetPausedByUser(false);
+        }
+
         public string PauseAtSafePointReason =>
             IsClosing ? "paused: the application closes when the running steps are finished"
             : IsPausedAll ? "paused: 'Pause all' (click on 'Resume all' to continue)"
@@ -344,6 +369,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 IsClosingForUpdate = false;
                 Touch();
             }
+            ResumeLocksPausedByUser();
             if (wasClosingForUpdate)
                 CancelUpdate?.Invoke();
             r_requestReceived.Set();
@@ -708,6 +734,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     // (the closing mode is for an update: installed once nothing runs, the page reloads by itself after)
                     closingForUpdate = IsClosingForUpdate,
                     update = GetUpdateInfo?.Invoke(),
+                    // (the version of this application, next to the title: always, also when it can't be updated from the page, ex. Docker)
+                    appVersion = AppUpdater.CurrentVersion,
                     canClose = AllowCloseFromPage,
                     server = IsServer,
                     pausedAll = IsPausedAll,
@@ -745,6 +773,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                             shortName = l.ShortName,
                             description = l.Description,
                             max = l.MaxConcurrent,
+                            paused = l.IsPausedByUser,
+                            canPause = l != this.Locks.UserInteraction,
                             holders = holders.Select(h => new { nodeId = (h.Node as UiNode)?.Id, description = h.Description }).ToArray(),
                             waiters = waiters.Select(w => new { nodeId = (w.Node as UiNode)?.Id, description = w.Description }).ToArray()
                         };

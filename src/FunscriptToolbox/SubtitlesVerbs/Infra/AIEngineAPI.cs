@@ -17,6 +17,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
         public bool IsAPIKeyAvailableIfNeeded(SubtitleGeneratorContext context) => (this.APIKeyName == null || !string.IsNullOrEmpty(context.GetPrivateConfig(this.APIKeyName)));
 
+        /// <summary>(the engine of the step: its API key is needed, see AIEngine.ThrowIfNeedsUser)</summary>
+        public override void ThrowIfNeedsUser(SubtitleGeneratorContext context)
+        {
+            if (!IsAPIKeyAvailableIfNeeded(context))
+                throw context.CreateNeedsAnyPrivateConfig(new[] { this.APIKeyName });
+        }
+
         [ConfigDoc("The root address of the API (ex. \"https://generativelanguage.googleapis.com/v1beta\", \"https://api.poe.com/v1\", \"http://localhost:10000/v1\" for a local server).")]
         [JsonProperty(Order = 10, Required = Required.Always)]
         public string BaseAddress { get; set; } = "http://localhost:10000";

@@ -19,7 +19,14 @@ COPY docker/docker-entrypoint.sh /usr/local/bin/fstb-entrypoint.sh
 #   not next to the application (replaced with the image). The build fails if the settings are not found.
 # - (the entry point: its line ends made Unix ones, whatever the checkout did)
 # - /fstb and /work writable by any user (the entry point runs the application as the owner of the folder mounted on /work)
-RUN sed -i 's/\r$//' /usr/local/bin/fstb-entrypoint.sh \
+# - Fonts for the 'drawtext' of ffmpeg (the time written on the screenshots sent to the AI), for a filter that names a font of the
+#   system (ex. 'C:/Windows/Fonts/Arial.ttf', a configuration older than '[FONTFILE]', the font that comes with the application): not
+#   there, ffmpeg takes the 'Sans' of fontconfig instead; without any font, the screenshots failed ("Cannot find a valid font for the
+#   family Sans")
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fontconfig fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/* \
+    && sed -i 's/\r$//' /usr/local/bin/fstb-entrypoint.sh \
     && chmod +x /usr/local/bin/fstb-entrypoint.sh \
     && sed -i \
         -e 's#<value>Tools</value>#<value>/fstb/tools</value>#' \

@@ -37,6 +37,19 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         [JsonProperty(Order = 14)]
         public TimeSpan QuotasUsedRetryDelay { get; set; } = TimeSpan.FromHours(1);
 
+        /// <summary>
+        /// (see AIEngine.ThrowIfNeedsUser) None of the enabled engines has its API key: the user is asked for them (at least one, in their
+        /// order), like Execute does when none could run. One with its key is enough, even if it's skipped for a while (a quota used...):
+        /// Execute decides. No engine enabled: nothing here (Execute says it).
+        /// </summary>
+        public override void ThrowIfNeedsUser(SubtitleGeneratorContext context)
+        {
+            var enabled = (Engines ?? new List<AIEngineAPI>()).Where(e => e != null && e.Enabled).ToArray();
+            if (enabled.Length == 0 || enabled.Any(e => e.IsAPIKeyAvailableIfNeeded(context)))
+                return;
+            throw context.CreateNeedsAnyPrivateConfig(enabled.Select(e => e.APIKeyName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
+        }
+
         public override AIResponse[] Execute(
             SubtitleGeneratorContext context,
             AIRequest[] requests)
@@ -79,7 +92,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 }
                 if (!engine.IsAPIKeyAvailableIfNeeded(context))
                 {
-                    context.WriteInfo($"Skipping engine '{engineId}' because it's disbled (API key not set).");
+                    context.WriteInfo($"Skipping engine '{engineId}' because it's disabled (API key not set).");
                     if (!missingAPIKeyNames.Contains(engine.APIKeyName, StringComparer.OrdinalIgnoreCase))
                         missingAPIKeyNames.Add(engine.APIKeyName);
                     continue;

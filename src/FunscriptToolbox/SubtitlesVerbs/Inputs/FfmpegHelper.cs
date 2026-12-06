@@ -26,13 +26,28 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
             r_locks = locks;
         }
 
-        public string EscapeFfmpegDrawtext(string text)
+        public static string EscapeFfmpegDrawtext(string text)
         {
             // The order is important. Backslash must be escaped first.
             return text.Replace("\\", "\\\\")
                        .Replace("'", "\\'")
                        .Replace(":", "\\:")
                        .Replace("%", "\\%");
+        }
+
+        /// <summary>
+        /// A path in a quoted value of a filter (ex. drawtext=fontfile='&lt;here&gt;'): '/' as separator on Windows, then escaped for the 2 levels
+        /// that read it: the options of the filter (':' separates them, '\' escapes) and the filter graph (a "'" can't be in a quote: the quote
+        /// closed, an escaped "'", the quote opened again). Tested with ffmpeg 9.1 and "C:\...\a b's [x],y;z\DejaVuSans.ttf".
+        /// </summary>
+        public static string EscapeFfmpegQuotedPath(string path)
+        {
+            if (Path.DirectorySeparatorChar == '\\')
+                path = path.Replace('\\', '/');
+            // The order is important: the '\' of the path first, the ones added after are escapes.
+            return path.Replace("\\", "\\\\")
+                       .Replace(":", "\\:")
+                       .Replace("'", @"'\\\''");
         }
 
         /// <remarks>The caller holds the lock 'VID' (SharedLocks.VideoSource): ex. for all the parts of a scene, one after the other.</remarks>

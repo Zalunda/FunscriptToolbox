@@ -39,14 +39,47 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         [JsonProperty(Order = 31)]
         public double UseBatchModeSaving { get; set; } = 0.5;
 
-        [ConfigDoc("When Google refuses a request with images (PROHIBITED_CONTENT), each image is tested alone, the ones refused are removed, and the request is sent again.",
+        [ConfigDoc("When Google refuses a request with images (PROHIBITED_CONTENT), each image is tested alone, the ones refused are removed, and the request is sent again. Each test: one image, with the RequestBodyExtension of this engine (the same safety settings, thinking and image resolution as the real request), its answer cut at 16 tokens (thinking included: the refusal is decided on the request, before the answer).",
             Advice = "Leave true: otherwise, one refused image blocks the whole batch.")]
         [JsonProperty(Order = 32)]
         public bool ValidateImagesOnProbititedResponse { get; set; } = true;
 
-        [ConfigDoc("Debug: writes each answer of the polling of a batch in the log.", Advice = "Leave false.")]
+        [ConfigDoc("The model that tests the images one by one (see ValidateImagesOnProbititedResponse), ex. a cheaper one. Empty: the Model of this engine. The costs shown for the tests use the prices of this engine.",
+            Advice = "A model of the same family as Model, that accepts the RequestBodyExtension of this engine (ex. its thinking level): the images it refuses must be the ones Model refuses.")]
         [JsonProperty(Order = 33)]
+        public string ValidateImagesModel { get; set; }
+
+        /// <summary>
+        /// The answer of a test of an image is cut there (thinking included): only its refusal counts (PROHIBITED_CONTENT, decided on the request,
+        /// before the answer). Without it, a test of a 'Yes' / 'No' could think for hundreds of tokens (seen: ~500 by image, up to ~4000).
+        /// </summary>
+        private const int ValidateImageMaxOutputTokens = 16;
+
+        /// <summary>
+        /// The request that tests one image: the RequestBodyExtension of the engine (the same safety settings, thinking and image resolution
+        /// as the real request), the question with the image (ValidateImageRequest.json), the answer cut at ValidateImageMaxOutputTokens.
+        /// </summary>
+        private JObject CreateValidateImageRequestBody(AIRequestPartImage part)
+        {
+            var body = this.RequestBodyExtension == null ? new JObject() : JObject.FromObject(this.RequestBodyExtension);
+            body.Merge(
+                JObject.Parse(Resources.ValidateImageRequest.Replace("[IMAGE_BASE64_DATA]", Convert.ToBase64String(part.Content))),
+                new JsonMergeSettings { MergeArrayHandling = MergeArrayHandling.Replace });
+            var generationConfig = body["generationConfig"] as JObject ?? new JObject();
+            generationConfig["maxOutputTokens"] = ValidateImageMaxOutputTokens;
+            body["generationConfig"] = generationConfig;
+            return body;
+        }
+
+        [ConfigDoc("Debug: writes each answer of the polling of a batch in the log.", Advice = "Leave false.")]
+        [JsonProperty(Order = 34)]
         public bool DebugBatchPollingResponse { get; set; }
+
+        /// <summary>The model of the tests of the images (ValidateImagesModel, or the Model of the engine when it's empty).</summary>
+        private string ValidationModel => string.IsNullOrWhiteSpace(this.ValidateImagesModel) ? this.Model : this.ValidateImagesModel.Trim();
+
+        /// <summary>The costs of the tests of the images (the same as before when the model is the one of the engine).</summary>
+        private string ValidationEngineIdentifier => $"{EngineIdentifierWithoutModel}|{ValidationModel}{(UseBatchMode ? "+Batch" : "+Stream")}+ValidateImage";
 
         protected override double CostSaving => UseBatchMode ? UseBatchModeSaving : 1.0;
         public override string EngineIdentifier => base.EngineIdentifier + (UseBatchMode ? "+Batch" : "+Stream");
@@ -174,8 +207,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             (string Key, object RequestBody)[] batchItems,
             ITaskNode requestNode,
             bool isFollowUpBatch,
-            string displayName = "my-batch")
+            string displayName = "my-batch",
+            string model = null)
         {
+            // (null: the Model of the engine; ex. the tests of the images: ValidationModel)
+            model ??= this.Model;
             Timer waitingTimer = null;
 
             try
@@ -206,7 +242,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 context.CreateVerboseTextFile($"{batchJsonPrefix}-Req.json", batchRequestAsJson, firstRequest.ProcessStartTime);
 
                 context.AIRequestProgressUpdateHandler(ToolName, $"Opening connection...");
-                var httpRequest = new HttpRequestMessage(HttpMethod.Post, new Uri(client.BaseAddress, $"models/{this.Model}:batchGenerateContent?key={context.GetValidatedPrivateConfig(this.APIKeyName)}"))
+                var httpRequest = new HttpRequestMessage(HttpMethod.Post, new Uri(client.BaseAddress, $"models/{model}:batchGenerateContent?key={context.GetValidatedPrivateConfig(this.APIKeyName)}"))
                 {
                     Content = new StringContent(batchRequestAsJson, Encoding.UTF8, "application/json")
                 };
@@ -602,7 +638,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             }
 
             var reqNumbers = string.Join(", ", prohibitedRequests.Select(p => $"#{p.Request.Number}"));
-            context.WriteInfo($"Received 'PromptFeedback.BlockReason: {PROHIBITED_CONTENT}' on request(s) {reqNumbers}, testing its {imagesToValidate.Count} image(s) one by one (in a batch)...");
+            context.WriteInfo($"Received 'PromptFeedback.BlockReason: {PROHIBITED_CONTENT}' on request(s) {reqNumbers}, testing its {imagesToValidate.Count} image(s) one by one (in a batch, model '{ValidationModel}')...");
 
             var additionalCostsByRequest = prohibitedRequests.Select(_ => new List<Cost>()).ToArray();
             var prohibitedParts = new HashSet<AIRequestPartImage>();
@@ -637,12 +673,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             var batchItems = imagesToValidate
                 .Select(img => (
                     img.Key,
-                    RequestBody: (object)JObject.Parse(Resources.ValidateImageRequest.Replace("[IMAGE_BASE64_DATA]", Convert.ToBase64String(img.Part.Content)))))
+                    RequestBody: (object)CreateValidateImageRequestBody(img.Part)))
                 .ToArray();
 
             var firstReq = prohibitedRequests[0].Request;
             var validatePrefix = (prohibitedRequests.Count == 1 ? prohibitedRequests[0].VerbosePrefix : firstReq.TaskId) + "-validate-images";
-            var batchResult = ExecuteBatch(context, client, validatePrefix, firstReq, batchItems, requestNode, isFollowUpBatch: true, displayName: "validate-images");
+            var batchResult = ExecuteBatch(context, client, validatePrefix, firstReq, batchItems, requestNode, isFollowUpBatch: true, displayName: "validate-images", model: ValidationModel);
 
             var perImageTime = TimeSpan.FromTicks(batchResult.TotalElapsed.Ticks / imagesToValidate.Count);
             dynamic customInfos = new ExpandoObject();
@@ -659,7 +695,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 additionalCostsByRequest[img.RequestListIndex].Add(
                     Cost.Create(
                         img.Request.TaskId,
-                        this.EngineIdentifier + "+ValidateImage",
+                        ValidationEngineIdentifier,
                         new AIRequestPart[] {
                             new AIRequestPartText(img.Part.Section, "X"),
                             img.Part
@@ -961,7 +997,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     && requestBodyAsJson.IndexOf("image/jpeg", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     var nbImages = request.SystemParts.Concat(request.UserParts).OfType<AIRequestPartImage>().Count();
-                    context.WriteInfo($"Received 'PromptFeedback.BlockReason: {promptFeedbackBlockReason}', testing its {nbImages} image(s) one by one...");
+                    context.WriteInfo($"Received 'PromptFeedback.BlockReason: {promptFeedbackBlockReason}', testing its {nbImages} image(s) one by one (model '{ValidationModel}')...");
                     var nbImagesRemoved = 0;
                     // (a step of the request: the request waits for it)
                     var filteredRequest = context.RunStep($"Test the {nbImages} images ({PROHIBITED_CONTENT})", stepNode =>
@@ -1011,10 +1047,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             {
                 var watch = Stopwatch.StartNew();
 
-                var requestBodyAsJson = Resources.ValidateImageRequest.Replace("[IMAGE_BASE64_DATA]", Convert.ToBase64String(partImage.Content));
+                var requestBodyAsJson = CreateValidateImageRequestBody(partImage).ToString(Formatting.Indented);
                 context.CreateVerboseTextFile($"{verbosePrefix}-Test-{partImage.FileName}-Req.json", requestBodyAsJson, request.ProcessStartTime);
 
-                var httpRequest = new HttpRequestMessage(HttpMethod.Post, new Uri(client.BaseAddress, $"models/{this.Model}:generateContent?key={context.GetValidatedPrivateConfig(this.APIKeyName)}"))
+                var httpRequest = new HttpRequestMessage(HttpMethod.Post, new Uri(client.BaseAddress, $"models/{ValidationModel}:generateContent?key={context.GetValidatedPrivateConfig(this.APIKeyName)}"))
                 {
                     Content = new StringContent(requestBodyAsJson, Encoding.UTF8, "application/json")
                 };
@@ -1033,7 +1069,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 additionalCosts.Add(
                     Cost.Create(
                         request.TaskId,
-                        this.EngineIdentifier + "+ValidateImage",
+                        ValidationEngineIdentifier,
                         new AIRequestPart[] {
                             new AIRequestPartText(part.Section, "X"),
                             part

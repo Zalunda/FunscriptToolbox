@@ -211,6 +211,27 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             this.MaxConcurrent = maxConcurrent;
         }
 
+        private bool m_isPausedByUser;
+
+        /// <summary>
+        /// Paused by the user (a click on the lock in the top bar of the web UI, ex. 'VID': a video plays on this machine and ffmpeg makes it
+        /// glitch): nobody gets it anymore, for all its slots, until it's resumed. The ones that hold it finish what they are doing first
+        /// (ex. a screenshot: a few seconds), then release it as usual. Not saved: a restart of the application resumes it.
+        /// </summary>
+        public bool IsPausedByUser
+        {
+            get { lock (r_stateLock) { return m_isPausedByUser; } }
+        }
+
+        public void SetPausedByUser(bool isPaused)
+        {
+            lock (r_stateLock)
+            {
+                m_isPausedByUser = isPaused;
+                Monitor.PulseAll(r_stateLock);
+            }
+        }
+
         /// <summary>Who holds the lock and who waits for it, right now (a copy: the nodes are not called while the lock state is locked).</summary>
         public (IReadOnlyList<(string Description, ITaskNode Node)> Holders, IReadOnlyList<(string Description, ITaskNode Node)> Waiters) GetUsage()
         {
@@ -277,6 +298,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             // (read before taking r_stateLock: it can call the web UI, see pauseReason)
             var currentPauseReason = pauseReason?.Invoke();
             bool granted;
+            bool shownPausedByUser;
             lock (r_stateLock)
             {
                 waiter.Arrival = m_nextArrival++;
@@ -286,6 +308,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 {
                     r_waiting.Add(waiter);
                 }
+                shownPausedByUser = m_isPausedByUser;
             }
 
             if (!granted)
@@ -295,6 +318,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 {
                     node.SetState(TaskState.WaitingForLock, currentPauseReason != null
                         ? $"⏸ {currentPauseReason}, then: waiting for '{Name}'"
+                        : shownPausedByUser
+                        ? $"⏸ '{ShortName}' paused by you (click on it in the top bar to resume)"
                         : $"waiting for '{Name}' (used by: {CurrentHolderDescription ?? "?"})");
                 }
                 ShowWait();
@@ -317,6 +342,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                             throw new UserStoppedWorkerException();
                         }
                         cancellationToken.ThrowIfCancellationRequested();
+
+                        // (the lock paused / resumed by the user while waiting: shown)
+                        var isPausedByUser = IsPausedByUser;
+                        if (isPausedByUser != shownPausedByUser)
+                        {
+                            shownPausedByUser = isPausedByUser;
+                            ShowWait();
+                        }
 
                         // (paused / resumed while waiting: the lock goes to the next waiter meanwhile; the place in the queue is kept)
                         if (pauseReason != null)
@@ -357,6 +390,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// <summary>Must be called while holding r_stateLock.</summary>
         private bool TryGrant(Waiter candidate, Holder holder, bool isWaiting)
         {
+            // (paused by the user: nobody gets it, see IsPausedByUser)
+            if (m_isPausedByUser)
+                return false;
+
             var nbFreeSlots = this.MaxConcurrent - r_holders.Count;
             if (nbFreeSlots <= 0)
                 return false;

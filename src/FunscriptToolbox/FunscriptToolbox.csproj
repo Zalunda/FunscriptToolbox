@@ -77,6 +77,10 @@
     <None Update="FSTB-SubtitlesServer.sh">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- (the font of the time written on the screenshots sent to the AI: '[FONTFILE]', see BinaryDataExtractorImage) -->
+    <None Update="Fonts\**">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
 </Project>

@@ -14,8 +14,19 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             SubtitleGeneratorContext context,
             AIRequest[] requests)
         {
+            throw CreateNeedsEngine();
+        }
+
+        /// <summary>(asked before the step prepares its requests, see AIEngine.ThrowIfNeedsUser)</summary>
+        public override void ThrowIfNeedsUser(SubtitleGeneratorContext context)
+        {
+            throw CreateNeedsEngine();
+        }
+
+        private static NeedsUserException CreateNeedsEngine()
+        {
             // (the user is asked to choose one: 'needs you', the button opens the Config tab on 'Engine')
-            throw new NeedsUserException(
+            return new NeedsUserException(
                 "This step has no AI engine: its 'Engine' is still the placeholder of the main configuration (AIEngineNeedToBeOverriden). " +
                 "Choose a real engine for the step (✎ on 'Engine' in the Config tab, or in an override file, ex. \"Engine\": { \"$ref\": \"AIEngineGemini3Pro\" }).",
                 NeedsUserException.ConfigActionPrefix + "Engine");

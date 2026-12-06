@@ -68,6 +68,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
 
         protected override void DoWorkInternal(SubtitleGeneratorContext context, Track transcription)
         {
+            // (an API key missing, no engine chosen: asked before the requests are prepared, not when the first one is sent)
+            this.Engine?.ThrowIfNeedsUser(context);
             var metadataAggregation = this.Metadatas.Aggregate(context);
             var requestGenerator = ExecuteRequests(context, transcription, this.Options, metadataAggregation.ReferenceTimingsWithMetadata);
             if (requestGenerator.IsFinished())
@@ -254,7 +256,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                                         Path.GetFullPath(Path.Combine(context.WIP.ParentPath, filename)),
                                         middleTimeInRightFile,
                                         ".jpg",
-                                        extractorImage.GetFullFilter(extractorImage.FfmpegFilter?.Replace("[STARTTIME]", text == null ? string.Empty : context.FfmpegHelper.EscapeFfmpegDrawtext(text))),
+                                        extractorImage.GetFullFilter(text),
                                         extractorImage.InputOptions);
 
                                     if (image == null)

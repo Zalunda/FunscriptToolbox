@@ -546,7 +546,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             var (_, filename, middleTimeInRightFile) = wip.TimelineMap.GetPathAndPosition(middleTime);
             var videoPath = System.IO.Path.GetFullPath(System.IO.Path.Combine(wip.ParentPath, filename));
             // (the same screenshot as the one sent to the AI: see TransformAI, decoded the same way)
-            var filter = extractor.GetFullFilter(extractor.FfmpegFilter?.Replace("[STARTTIME]", context.FfmpegHelper.EscapeFfmpegDrawtext(start.ToString(@"hh\:mm\:ss\.fff"))));
+            var filter = extractor.GetFullFilter(start.ToString(@"hh\:mm\:ss\.fff"));
             var cacheKey = $"{videoPath}|{middleTimeInRightFile.Ticks}|{filter}";
             if (rs_images.TryGetValue(cacheKey, out var cached))
                 return cached;

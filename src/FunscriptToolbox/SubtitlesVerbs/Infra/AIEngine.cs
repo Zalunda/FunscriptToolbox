@@ -28,6 +28,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             SubtitleGeneratorContext context,
             AIRequest[] requests);
 
+        /// <summary>
+        /// Called by a step at the start of its work, before it prepares its requests (screenshots, audio clips...): NeedsUserException
+        /// when it already knows that no request can be sent (ex. no API key), so the user is asked first; once answered, the step starts
+        /// again without having prepared anything for nothing. The same checks are done again when a request is sent (see Execute).
+        /// </summary>
+        public virtual void ThrowIfNeedsUser(SubtitleGeneratorContext context)
+        {
+        }
+
         protected bool IsSupported(AIRequestPart part)
         {
             return part.AssociatedDataType switch

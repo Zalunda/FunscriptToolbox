@@ -84,6 +84,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
 
         protected override void DoWorkInternal(SubtitleGeneratorContext context, Track transcription)
         {
+            // (an API key missing, no engine chosen: asked before the requests are prepared, not when the first one is sent)
+            this.Engine?.ThrowIfNeedsUser(context);
             var processStartTime = DateTime.Now;
 
             var fullPcmAudio = base.GetPcmAudio(context);

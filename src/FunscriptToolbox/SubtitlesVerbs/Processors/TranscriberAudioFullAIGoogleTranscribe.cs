@@ -435,6 +435,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
 
         protected override void DoWorkInternal(SubtitleGeneratorContext context, Track transcription)
         {
+            // (its API key missing: asked before the requests are prepared, not when the first one is sent)
+            this.Engine?.ThrowIfNeedsUser(context);
             // (debug, for the tests of the retrier: '.Worker.<id>.run.json', with ExportMetadataSrt; also when stopped / failed)
             var report = new RunReport();
             var status = "stopped / failed";

@@ -30,6 +30,8 @@
   header { display: flex; flex-direction: column; gap: 6px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
   header .hrow { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
   header h1 { font-size: 15px; margin: 0; font-weight: 600; white-space: nowrap; }
+  /* (the version of the application, after the title: small, discreet) */
+  header h1 .appver { font-size: 11px; font-weight: 400; color: var(--muted); margin-left: 8px; }
   #search { width: 220px; font: inherit; font-size: 13px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
   #count { font-size: 12px; color: var(--muted); white-space: nowrap; }
   .pills { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -65,6 +67,10 @@
   .cap.full { --c: var(--warn); background: color-mix(in srgb, var(--warn) 22%, transparent); }
   .cap .q { color: var(--wait); font-weight: 600; }
   .cap .capn { font-variant-numeric: tabular-nums; color: var(--text); }
+  .cap.canpause { cursor: pointer; }
+  .cap.canpause:hover { outline: 1px solid var(--muted); }
+  .cap.paused { background: color-mix(in srgb, var(--wait) 25%, transparent); outline: 1px solid var(--wait); }
+  .cap .cpz { color: var(--wait); font-weight: 700; }
   button { font: inherit; padding: 3px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer; }
   button:hover { border-color: var(--accent); }
   button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
@@ -439,6 +445,7 @@
   .lk { display: inline-flex; align-items: center; gap: 2px; height: 16px; padding: 0 5px; border-radius: 3px; font-size: 10px; font-weight: 600; letter-spacing: .03em; flex: none; white-space: nowrap; }
   .lk.held { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); }
   .lk.wait { border: 1px dashed var(--wait); color: var(--wait); }
+  .lk.wait.paused { border-style: solid; background: color-mix(in srgb, var(--wait) 18%, transparent); }
   .badge { background: var(--err); color: #fff; font-size: 10px; border-radius: 999px; padding: 0 6px; flex: none; font-variant-numeric: tabular-nums; }
   .cfgerr { color: var(--warn); font-weight: 700; flex: none; }
   .el { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; min-width: 44px; text-align: right; }
@@ -735,7 +742,7 @@
 <header>
   <!-- 1st line: name and actions -->
   <div class="hrow">
-    <h1>FunscriptToolbox &middot; Subtitles</h1>
+    <h1>FunscriptToolbox &middot; Subtitles<span id="appVersion" class="appver"></span></h1>
     <button id="rescanBtn" class="mini" title="Looks again for scenes on disk: the new ones are started, and the blocked ones are checked again (ex. their manual-input file is now there), and the configuration files are read again (a scene whose configuration changed: Reload). The other scenes are not touched.">&#8635; Rescan</button>
     <button id="reloadAllBtn" class="mini primary" style="display:none" title="The scenes whose configuration files changed since they started (⚙): started again with the new configuration">&#8635; Reload all</button>
     <button id="pauseAllBtn" class="mini" title="The scenes pause at their next safe point (between two steps / AI requests: what was received is saved). The application stays open.">&#9208; Pause all</button>
@@ -1042,8 +1049,14 @@
     }).join("\n");
   }
   function lockPill(l, waiting) {
-    var tip = l.shortName + " = " + l.description + "\n" + (waiting ? "Waiting for it. Used by:\n" + (holdersText(l) || "- (nobody: a scene with a higher priority goes first)") : "Held by this task.");
-    return '<span class="lk ' + (waiting ? "wait" : "held") + '" title="' + esc(tip) + '">' + (waiting ? "&#8987;" : "&#128274;") + esc(l.shortName) + '</span>';
+    // (paused by the user, see the top bar: the ones waiting for it wait until it's resumed; the ones holding it finish first)
+    var tip = l.shortName + " = " + l.description + "\n" +
+      (waiting && l.paused ? "Paused by you: waiting until you resume it (click on '" + l.shortName + "' in the top bar)." :
+       waiting ? "Waiting for it. Used by:\n" + (holdersText(l) || "- (nobody: a scene with a higher priority goes first)") :
+       l.paused ? "Held by this task. Paused by you: released once this task is finished, then nobody gets it until you resume it." :
+       "Held by this task.");
+    var icon = waiting ? (l.paused ? "&#9208;" : "&#8987;") : "&#128274;";
+    return '<span class="lk ' + (waiting ? "wait" : "held") + (l.paused ? " paused" : "") + '" title="' + esc(tip) + '">' + icon + esc(l.shortName) + '</span>';
   }
   function lockPills(chain) {
     var html = "";
@@ -1092,7 +1105,8 @@
     }
     return "";
   }
-  // One line of a running scene: what a task chain is doing, with its progress, its locks and its Stop button
+  // One line of a running scene: what a task chain is doing, with its progress, its locks, its Stop button and its time (the task it
+  // names last: ex. the AI request in progress; the step: on the line of the scene)
   function taskLine(chain, isBg) {
     var leaf = chain[chain.length - 1];
     var names = chain.map(stepName);
@@ -1106,7 +1120,10 @@
       // (the locks before the progress: a lock that appears doesn't move the progress chip, and the other way around)
       '<span class="lead">' + (isBg ? '<span class="tag" title="Runs in the background, beside the main work">bg</span>' : "") + lockPills(chain) + chips + '</span>' +
       '<span class="lbl" title="' + esc(fullNames.join(" › ")) + '">' + esc(label) + '</span>' +
-      '<span class="st" title="' + esc(status) + '">' + esc(status) + '</span>' + stopButton(chain) + '</div>';
+      '<span class="st" title="' + esc(status) + '">' + esc(status) + '</span>' + stopButton(chain) +
+      // (the step alone, without a sub-step: its time is already on the line of the scene)
+      (!isBg && chain.length === 1 ? '<span class="el"></span>' :
+        elapsedSpan(leaf, (isBg ? "In the background, " : "") + "'" + leaf.name + "': since it started.")) + '</div>';
   }
 
   // ---- Header ----
@@ -1139,9 +1156,16 @@
       }
       var tip = l.shortName + " = " + l.description + "\n" + used + "/" + l.max + " used" + (l.waiters.length ? ", " + l.waiters.length + " waiting" : "") +
         (used ? "\n" + holdersText(l) : "");
+      // (a click pauses the lock: nobody gets it until a click resumes it; the ones that hold it finish what they're doing first)
+      if (l.paused)
+        tip = "⏸ Paused by you: nobody gets it until you click to resume it" + (used ? " (the ones that hold it finish what they're doing first)" : "") +
+          ".\nNot saved: resumed when the application restarts or closes.\n\n" + tip;
+      else if (l.canPause)
+        tip += "\n\nClick to pause it (ex. a video plays on this machine): nobody gets it until you click again.";
+      var pause = l.paused ? '<span class="cpz" title="' + (used ? "Pausing: waiting for the ones that hold it to finish" : "Paused") + '">&#9208;' + (used ? "…" : "") + '</span>' : "";
       return {
-        key: l.shortName, tag: "span", cls: "cap" + (used >= l.max ? " full" : ""), title: tip,
-        html: '<span class="ln">' + esc(l.shortName) + '</span><span class="slots">' + slots + '</span>' + (l.waiters.length ? '<span class="q">+' + l.waiters.length + '</span>' : "")
+        key: l.shortName, tag: "span", cls: "cap" + (used >= l.max ? " full" : "") + (l.canPause ? " canpause" : "") + (l.paused ? " paused" : ""), title: tip,
+        html: pause + '<span class="ln">' + esc(l.shortName) + '</span><span class="slots">' + slots + '</span>' + (l.waiters.length ? '<span class="q">+' + l.waiters.length + '</span>' : "")
       };
     }));
     // 'What went wrong' (errors, including the ones not about a scene) / 'What's next' (blocked scenes + tasks for the user): only when there is something
@@ -4357,6 +4381,8 @@
       state.prompts = s.prompts; state.locks = s.locks; state.finished = s.finished; state.closing = s.closing; state.pausedForClose = s.pausedForClose;
       state.canClose = s.canClose; state.server = s.server; state.pausedAll = s.pausedAll;
       state.update = s.update; state.closingForUpdate = s.closingForUpdate;
+      var appVer = $("appVersion");
+      if (s.appVersion && appVer.textContent !== "v" + s.appVersion) { appVer.textContent = "v" + s.appVersion; appVer.title = "FunscriptToolbox " + s.appVersion; }
       if (s.closingForUpdate && window.fstTiming) window.fstTiming.saveBeforeUpdate();
       state.rescanning = s.rescanning; state.lastRescan = s.lastRescan; state.sceneReports = s.sceneReports; state.generalErrors = s.generalErrors;
       state.pausedScenes = s.pausedScenes || []; state.newFolders = s.newFolders || [];
@@ -4556,6 +4582,15 @@
     fetch("/api/cancel/" + cancelId + "?mode=" + encodeURIComponent(mode), { method: "POST" });
     return true;
   }
+  // A lock of the top bar: paused / resumed by a click (ex. 'VID' while a video plays on this machine)
+  $("caps").addEventListener("click", function (e) {
+    var cap = e.target.closest ? e.target.closest(".cap.canpause") : null;
+    if (!cap) return;
+    var l = (state.locks || []).filter(function (x) { return x.shortName === cap.dataset.key; })[0];
+    if (!l) return;
+    // (shown at the next refresh of the page)
+    fetch("/api/lockpause/" + encodeURIComponent(l.shortName) + "?paused=" + (l.paused ? "0" : "1"), { method: "POST" });
+  });
   $("tree").addEventListener("click", function (e) {
     if (onCancelClick(e)) return;
     var toggle = e.target.getAttribute && e.target.getAttribute("data-toggle");
