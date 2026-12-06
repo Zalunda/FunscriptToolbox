@@ -199,6 +199,15 @@ namespace FunscriptToolbox.Properties {
                 return ResourceManager.GetString("__FSTB_SubtitleGenerator_Staging_override", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to the '.override.config' of the folder 'FINISHED'.
+        /// </summary>
+        internal static string @__FSTB_SubtitleGenerator_FINISHED_override {
+            get {
+                return ResourceManager.GetString("__FSTB_SubtitleGenerator_FINISHED_override", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized string similar to @echo off

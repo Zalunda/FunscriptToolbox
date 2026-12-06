@@ -38,7 +38,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 ("ManualHQWorkflow/" + overrideName, Resources.__FSTB_SubtitleGenerator_ManualHQWorkflow_override),
                 ("ManualHQWorkflow-G4/" + overrideName, Resources.__FSTB_SubtitleGenerator_ManualHQWorkflow_G4_override),
                 // (several speakers, 2D: choices of the scene now, 'speakers-choice' / 'video-choice' (a '[2D]' / '[Multi]' in a folder name))
-                ("AutomaticHQWorkflow/" + overrideName, Resources.__FSTB_SubtitleGenerator_AutomaticHQWorkflow_override)
+                ("AutomaticHQWorkflow/" + overrideName, Resources.__FSTB_SubtitleGenerator_AutomaticHQWorkflow_override),
+                // (where to move a scene once it's finished: nothing runs, what its steps made is shown in its Flow graph)
+                ("FINISHED/" + overrideName, Resources.__FSTB_SubtitleGenerator_FINISHED_override)
             };
         }
 

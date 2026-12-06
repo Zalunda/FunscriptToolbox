@@ -22,7 +22,7 @@ All tools are accessible via `FunscriptToolbox.exe <verb> [options]`.
 ### 1. Installation & Environment Setup
 * **`installation`** *(alias: `inst`)*
   - Scaffolds ready-to-run workflow folders populated with helper batch scripts and configuration templates:
-    - `FSTB-CreateSubtitles2025/`: Subtitle transcription and translation workflows (`Staging`, `ManualHQWorkflow`, `AutomaticHQWorkflow`).
+    - `FSTB-CreateSubtitles2025/`: Subtitle transcription and translation workflows (`Staging`, `ManualHQWorkflow`, `ManualHQWorkflow-G4`, `AutomaticHQWorkflow`), and `FINISHED` (nothing runs there: where to move a finished scene).
     - `FSTB-PrepareScriptForRelease/`: Script packaging and signature generation for releases.
     - `FSTB-VerifyDownloadedScripts/`: Automated verification of funscripts against local video files.
 

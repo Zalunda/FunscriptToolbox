@@ -1,5 +1,5 @@
 # FunscriptToolbox in Docker: the subtitles server, web UI on http://<this machine>:5055 (see README.md; another port: FSTB_PORT below).
-# Start: 'docker compose up -d' in this folder. Update: 'docker compose pull' then 'docker compose up -d'.
+# Start: 'docker compose up -d' in this folder. Update: 'docker compose up -d --pull always'.
 services:
   funscripttoolbox:
     image: ghcr.io/zalunda/funscripttoolbox:latest

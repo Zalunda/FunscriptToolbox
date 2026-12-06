@@ -75,7 +75,7 @@ namespace FunscriptToolbox
         private static string ComparableCurrentVersion => Regex.Replace(CurrentVersion, @"-\d+-g[0-9a-f]{7,}$", "", RegexOptions.IgnoreCase);
 
         /// <summary>In Docker: how to update (the image, not the application in it).</summary>
-        private const string DockerUpdateHint = "update the image: 'docker compose pull', then 'docker compose up -d' (see the README of Docker)";
+        private const string DockerUpdateHint = "update the image: 'docker compose up -d --pull always' (see the README of Docker)";
 
         /// <summary>Why this application is a build of the developer, never replaced by an update (null: a release).</summary>
         private static string DevelopmentBuildReason

@@ -1,0 +1,9 @@
+﻿{
+  "Description": "Where to move a scene once it's finished: nothing runs here. What its steps made is kept, shown in its Flow graph (only 'audio' is enabled: the information of the scene).",
+  "Workers": [
+    {
+      "Id": "audio",
+      "Enabled": true
+    }
+  ]
+}

@@ -29,7 +29,7 @@ A modular suite of .NET / C# command-line tools and a web UI designed for funscr
 FunscriptToolbox.exe installation
 ```
 * Scaffolds ready-to-run workflow folders populated with helper batch scripts:
-  * `FSTB-CreateSubtitles2025/`: Subtitle transcription, diarization, and translation workflows (`Staging`, `ManualHQWorkflow`, `AutomaticHQWorkflow`). Their configuration files are created by `_FSTB-CreateSubtitles.bat` on its first run (`subtitles.create --updateconfig`), and replaced by the ones of a new version (the old ones kept as `.bak-<date>`; your own changes go in `.override.user.config`, never replaced).
+  * `FSTB-CreateSubtitles2025/`: Subtitle transcription, diarization, and translation workflows (`Staging`, `ManualHQWorkflow`, `ManualHQWorkflow-G4`, `AutomaticHQWorkflow`), and `FINISHED` (where to move a finished scene: nothing runs there, what its steps made is shown in its Flow graph). Their configuration files are created by `_FSTB-CreateSubtitles.bat` on its first run (`subtitles.create --updateconfig`), and replaced by the ones of a new version (the old ones kept as `.bak-<date>`; your own changes go in `.override.user.config`, never replaced).
   * `FSTB-PrepareScriptForRelease/`: Script packaging and signature generation for releases.
   * `FSTB-VerifyDownloadedScripts/`: Automated verification of funscripts against local video files.
 

@@ -14,8 +14,6 @@ It runs a little slower than the Windows version (mostly the scan of the videos,
 
 ## Start it
 
-### With Docker Compose (recommended)
-
 1. Download [docker-compose.yml](docker-compose.yml) into a folder of your choice.
 2. Open it and change the line marked `[TO CHANGE]`: put the path of your folder before `:/work`, ex.
    `- C:/FSTB-CreateSubtitles2025:/work` or `- /home/me/FSTB-CreateSubtitles2025:/work`.
@@ -24,12 +22,6 @@ It runs a little slower than the Windows version (mostly the scan of the videos,
    docker compose up -d
    ```
 4. Open **http://localhost:5055/** in your browser.
-
-### Or with a single command
-
-```
-docker run -d --name funscripttoolbox --init -t --restart unless-stopped -p 5055:5055 -e FSTB_EXTRA_ARGS=--appupdate -v "C:/FSTB-CreateSubtitles2025:/work" -v fstb-data:/fstb ghcr.io/zalunda/funscripttoolbox:latest
-```
 
 ## The first start
 
@@ -56,15 +48,13 @@ On Linux, the application runs as the owner of your folder: the files it creates
 
 ## Update
 
-With `--appupdate` (in `FSTB_EXTRA_ARGS`, see [More options](#more-options)), the web page shows **⬆ &lt;version&gt;** when a new
-version is out (looked for at the start, then every day). It's not installed from the page: update the image.
+With `--appupdate` (in `FSTB_EXTRA_ARGS`, see [More options](#more-options)), the web page shows **Update available ⬆ &lt;version&gt;** when a
+new version is out (looked for at the start, then every day; a click: how to update, and what's new). It's not installed from the page:
+update the image.
 
 ```
-docker compose pull
-docker compose up -d
+docker compose up -d --pull always
 ```
-
-(with the single command: `docker pull ghcr.io/zalunda/funscripttoolbox:latest`, `docker rm -f funscripttoolbox`, then the `docker run` command again)
 
 At the start of a new version, its configuration files replace the ones in your folder (`_FSTB-SubtitleGenerator.config` and the
 `_FSTB-SubtitleGenerator.override.config` of each workflow folder): the old ones are kept next to them, as `.bak-<date>-<time>`.
@@ -77,7 +67,7 @@ To test a version not released yet: `ghcr.io/zalunda/funscripttoolbox:edge` inst
 
 ## Stop
 
-`docker compose down` (or `docker stop funscripttoolbox`). It stops at once: the work already done is kept, a step stopped in
+`docker compose down`. It stops at once: the work already done is kept, a step stopped in
 the middle is done again on the next start.
 
 ## An NVIDIA graphic card
@@ -86,14 +76,14 @@ Without it, everything works, but Whisper (the transcription on your computer) i
 
 1. Install the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
    (Docker Desktop on Windows: already included, with a recent NVIDIA driver).
-2. In `docker-compose.yml`, remove the `#` in front of `runtime: nvidia` (or add `--gpus all` to the `docker run` command).
+2. In `docker-compose.yml`, remove the `#` in front of `runtime: nvidia`.
 3. On the web page, choose `nvidia` for *What decodes the videos?*.
 
 AMD / Intel graphic cards are not used in Docker.
 
 ## More options
 
-`FSTB_EXTRA_ARGS` in `docker-compose.yml` (or `-e FSTB_EXTRA_ARGS=...` with `docker run`): more options for the application,
+`FSTB_EXTRA_ARGS` in `docker-compose.yml`: more options for the application,
 separated by spaces (see `subtitles.create --help`; an option can't contain a space). By default: `--appupdate` (the page says when
 a new version is out); remove it to never look for one. Then `docker compose up -d` again.
 
@@ -109,7 +99,7 @@ docker compose run --rm funscripttoolbox as.cfs -i "Staging/my-scene.srt" -o "St
 
 - No *Open folder* button on the web page: the subtitles are next to the videos, in your folder.
 - Another port: in `docker-compose.yml`, change `FSTB_PORT: &port 5055` (ex. `FSTB_PORT: &port 8080`, the only place), then open
-  http://localhost:8080/. With the single command: `-e FSTB_PORT=8080 -p 8080:8080` instead of `-p 5055:5055`.
+  http://localhost:8080/.
 - From another computer: http://&lt;the name or IP of this computer&gt;:5055/.
 
 ## Build the image yourself

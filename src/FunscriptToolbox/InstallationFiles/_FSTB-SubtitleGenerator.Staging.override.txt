@@ -1,5 +1,5 @@
 ﻿{
-  "Description": "Free, a quick draft: Whisper on your computer transcribes, Google Translate translates.",
+  "Description": "Free, a quick draft: Whisper on your computer transcribes, Google Translate or a local AI translates.",
   "Workers": [
     {
       "Id": "audio",
@@ -14,8 +14,9 @@
       "Enabled": true
     },
     {
-      "Id": "quick-translation-of-whisper-using-google",
-      "Enabled": true
+      "Id": "quick-translation-choice",
+      "Enabled": true,
+      "Selected": "google"
     },
     {
       "Id": "quick-translation-of-whisper-using-local-api",

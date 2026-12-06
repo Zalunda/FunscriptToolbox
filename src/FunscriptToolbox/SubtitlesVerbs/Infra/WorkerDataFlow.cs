@@ -349,8 +349,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     var container = FindContainer(wip, id);
                     // (the worker that produces it: its screenshots, sent to the AI, can be shown for each item too)
                     var allWorkers = SceneFlowGraph.GetWorkers(config);
-                    var producerIndex = Array.FindIndex(allWorkers, w => w.Enabled
-                        && w.GetDataFlow().Outputs.Any(o => o.Kind == kind && o.Id == id));
+                    // (an enabled one first; otherwise a disabled one: it made the track before, ex. a scene moved to a folder where nothing runs)
+                    bool Produces(SubtitleWorker w) => w.GetDataFlow().Outputs.Any(o => o.Kind == kind && o.Id == id);
+                    var producerIndex = Array.FindIndex(allWorkers, w => w.Enabled && Produces(w));
+                    if (producerIndex < 0 && container != null)
+                        producerIndex = Array.FindIndex(allWorkers, Produces);
                     return new
                     {
                         title = $"{kind} '{id}'",

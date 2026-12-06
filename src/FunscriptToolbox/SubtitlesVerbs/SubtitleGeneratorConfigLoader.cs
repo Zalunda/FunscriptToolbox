@@ -129,6 +129,41 @@ namespace FunscriptToolbox.SubtitlesVerbs
             return list;
         }
 
+        // (a '[...]' in the name of a folder / of a video)
+        private static readonly Regex rs_bracketInNameRegex = new Regex(@"\[(?<tag>[^\[\]]*)\]", RegexOptions.Compiled);
+
+        /// <summary>
+        /// What the merged configuration of a scene depends on, besides the content of its files (see LoadHierarchically): FilesKey, its
+        /// configuration files (GetSceneConfigFiles); SceneKey, the same with the tags in the names of its folders / of its video that can
+        /// change it: a language ('[ja]') and the NameTags of the choices ('[2D]'; nameTags null: not known yet, every '[...]' counts, ex.
+        /// '[chubbybogs, 2026-12]'). Two scenes with the same SceneKey, the files unchanged meanwhile: the same configuration (ex. the scenes
+        /// of a workflow folder, each one in its own folder, read once).
+        /// </summary>
+        internal static (string FilesKey, string SceneKey) GetSceneConfigKey(string baseConfigPath, string targetFileFullPath, ISet<string> nameTags)
+        {
+            var filesKey = string.Join("|", GetSceneConfigFiles(baseConfigPath, targetFileFullPath).Where(f => f.Exists).Select(f => f.Path));
+            var baseConfigDir = Path.GetFullPath(Path.GetDirectoryName(baseConfigPath));
+            var targetFileDir = Path.GetFullPath(Path.GetDirectoryName(targetFileFullPath));
+            // (the same names as LoadHierarchically: the folders under the main configuration, then the video)
+            var names = new List<string>();
+            if (IsUnder(targetFileDir, baseConfigDir))
+                names.AddRange(Path.GetRelativePath(baseConfigDir, targetFileDir).Split(Path.DirectorySeparatorChar));
+            names.Add(Path.GetFileName(targetFileFullPath));
+            var tags = names.Select(name => string.Join(",", rs_bracketInNameRegex.Matches(name)
+                .Select(m => m.Groups["tag"].Value)
+                .Where(tag => nameTags == null || nameTags.Contains(tag) || s_languageInFolderNameRegex.IsMatch($"[{tag}]"))));
+            return (filesKey, filesKey + "||" + string.Join("/", tags));
+        }
+
+        /// <summary>The NameTags of the choices of a configuration (see GetSceneConfigKey).</summary>
+        internal static HashSet<string> GetNameTags(SubtitleGeneratorConfig config)
+            => new HashSet<string>(
+                config.Workers.OfType<Processors.Choice>()
+                    .SelectMany(c => c.Choices ?? Array.Empty<Processors.ChoiceOption>())
+                    .SelectMany(o => o.NameTags ?? Array.Empty<string>())
+                    .Where(t => t != null),
+                StringComparer.OrdinalIgnoreCase);
+
         /// <summary>Checks that a text can be read as a configuration file (see ReadHybridJsonFile): the error (with its line), or null.</summary>
         internal static ConfigFileException CheckConfigText(string path, string text)
         {

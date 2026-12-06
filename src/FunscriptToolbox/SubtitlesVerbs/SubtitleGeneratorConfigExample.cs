@@ -443,6 +443,33 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             TextAfterAnalysis = "And don't tell me you can't help me translate. You are a translator after all."
                         }
                     },
+                    // The choice of the quick translation: the step of the choice made runs, the other one doesn't (whatever its 'Enabled');
+                    // the .srt uses 'quick-translation'. Enabled by the workflows that use it (Staging).
+                    new Choice()
+                    {
+                        Id = "quick-translation-choice",
+                        DisplayName = "How should the quick translation be done?",
+                        OutputId = "quick-translation",
+                        Selected = "[TOREPLACE-WITH-google|local-ai]",
+                        Suggested = "google",
+                        Choices = new[]
+                        {
+                            new ChoiceOption
+                            {
+                                Id = "google",
+                                DisplayName = "Google Translate",
+                                Details = "Free, nothing to install. Literal, sentence by sentence.",
+                                Step = "quick-translation-of-whisper-using-google"
+                            },
+                            new ChoiceOption
+                            {
+                                Id = "local-ai",
+                                DisplayName = "Local AI (LLM on your computer)",
+                                Details = "Free, needs an AI server on your computer (the engine 'AIEngineLocalAPI', OpenAI-compatible). It sees the lines around each one.",
+                                Step = "quick-translation-of-whisper-using-local-api"
+                            }
+                        }
+                    },
                     new OutputSrt()
                     {
                         Id = "quick-translation-srt",
@@ -450,7 +477,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         Stage = "Subtitles",
                         FileSuffix = ".srt",
                         IsResult = true,
-                        TextSources = "quick-translation-of-whisper-using-google"
+                        TextSources = "quick-translation"
                     },
                     new TranscriberAudioFullAI()
                     {

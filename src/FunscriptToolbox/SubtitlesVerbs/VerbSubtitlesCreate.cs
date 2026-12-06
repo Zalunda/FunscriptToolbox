@@ -699,25 +699,38 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 int CheckConfigChanges(string[] folders)
                 {
                     var nbFlagged = 0;
-                    // (the scenes of a folder: the same configuration files, read once)
-                    var byFolder = new Dictionary<string, (string Hash, string Error)>(StringComparer.OrdinalIgnoreCase);
+                    // (the scenes with the same configuration files and the same tags that matter in their names: the same configuration,
+                    //  read once, see GetSceneConfigKey; ex. the 132 scenes of 'Staging', each in its own folder: was read 132 times. The
+                    //  NameTags of the choices: known once a configuration of these files is read)
+                    var byKey = new Dictionary<string, (string Hash, string Error)>(StringComparer.OrdinalIgnoreCase);
+                    var nameTagsByFiles = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
                     foreach (var scene in scenes)
                     {
                         var container = Path.GetFullPath(scene.Sequence.ContainerFullPath);
                         if (!folders.Any(f => container.StartsWith(f.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
                             continue;
-                        var folder = Path.GetDirectoryName(container);
-                        if (!byFolder.TryGetValue(folder, out var loaded))
+                        var filesKey = SubtitleGeneratorConfigLoader.GetSceneConfigKey(r_options.ConfigPath, container, null).FilesKey;
+                        nameTagsByFiles.TryGetValue(filesKey, out var nameTags);
+                        var key = SubtitleGeneratorConfigLoader.GetSceneConfigKey(r_options.ConfigPath, container, nameTags).SceneKey;
+                        if (!byKey.TryGetValue(key, out var loaded))
                         {
                             try
                             {
-                                loaded = (SubtitleGeneratorConfigLoader.LoadHierarchically(r_options.ConfigPath, scene.Sequence.ContainerFullPath).MergedConfigHash, null);
+                                var config = SubtitleGeneratorConfigLoader.LoadHierarchically(r_options.ConfigPath, scene.Sequence.ContainerFullPath);
+                                loaded = (config.MergedConfigHash, null);
+                                if (nameTags == null)
+                                {
+                                    // (also under its key with the NameTags now known: the next scenes of these files find it there)
+                                    nameTags = SubtitleGeneratorConfigLoader.GetNameTags(config);
+                                    nameTagsByFiles[filesKey] = nameTags;
+                                    byKey[SubtitleGeneratorConfigLoader.GetSceneConfigKey(r_options.ConfigPath, container, nameTags).SceneKey] = loaded;
+                                }
                             }
                             catch (Exception ex)
                             {
                                 loaded = (null, ex.Message);
                             }
-                            byFolder[folder] = loaded;
+                            byKey[key] = loaded;
                         }
                         // (back as it was, ex. a change undone: not flagged anymore)
                         var change = loaded.Error != null ? $"Its configuration can't be read: {loaded.Error}"

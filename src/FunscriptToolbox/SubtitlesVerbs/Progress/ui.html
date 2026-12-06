@@ -76,6 +76,12 @@
   button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
   button.danger { color: var(--err); }
   button.mini { padding: 0 7px; font-size: 11px; line-height: 16px; }
+  /* a new version (see renderUpdateButton): bigger than the other buttons of the top bar, it pulses for 15 s when it appears, then stays still */
+  #updateBtn { padding: 2px 16px; font-size: 15px; font-weight: 600; line-height: 22px; }
+  @keyframes updpulse { 0% { box-shadow: 0 0 0 0 var(--accent); } 70%, 100% { box-shadow: 0 0 0 8px transparent; } }
+  #updateBtn.flash { animation: updpulse 1.5s ease-out 10; }
+  /* (in Docker: how to update the image, see showDockerUpdate) */
+  .pkdlg pre.updcmd { margin: 0; padding: 6px 8px; border-radius: 4px; background: var(--bg); border: 1px solid var(--border); font: 12px Consolas, "Cascadia Mono", monospace; user-select: all; }
   #finishedMsg { font-size: 12px; color: var(--muted); }
   .topopt { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; cursor: pointer; white-space: nowrap; }
   #closingBox, #serverBox { display: inline-flex; align-items: center; gap: 6px; }
@@ -299,6 +305,7 @@
   .flowwrap .fw.st-Cancelled rect { fill: var(--panel); stroke: var(--warn); }
   .flowwrap .fw.st-Pending rect { fill: var(--panel); stroke: var(--skip); stroke-dasharray: 4 3; }
   .flowwrap .fw.st-disabled { opacity: .55; }
+  .flowwrap .fw.st-kept rect { fill: var(--panel); stroke: var(--ok); stroke-dasharray: 2 3; }
   .flowwrap .fw.st-disabled rect { fill: transparent; stroke: var(--skip); stroke-dasharray: 2 3; }
   .flowwrap .fd rect { fill: var(--chip-bg); stroke: var(--border); }
   .flowwrap .fd.av-yes rect { stroke: var(--ok); }
@@ -757,7 +764,7 @@
     <button id="nextBtn" class="mini" style="display:none" title="What you need to do: the blocked scenes (and what they wait for), and the tasks asked by the workers">&#10140; What's next</button>
     <div class="spacer"></div>
     <!-- (a new version of FunscriptToolbox: see renderUpdateButton) -->
-    <button id="updateBtn" class="mini" style="display:none"></button>
+    <button id="updateBtn" style="display:none"></button>
     <button id="keysBtn" class="mini" title="The API keys of the AI engines: set one in advance, replace one, test them (free)">&#128273; API keys</button>
     <!-- (the guide for a new user, on or off; checked again: from the start, see renderNextStep) -->
     <label id="guideOpt" class="topopt" title="The guide for a new user: the 'Next step' section, and the help of the Review editor (in this browser). Unchecked: hidden. Checked again: from the start (also for the workflows that already made subtitles)."><input type="checkbox" id="guideChk"> &#128129; Guide</label>
@@ -1930,8 +1937,10 @@
   // (transcriptions and translations: the same icon, timed items with text; the tooltip of the box says which one)
   var FLOW_ICONS = { video: "🎬", audio: "♪", track: "💬", file: "📄", sources: "?", choice: "" };
 
-  // The state of a worker of the graph (from its task in the tree)
-  function flowWorkerStatus(w) {
+  // The state of a worker of the graph (from its task in the tree). nbItemsMade: the items of its tracks in the .wipsubtitles (a disabled
+  // step that worked before, ex. a scene moved to a folder where nothing runs anymore: what it made is kept, shown)
+  function flowWorkerStatus(w, nbItemsMade) {
+    if (!w.enabled && nbItemsMade > 0) return { cls: "kept", text: "disabled: what it made before is kept (" + nbItemsMade + " item(s))" };
     if (!w.enabled) return { cls: "disabled", text: "disabled" };
     var t = w.nodeId != null ? state.byId[w.nodeId] : null;
     if (!t) return { cls: "Pending", text: "not started" };
@@ -1940,7 +1949,7 @@
     else if (t.state === "Succeeded" && t.refreshOnly) cls = "refresh";
     return { cls: cls, text: t.state + (t.reason ? ": " + t.reason : "") };
   }
-  var flowIsDone = function (cls) { return cls === "Succeeded" || cls === "done" || cls === "refresh"; };
+  var flowIsDone = function (cls) { return cls === "Succeeded" || cls === "done" || cls === "refresh" || cls === "kept"; };
 
   // The graph shown, with the switches: workers (enabled, or all), output files or not
   function buildFlowGraph(flow) {
@@ -1985,10 +1994,16 @@
       choiceGroups.push({ choice: d.key, tracks: tracks, workers: workers });
       if (flowOpts.choices && d.enabled !== false) workers.forEach(function (w) { memberWorkers[w] = true; });
     });
+    // (the items of the tracks each step made, in the .wipsubtitles: a disabled step that made some is always shown, with them)
+    var itemsMade = {};
+    flow.edges.forEach(function (e) {
+      var count = workerByKey[e.from] && dataByKey[e.to] && dataByKey[e.to].kind === "track" ? flowCounts[e.to] : null;
+      if (count && count.n > 0) itemsMade[e.from] = (itemsMade[e.from] || 0) + count.n;
+    });
     flow.workers.forEach(function (w) {
-      if (!w.enabled && !flowOpts.disabled && !memberWorkers[w.key]) return;
+      if (!w.enabled && !flowOpts.disabled && !memberWorkers[w.key] && !itemsMade[w.key]) return;
       visible[w.key] = w;
-      nodes[w.key] = { key: w.key, type: "worker", w: w, order: w.order, status: flowWorkerStatus(w) };
+      nodes[w.key] = { key: w.key, type: "worker", w: w, order: w.order, status: flowWorkerStatus(w, itemsMade[w.key] || 0) };
     });
     var prod = {}, cons = {}, hasHiddenProducer = {}, choiceOut = {};
     flow.edges.forEach(function (e) {
@@ -3866,7 +3881,7 @@
     panel.innerHTML =
       '<div class="fpbar">' +
         '<label title="The files written / read by the workers (srt, asig, ...)"><input type="checkbox" data-fopt="files"> Output files</label>' +
-        '<label title="The workers that are disabled in the configuration of this scene"><input type="checkbox" data-fopt="disabled"> Disabled workers</label>' +
+        '<label title="The workers that are disabled in the configuration of this scene (the ones that made a track before are always shown, with it)"><input type="checkbox" data-fopt="disabled"> Disabled workers</label>' +
         '<label title="The choices (◇, a Choice): the diamond, with all its choices (also the ones not chosen, even without \'Disabled workers\'). Off: the steps after it are linked to the step chosen"><input type="checkbox" data-fopt="choices"> Choices</label>' +
         '<span class="spacer"></span>' +
         '<button class="mini" data-fzoom="-" title="Zoom out">&minus;</button><button class="mini" data-fzoom="fit" title="Fit the width">Fit</button><button class="mini" data-fzoom="+" title="Zoom in">+</button>' +
@@ -5263,29 +5278,31 @@
     document.body.innerHTML = '<div class="empty">FunscriptToolbox' + esc(version) + ' is being installed: this page reloads by itself once it\'s started (if it doesn\'t, see the window of FunscriptToolbox, or its log).</div>';
   }
 
-  // ---- A new version of FunscriptToolbox (not in Docker, see AppUpdater): '⬆ <version>' in the top bar, the details in its tooltip ----
+  // ---- A new version of FunscriptToolbox (not in Docker, see AppUpdater): 'Update available ⬆ <version>' in the top bar, the details in its tooltip ----
   function renderUpdateButton() {
     var u = state.update, b = $("updateBtn");
     // (none, or closing for it: the closing mode shows it)
     if (!u || !u.latest || state.closingForUpdate) { b.style.display = "none"; return; }
-    var html, tip, cls = "mini";
+    // (a new version: filled and pulsing ('flash': 15 s from when it appears, see #updateBtn); downloading: filled, still; failed: plain)
+    var html, tip, cls = "primary flash";
     var size = u.sizeMb != null ? " (" + u.sizeMb + " MB)" : "";
     if (u.step === "downloading") {
+      cls = "primary";
       html = '<span class="spin">&#8635;</span> ' + esc(u.latest) + (u.progress ? " &middot; " + esc(u.progress) : "");
       tip = "FunscriptToolbox " + u.latest + ": downloading" + size + ", then installed once no scene is running.\nClick: don't install it.";
     } else if (u.step === "failed") {
+      cls = "";
       html = "&#9888; " + esc(u.latest);
       tip = "The update to " + u.latest + " failed: " + u.error + "\nClick to try again.";
     } else if (u.inContainer) {
-      html = "&#11014; " + esc(u.latest);
-      tip = "FunscriptToolbox " + u.latest + " is available (this one: " + u.current + ").\nIn Docker, update the image:\n  docker compose pull\n  docker compose up -d\n" +
-        "(with 'docker run': see the README of Docker)\nClick: what's new (its page on GitHub).";
+      html = "Update available &#11014; " + esc(u.latest);
+      tip = "FunscriptToolbox " + u.latest + " is available (this one: " + u.current + ").\nIn Docker, update the image:\n  docker compose up -d --pull always\n" +
+        "Click: how to update, and what's new.";
     } else if (!u.canInstall) {
-      html = "&#11014; " + esc(u.latest);
+      html = "Update available &#11014; " + esc(u.latest);
       tip = "FunscriptToolbox " + u.latest + " is available (this one: " + u.current + ").\nIt can't be installed from here: " + u.reason + ".\nClick: its page on GitHub.";
     } else {
-      html = "&#11014; " + esc(u.latest);
-      cls += " primary";
+      html = "Update available &#11014; " + esc(u.latest);
       tip = "FunscriptToolbox " + u.latest + " is available (this one: " + u.current + ").\nClick: downloaded" + size + ", then installed once no scene is running " +
         "(they pause at their next safe point, like 'Close'), and FunscriptToolbox starts again. Your settings are kept.\nWhat's new: " + u.url;
     }
@@ -5301,6 +5318,7 @@
       if (window.confirm("Don't install FunscriptToolbox " + u.latest + "?\n\n(the download continues: it's kept for later)")) fetch("/api/update/cancel", { method: "POST" });
       return;
     }
+    if (u.inContainer) { showDockerUpdate(u); return; }
     if (!u.canInstall) { window.open(u.url, "_blank"); return; }
     if (!window.confirm("Update FunscriptToolbox to " + u.latest + "? (this one: " + u.current + ")\n\nIt's downloaded now" + (u.sizeMb != null ? " (" + u.sizeMb + " MB)" : "") +
       ". Then, once no scene is running (they pause at their next safe point, like 'Close'), it's installed and FunscriptToolbox starts again: this page reloads by itself.\n\n" +
@@ -5308,6 +5326,27 @@
     fetch("/api/update", { method: "POST" })
       .then(function (r) { return r.ok ? null : r.text().then(function (t) { window.alert("Not updated: " + t); }); });
   };
+  // (in Docker: never downloaded by the application, the user updates the image)
+  function showDockerUpdate(u) {
+    var old = $("updDialog");
+    if (old) old.remove();
+    var dlg = document.createElement("div");
+    dlg.id = "updDialog"; dlg.className = "pkdlg";
+    dlg.innerHTML = '<div class="pkbox"><div class="pkt">&#11014; Update to ' + esc(u.latest) + ' <span class="pkr">(this one: ' + esc(u.current) + ')</span></div>' +
+      '<div><a href="' + esc(u.url) + '" target="_blank">What\'s new</a></div>' +
+      '<div>To update, do this (in the folder of your <code>docker-compose.yml</code>):</div>' +
+      '<pre class="updcmd">docker compose up -d --pull always</pre>' +
+      '<div class="pkr">The application is stopped: do it when no scene is running (or after \'Pause all\'). More in the ' +
+      '<a href="https://github.com/Zalunda/FunscriptToolbox/blob/main/docker/README.md#update" target="_blank">README of Docker</a>.</div>' +
+      '<div class="pkbtns"><button class="mini" id="updClose">Close</button></div></div>';
+    document.body.appendChild(dlg);
+    var onKey = function (e) { if (e.key === "Escape") close(); };
+    var close = function () { dlg.remove(); document.removeEventListener("keydown", onKey); };
+    document.addEventListener("keydown", onKey);
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) close(); });
+    $("updClose").onclick = close;
+    $("updClose").focus();
+  }
   $("closeBtn").onclick = function () {
     fetch("/api/exit", { method: "POST" }).then(function () { if (nbActiveScenes === 0) showClosed(); });
   };
