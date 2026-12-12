@@ -59,7 +59,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     {
                         try
                         {
-                            requests = requestsGenerator.CreateNextRequests(r_context, ref requestNumber, lastResponsesReceived, binaryDataExtractors);
+                            requests = requestsGenerator.CreateNextRequests(r_context, ref requestNumber, lastResponsesReceived, binaryDataExtractors,
+                                engineSendsOneByCall: !r_engine.CanSendSeveralRequests);
                         }
                         catch (UserStoppedWorkerException)
                         {
@@ -81,8 +82,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     {
                         // (safe point: the preparation lock is released, nothing is sent yet)
                         // A pause asked while the request was being prepared ('Pause scene', 'Pause all', closing): it waits here,
-                        // before the request is sent (the prepared request is sent when it's resumed).
-                        r_context.PauseIfClosing();
+                        // before the request is sent (the prepared request is sent when it's resumed). Also "Spending $ allowed" unchecked (a paid request).
+                        r_context.PauseIfClosing(r_engine);
 
                         var watch = Stopwatch.StartNew();
                         AIResponse[] responses;

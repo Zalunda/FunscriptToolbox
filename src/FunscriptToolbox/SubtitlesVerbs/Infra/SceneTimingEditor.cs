@@ -178,6 +178,26 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             return GetPlayedVideo(wip, parts[partIndex], original).path;
         }
 
+        public byte[] GetTrainingImage(string metadataName, TimeSpan start, TimeSpan end)
+        {
+            if (string.IsNullOrWhiteSpace(metadataName))
+                throw new TimingEditorException("Invalid or missing 'meta'.");
+            // (the first enabled worker with a screenshot extractor for this metadata (MetadataForTraining): its screenshot, the same as
+            //  the one it sends to the AI for a reference node (the original video, its filter: ex. the projection of a VR video))
+            var workers = SceneFlowGraph.GetWorkers(Config);
+            for (var index = 0; index < workers.Length; index++)
+            {
+                if (!workers[index].Enabled)
+                    continue;
+                var extractor = SceneFlowInspector.GetImageExtractors(workers[index])
+                    .FirstOrDefault(e => string.Equals(e.MetadataForTraining, metadataName, StringComparison.OrdinalIgnoreCase));
+                if (extractor != null)
+                    return SceneFlowInspector.GetImage(r_context, $"w{index}", extractor.OutputFieldName, start, end)
+                        ?? throw new TimingEditorException($"The screenshot of '{extractor.OutputFieldName}' could not be taken.");
+            }
+            throw new TimingEditorException($"No enabled step sends a screenshot for {{{metadataName}}} (MetadataForTraining of a screenshot).");
+        }
+
         // ---- The subtitles ----
 
         // (the subtitles of a review are in the job state of its transcription: read / changed while no save of the .wipsubtitles is in progress)
@@ -251,7 +271,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     speakersConfig = worker.HasSpeakersPass
                         ? new { speaker = worker.SpeakerMetadata, ongoing = worker.OngoingSpeakersMetadata }
                         : null,
-                    speakers = (jobState.Speakers ?? new List<TransformReview.ReviewSpeaker>()).Select(sp => new { name = sp.Name, alias = sp.Alias, image = sp.Image }).ToArray(),
+                    speakers = (jobState.Speakers ?? new List<TransformReview.ReviewSpeaker>()).Select(sp => new { name = sp.Name, alias = sp.Alias, image = sp.Image, noIdentification = sp.NoIdentification }).ToArray(),
                     // (the parts listened to, to validate the gaps)
                     gaps = (jobState.ValidatedGaps ?? new List<TransformReview.ReviewTimeRange>())
                         .Select(r => new { s = (long)r.Start.TotalMilliseconds, e = (long)r.End.TotalMilliseconds }).ToArray(),
@@ -809,7 +829,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     {
                         Name = g.Key,
                         Alias = string.IsNullOrWhiteSpace(g.First().Alias) ? null : g.First().Alias.Trim(),
-                        Image = string.IsNullOrEmpty(g.First().Image) ? null : g.First().Image
+                        Image = string.IsNullOrEmpty(g.First().Image) ? null : g.First().Image,
+                        NoIdentification = g.First().NoIdentification
                     })
                     .ToList();
                 jobState.Version++;

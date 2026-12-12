@@ -84,6 +84,9 @@
   .pkdlg pre.updcmd { margin: 0; padding: 6px 8px; border-radius: 4px; background: var(--bg); border: 1px solid var(--border); font: 12px Consolas, "Cascadia Mono", monospace; user-select: all; }
   #finishedMsg { font-size: 12px; color: var(--muted); }
   .topopt { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; cursor: pointer; white-space: nowrap; }
+  /* "Spending $ allowed": unchecked, a scene waiting for it: shown (its number) */
+  #spendOpt { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid transparent; }
+  #spendOpt.waiting { border-color: var(--wait); background: color-mix(in srgb, var(--wait) 18%, transparent); font-weight: 600; }
   #closingBox, #serverBox { display: inline-flex; align-items: center; gap: 6px; }
   .closing { padding: 1px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
     color: var(--warn); border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); }
@@ -383,7 +386,7 @@
 
   /* ---- Scene board (scenes grouped by state) ---- */
   #board { flex: none; max-height: 48vh; overflow: auto; padding: 6px 16px 2px; border-bottom: 1px solid var(--border); background: var(--panel); }
-  /* a text box (ex. 'Your review' of the Review editor, see showReviewGuide) */
+  /* a text box (ex. the help of a popup of the guide) */
   .gs { font-size: 13px; line-height: 1.5; }
   .gs .gst { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
   .gs .gsnote { color: var(--muted); font-size: 12px; }
@@ -411,8 +414,7 @@
   .stgs .stg.run .stgdot { color: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
   .stgs .stg.needs .stgdot { color: var(--warn); }
   .stgs .stgsep { margin: 0 5px; }
-  .gs ol.tegd { margin: 6px 0; padding-left: 22px; }
-  .gs ol.tegd li { margin: 3px 0; }
+  .pkdlg .ctxtips { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12px; }  .pkdlg textarea.ctxin { font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; padding: 6px; border-radius: 4px; border: 1px solid var(--border); background: var(--bg); color: var(--text); resize: vertical; }
   #boardEmpty { font-size: 13px; line-height: 1.5; padding: 4px 0 8px; max-width: 900px; }
   #boardEmpty .bet { font-weight: 600; }
   #boardEmpty ol { margin: 4px 0 6px; padding-left: 22px; }
@@ -571,11 +573,25 @@
   #te .te-locks { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; cursor: pointer; white-space: nowrap; }
   #te .te-locks.wait { color: var(--warn); border-color: var(--warn); }
   #te .te-locks.off { border-style: dashed; }
+  #te .te-locks.err { color: var(--err); border-color: var(--err); }
+  /* (only an indicator: saved by itself) */
+  #te #teSaved { cursor: default; }
+  /* 'Next step' of the review (with the guide): what to do now, one short sentence, just above the list */
+  #te .te-next { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 6px 10px; font-size: 12.5px; line-height: 1.5; border: 1px solid var(--accent); border-radius: 8px;
+    background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  #te .te-next .tnb { flex: 1; }
+  #te .te-next b.tnh { white-space: nowrap; }
+  #te .te-next b.tnh { color: var(--accent); margin-right: 4px; }
+  #te .te-next .tnx { cursor: pointer; color: var(--muted); padding: 0 4px; }
+  #te .tehl { animation: nspulse 1.6s ease-in-out infinite; border-radius: 4px; }
+  /* 'My review is done?': what is left, in a list */
+  .pkdlg ul.donelist { margin: 4px 0; padding-left: 18px; }
+  .pkdlg ul.donelist li { margin: 3px 0; }
   #te .te-vwarn { font-size: 11px; color: var(--warn); border: 1px solid var(--warn); border-radius: 4px; padding: 0 6px; cursor: help; white-space: nowrap; }
   #te .te-media .te-zoomreset { position: absolute; right: 8px; top: 6px; z-index: 2; background: rgba(0,0,0,.55); color: #fff; border-color: rgba(255,255,255,.4); }
   #te .te-media .te-novideo { color: #9aa3b5; font-size: 12px; text-align: center; padding: 16px; }
   #te .te-clock { position: absolute; left: 8px; bottom: 6px; font: 12px Consolas, "Cascadia Mono", monospace; color: #fff; background: rgba(0,0,0,.55); padding: 1px 6px; border-radius: 4px; }
-  #te .te-menu { position: fixed; z-index: 60; min-width: 250px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 4px 0; font-size: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.3); user-select: none; }
+  #te .te-menu { position: fixed; z-index: 68; min-width: 250px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 4px 0; font-size: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.3); user-select: none; }
   #te .te-menu .mh { padding: 3px 12px 5px; color: var(--muted); font: 11px Consolas, "Cascadia Mono", monospace; }
   #te .te-menu .mi { padding: 4px 12px; cursor: pointer; display: flex; gap: 16px; }
   #te .te-menu .mi:hover { background: var(--row-hover); }
@@ -599,15 +615,16 @@
   #te .te-tabs button { padding: 2px 10px; font-size: 12px; border-radius: 6px 6px 0 0; border-bottom-color: transparent; background: transparent; }
   #te .te-tabs button.on { background: var(--panel); border-color: var(--border); border-bottom-color: var(--panel); color: var(--accent); font-weight: 600; position: relative; z-index: 1; }
   #te .te-tabbody { flex: 0 0 38%; min-height: 150px; display: flex; flex-direction: column; }
-  /* (the image of a speaker: the popup to take it from a frame; shown when the mouse is on its name) */
-  #te .te-cap { position: fixed; z-index: 80; left: 4vw; top: 4vh; width: 92vw; height: 90vh; background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 10px 40px rgba(0,0,0,.5); display: flex; flex-direction: column; padding: 8px 10px; gap: 8px; font-size: 12px; }
-  #te .te-caphead { display: flex; align-items: center; gap: 10px; }
-  #te .te-caphead .hint { color: var(--muted); }
-  #te .te-capbody { flex: 1; min-height: 0; display: flex; gap: 10px; }
-  #te .te-capimg { flex: 1; min-width: 0; min-height: 0; position: relative; background: #000; border-radius: 6px; overflow: hidden; }
-  #te .te-capimg canvas { position: absolute; left: 0; top: 0; cursor: crosshair; width: 100%; height: 100%; border: none; border-radius: 0; background: #000; }
-  #te .te-capspk { width: 220px; flex: none; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
-  #te .te-capspk .hint { color: var(--muted); font-size: 11px; }
+  /* (the picture of a speaker (shown when the mouse is on its name): 📷 of its line in the popup of VisualTraining, a rectangle drawn on
+     its image (see startPropPick): the button (its picture once taken), the banner over the image meanwhile, the cross cursor) */
+  #te .te-vtcap { padding: 0 4px; min-width: 26px; height: 24px; display: inline-flex; align-items: center; justify-content: center; }
+  #te .te-vtcap img { height: 20px; max-width: 32px; object-fit: cover; border-radius: 3px; display: block; }
+  #te .te-vtcap.on { outline: 2px solid var(--warn); }
+  #te .te-pickban { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); max-width: 80%; z-index: 2; pointer-events: none; padding: 8px 12px; border-radius: 6px;
+    background: rgba(0,0,0,.75); color: #fff; font-size: 13px; line-height: 1.45; border: 1px solid var(--warn); }
+  #te .te-pickban p { margin: 0; }
+  #te .te-pickban .sub { color: #ccc; font-size: 12px; }
+  #te .te-propbig .te-propimg.picking canvas { cursor: crosshair; }
   /* (the popup of a property; VisualTraining: big, the frame of the video where it is now beside the people to describe) */
   #te .te-propmain { display: flex; gap: 10px; min-height: 0; }
   #te .te-propform { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
@@ -638,13 +655,42 @@
   #te .te-spkchip.drop { box-shadow: inset 3px 0 0 var(--accent); }
   #te .te-spkchip .nm { cursor: pointer; padding: 1px 0; }
   #te .te-spkchip input { margin: 0; cursor: pointer; }
+  /* (a speaker the AI doesn't need to recognize, ex. Multiple: see needsIdentification) */
+  #te .te-spkchip.noid .nm { font-style: italic; opacity: .7; }
+  /* The strip of the filter, just above the list: 'Who is who' (🖼 / 🔊, for the selected line), the session (⏱ / 👤 / ⏸) (see renderTrainStrip) */
+  #te .te-train { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; font-size: 12.5px; line-height: 1.5;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+  #te .te-train .trn { white-space: nowrap; }
+  /* the paragraphs of an advice (see adviceHtml): apart, a long one on 2 lines still seen as one */
+  p.adv { margin: 0 0 6px; }
+  p.adv:last-child { margin-bottom: 0; }
+  /* a secondary hint of a popup (see hintHtml): under the fields, its icon in front (a long one wraps under its own text), a little
+     less visible than the main text, not as much as the muted one */
+  p.ghint { display: flex; gap: 6px; margin: 0 0 4px; font-size: 12px; line-height: 1.4; color: color-mix(in srgb, var(--text) 65%, var(--muted)); }
+  p.ghint:last-child { margin-bottom: 0; }
+  p.ghint > .ic { flex: none; }
+  .ghints { margin-top: 4px; }
+  /* the fields to fill of the popup of a property (ex. the names of VisualTraining): apart from the texts above / below them, in a
+     light frame (what is to do in the popup) */
+  .te-propfields { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; padding: 8px 10px; border-radius: 6px;
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  /* (a name, its field, its 📷: the column of the names as wide as the longest one, the name centered on its field) */
+  .te-propfields.grid { display: grid; grid-template-columns: max-content 1fr auto; column-gap: 10px; row-gap: 6px; align-items: center; }
+  #te .te-propfields.grid > label { display: contents; }
+  #te .te-propfields.grid input { width: 100%; min-width: 0; box-sizing: border-box; }
+  #te .te-train .trn.ok { color: var(--ok); cursor: pointer; }
+  #te .te-train .trn.no { color: var(--muted); }
   #te .te-spkpop { position: fixed; z-index: 70; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.3); display: flex; flex-direction: column; gap: 6px; min-width: 280px; }
+  /* (the popup of a speaker: over the big popup of the training too, opened from a name there) */
+  #te #teSpkPop { z-index: 90; }
   #te .te-spkpop label { display: flex; gap: 6px; align-items: center; }
-  #te .te-sesgroup { display: flex; flex-direction: column; gap: 4px; padding-left: 20px; }
   #te .te-spkpop input[type=text] { flex: 1; }
   #te .te-text { white-space: pre-wrap; word-break: break-word; font: 13px/1.45 system-ui, sans-serif; margin: 4px 0; }
   #te .te-issrow { display: flex; gap: 6px; align-items: baseline; cursor: pointer; font-size: 12px; }
   #te .te-issrow.chk { opacity: .5; }
+  /* (the session panel: a warning of a kind hidden in the list, shown with '👁 Show the hidden kinds') */
+  #te .te-issrow.hid { opacity: .4; font-style: italic; }
+  #te .te-sesissq { display: flex; flex-direction: column; gap: 3px; }
   #te .te-props { width: 100%; border-collapse: collapse; }
   #te .te-props td { padding: 2px 4px; vertical-align: top; border-bottom: 1px solid var(--border); }
   #te .te-props td.n { white-space: nowrap; color: var(--wait); width: 1%; }
@@ -672,6 +718,8 @@
   #te .te-chip.te-iss.chk { opacity: .45; }
   #te .te-list { flex: 1; min-width: 0; min-height: 0; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; font-size: 12px; }
   #te .te-row { display: grid; grid-template-columns: 40px 64px 92px 92px 52px 40px 1fr; gap: 0 8px; padding: 2px 8px; border-bottom: 1px solid var(--border); cursor: pointer; align-items: baseline; }
+  /* (🖼 / 🔊 with everyone done: between the lines with the training, first, and the others, see renderList) */
+  #te .te-listsep { height: 4px; background: color-mix(in srgb, var(--accent) 70%, transparent); }
   #te .te-row .fx { display: inline-flex; gap: 3px; white-space: nowrap; }
   #te .te-row .fi { font: 600 10px Consolas, "Cascadia Mono", monospace; min-width: 15px; text-align: center; border: 1px solid var(--border); border-radius: 3px; color: var(--muted); opacity: .6; }
   #te .te-row .fi[data-fin]:hover, #te .te-row .fi[data-gapok]:hover { border-color: var(--accent); opacity: 1; }
@@ -755,6 +803,8 @@
     <button id="pauseAllBtn" class="mini" title="The scenes pause at their next safe point (between two steps / AI requests: what was received is saved). The application stays open.">&#9208; Pause all</button>
     <button id="resumeAllBtn" class="mini primary" style="display:none" title="The paused scenes continue">&#9654; Resume all</button>
     <span id="pausedText" class="closing" style="display:none"></span>
+    <!-- (the paid AI requests wait while it's checked: see renderSpending) -->
+    <label id="spendOpt" class="topopt"><input type="checkbox" id="spendChk"> Spending $ allowed<span id="spendWait"></span></label>
     <span id="serverBox" style="display:none">
       <span class="tag" title="Started with --runasserver: the application can't be closed from the page (it keeps running, 'Rescan' starts the new scenes). Stop it by ending its process.">server</span>
     </span>
@@ -767,7 +817,7 @@
     <button id="updateBtn" style="display:none"></button>
     <button id="keysBtn" class="mini" title="The API keys of the AI engines: set one in advance, replace one, test them (free)">&#128273; API keys</button>
     <!-- (the guide for a new user, on or off; checked again: from the start, see renderNextStep) -->
-    <label id="guideOpt" class="topopt" title="The guide for a new user: the 'Next step' section, and the help of the Review editor (in this browser). Unchecked: hidden. Checked again: from the start (also for the workflows that already made subtitles)."><input type="checkbox" id="guideChk"> &#128129; Guide</label>
+    <label id="guideOpt" class="topopt" title="The guide for a new user: the 'Next step' section, here and in the Review editor (in this browser). Unchecked: hidden. Checked again: from the start (also for the workflows that already made subtitles)."><input type="checkbox" id="guideChk"> &#128129; Guide</label>
     <!-- (at the far right; while closing, its place shows the closing mode) -->
     <button id="closeBtn" class="mini">Close</button>
     <span id="closingBox" style="display:none">
@@ -810,15 +860,17 @@
     <span id="teVideoWarn" class="te-vwarn" style="display:none">&#9888; choppy?</span>
     <span id="teLocks" class="te-locks" style="display:none"></span>
     <button class="mini" id="teReviewBtn" style="display:none" title="Opens the review of this scene (done: its metadata, ex. {OngoingContext}, can still be changed; its timings can't)">&#9998; Review</button>
-    <button class="mini primary" id="teSaveBtn" disabled title="Saves the review (in the .wipsubtitles; also saved automatically, see Keys)">&#128190; Save</button>
-    <button class="mini" id="teDoneBtn" disabled title="The review is done: its file is written (ex. .manual-input.srt), and the scene continues">&#10004; Review done</button>
     <span id="teWork" class="te-locks" style="display:none" title="Time of work of the user on this review (counted while the editor is used: visible, with the focus, not idle; saved with the review)"></span>
+    <!-- (saved by itself, a few seconds after each change: only shown, see renderSaveState) -->
+    <span id="teSaved" class="te-locks" style="display:none"></span>
     <span id="teStatus" class="te-status"></span>
     <div class="spacer"></div>
-    <!-- (at the right, like '💁 Guide' in the top bar of the main page) -->
-    <button class="mini" id="teGuideBtn" title="What to do in a review: the session, the gaps, the warnings, the speakers, Review done">&#128129; Guide</button>
-    <button class="mini" id="teCloseBtn">&#10005; Close</button>
+    <!-- (at the right, like '💁 Guide' in the top bar of the main page; then the two ways to leave: for now, or done) -->
+    <label id="teGuideOpt" class="topopt" title="The guide of the review: the 'Next step' section above the list, what to do now (in this browser). Unchecked: hidden."><input type="checkbox" id="teGuideChk"> &#128129; Guide</label>
+    <button class="mini" id="teCloseBtn"></button>
+    <button class="mini" id="teDoneBtn" disabled></button>
   </div>
+  <!-- (with the guide: what to do now, see renderNextBar) -->
   <div class="te-mid" id="teMid">
     <div class="te-left">
       <div class="te-media"><video id="teVideo" playsinline preload="auto"></video><audio id="teAudioEl" preload="auto"></audio><div id="teNoVideo" class="te-novideo" style="display:none"></div><span class="te-clock" id="teClock"></span><button class="mini te-zoomreset" id="teZoomReset" style="display:none" title="The video is zoomed (wheel: zoom, drag: move). Click (or double click on the video): the whole video again"></button></div>
@@ -836,6 +888,8 @@
     <div class="te-vsplit" id="teVSplit" title="Drag: the width of the 2 sides"></div>
     <div class="te-right">
       <div class="te-pass" id="tePass"></div>
+      <div class="te-next" id="teNext" style="display:none"></div>
+      <div class="te-train" id="teTrain" style="display:none"></div>
       <div class="te-list" id="teList"></div>
     </div>
   </div>
@@ -868,7 +922,7 @@
     needs: "A prompt, a dialog or a review (Review editor) is waiting for you",
     running: "Working right now",
     waiting: "Waiting for a shared resource (lock), or not started yet",
-    onhold: "Paused by you ('Pause scene'): saved in its .wipsubtitles, still paused after a restart, until 'Resume scene'",
+    onhold: "Paused by you ('Pause scene'), or a scene made by an older version (opened for the first time by this one): saved in its .wipsubtitles, still paused after a restart, until 'Resume scene'",
     blocked: "Done for now, but a worker can't run yet (something it needs is missing)",
     stopped: "Stopped by you",
     failed: "Ended with an error",
@@ -1291,7 +1345,8 @@
   function stagesLine(r) {
     if (!r.stages || r.stages.length < 2) return "";
     var tasks = kids(r).filter(function (k) { return k.kind === "Worker"; });
-    var done = function (k) { return k.state === "Succeeded" || k.state === "Skipped"; };
+    // (skipped: done only when it was 'already done'; 'not reached': the scene ended before it (ex. it waits for 'Describe scene'), not done)
+    var done = function (k) { return k.state === "Succeeded" || (k.state === "Skipped" && k.reason === "already done"); };
     var waitsForUser = function (k) { return k.state === "WaitingForUser" || (k.state === "Blocked" && !!k.userAction); };
     var parts = r.stages.map(function (s) {
       var mine = tasks.filter(function (k) { return s.steps.indexOf(k.name) >= 0; });
@@ -1591,6 +1646,17 @@
     var failed = scenes.filter(function (x) { return x.st === "failed"; })[0];
     if (failed)
       return { kind: "failed", target: null, html: '<b>' + esc(sceneName(failed.root)) + '</b> stopped on an error: see <b>What went wrong</b> (top), then <b>&#9654; Continue</b> in the details of the scene (click on it).' };
+    // (a scene at its first paid AI request, while "Spending $ allowed" is unchecked: the user has to allow them)
+    var spend = state.spendingPaused !== false ? scenesWaitingForSpending(scenes)[0] : null;
+    if (spend) {
+      var spendDoing = nsDoing(spend.root);
+      return {
+        kind: "spend", target: "#spendOpt",
+        html: 'We are at a stage where paid AI requests are needed: <b>' + esc(sceneName(spend.root)) + '</b>' +
+          (spendDoing && spendDoing.stage ? ' (<b>' + esc(spendDoing.stage) + '</b>)' : '') + ' waits. ' +
+          'Check <b>Spending $ allowed</b> (top) to continue.'
+      };
+    }
     var running = scenes.filter(function (x) { return x.st === "running" || x.st === "waiting"; })[0];
     // (what the application does now, in words: the step that runs, its stage (see stagesLine))
     if (running) {
@@ -1640,12 +1706,12 @@
   $("guideChk").addEventListener("change", function () {
     if (this.checked) {
       // (on again: from the start, also for the workflows that already made their first subtitles, and the help of the Review editor)
-      try { ["fstGuideDone", "fstNextStepHidden", "fstReviewGuideSeen"].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) { }
+      try { ["fstGuideDone", "fstNextStepHidden", "fstReviewGuideSeen", "fstReviewTipsSeen", "fstReviewTipsOff"].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) { }
       ns.hidden = false; ns.doneWf = [];
     } else {
-      // (off: like '×', and the help of the Review editor not opened by itself anymore (its '💁 Guide' button still opens it))
+      // (off: like '×', and the 'Next step' of the Review editor too (its own '💁 Guide' checkbox: on again there only))
       ns.hidden = true;
-      try { localStorage.setItem("fstNextStepHidden", "1"); localStorage.setItem("fstReviewGuideSeen", "1"); } catch (e) { }
+      try { localStorage.setItem("fstNextStepHidden", "1"); localStorage.setItem("fstReviewGuideSeen", "1"); localStorage.setItem("fstReviewTipsOff", "1"); } catch (e) { }
     }
     ns.sig = null;
     renderNextStep(ns.scenes);
@@ -4394,7 +4460,7 @@
       if (isDisconnected) { location.reload(); return; }
       clientOffset = s.nowMs - Date.now();
       state.prompts = s.prompts; state.locks = s.locks; state.finished = s.finished; state.closing = s.closing; state.pausedForClose = s.pausedForClose;
-      state.canClose = s.canClose; state.server = s.server; state.pausedAll = s.pausedAll;
+      state.canClose = s.canClose; state.server = s.server; state.pausedAll = s.pausedAll; state.spendingPaused = s.spendingPaused;
       state.update = s.update; state.closingForUpdate = s.closingForUpdate;
       var appVer = $("appVersion");
       if (s.appVersion && appVer.textContent !== "v" + s.appVersion) { appVer.textContent = "v" + s.appVersion; appVer.title = "FunscriptToolbox " + s.appVersion; }
@@ -5208,6 +5274,57 @@
   // 'Close': right away when nothing is running. Otherwise, 'closing' mode: the application closes when the running scenes
   // are finished, and nothing new is started meanwhile. The user can leave this mode ('Don't close') or close right away ('Force close now').
   var nbActiveScenes = 0;
+  // ---- "Spending $ allowed": unchecked, the paid AI requests wait (the free work goes on); saved by the application (unchecked by default) ----
+  // (a scene waiting before a paid request: its task waits with a reason that starts with '$', see WebUiOutput.SpendingPausedReason)
+  function isWaitingForSpending(n) { return n.state === "WaitingForLock" && /^\$:/.test(n.reason || ""); }
+  function scenesWaitingForSpending(scenes) {
+    return scenes.filter(function (x) { return !terminal[x.root.state] && anyDesc(x.root, isWaitingForSpending); });
+  }
+  function renderSpending(scenes) {
+    var paused = state.spendingPaused !== false;
+    var nbWaiting = paused ? scenesWaitingForSpending(scenes).length : 0;
+    if ($("spendChk").checked !== !paused && !$("spendDialog")) $("spendChk").checked = !paused;
+    $("spendOpt").className = "topopt" + (nbWaiting ? " waiting" : "");
+    var text = nbWaiting ? " (" + nbWaiting + " waiting)" : "";
+    if ($("spendWait").textContent !== text) $("spendWait").textContent = text;
+    $("spendOpt").title = paused
+      ? "Unchecked: the paid AI requests are not sent (Google Gemini, OpenAI, Anthropic, Poe…): a scene waits just before its first one. " +
+        "The free work goes on (the audio, Whisper, the screenshots, Google Translate, an AI on this computer).\nCheck to allow them. Saved: still unchecked after a restart." +
+        (nbWaiting ? "\n\n" + nbWaiting + " scene(s) waiting for it." : "")
+      : "Checked: the paid AI requests are sent.\nUncheck it to stop sending new ones (the ones already sent finish). Saved.";
+  }
+  function setSpendingPaused(paused) {
+    fetch("/api/spending?paused=" + (paused ? "1" : "0"), { method: "POST" });
+  }
+  // (with the guide: checking it says first what it means)
+  function showSpendingDialog() {
+    var old = $("spendDialog");
+    if (old) old.remove();
+    var dlg = document.createElement("div");
+    dlg.id = "spendDialog"; dlg.className = "pkdlg";
+    dlg.innerHTML = '<div class="pkbox"><div class="pkt">Allow paid AI requests?</div>' +
+      '<div>The AI requests of your scenes will be sent to the AI services (Google Gemini, OpenAI, Anthropic, Poe…), billed on your API keys.</div>' +
+      '<div class="pkr">The cost of a scene so far: the <b>$</b> next to its name.</div>' +
+      '<div class="pkr">To stop: uncheck <b>Spending $ allowed</b>, at any time. No new paid request is sent (the ones already sent finish).</div>' +
+      '<div class="pkbtns"><button class="mini" id="spendCancel">Cancel</button><button class="mini primary" id="spendAllow">Allow</button></div></div>';
+    document.body.appendChild(dlg);
+    var onKey = function (e) { if (e.key === "Escape") close(); };
+    var close = function () { dlg.remove(); document.removeEventListener("keydown", onKey); $("spendChk").checked = state.spendingPaused === false; };
+    document.addEventListener("keydown", onKey);
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) close(); });
+    $("spendCancel").onclick = close;
+    $("spendAllow").onclick = function () { setSpendingPaused(false); state.spendingPaused = false; close(); };
+    $("spendAllow").focus();
+  }
+  $("spendChk").addEventListener("change", function () {
+    if (this.checked && !ns.hidden) {
+      this.checked = false;
+      showSpendingDialog();
+      return;
+    }
+    state.spendingPaused = !this.checked;
+    setSpendingPaused(!this.checked);
+  });
   function renderCloseButton(scenes) {
     nbActiveScenes = scenes.filter(function (x) { return !terminal[x.root.state]; }).length;
     var closing = !!state.closing;
@@ -5217,6 +5334,7 @@
     $("serverBox").style.display = state.server ? "inline-flex" : "none";
     $("pauseAllBtn").style.display = state.pausedAll || closing ? "none" : "";
     $("resumeAllBtn").style.display = state.pausedAll && !closing ? "" : "none";
+    renderSpending(scenes);
     var nbPaused = state.pausedForClose || 0, nbStillBusy = Math.max(0, nbActiveScenes - nbPaused);
     var pausedText = "⏸ Paused: " + nbPaused + " scene(s) paused" + (nbStillBusy ? ", " + nbStillBusy + " finishing their current step" : "");
     $("pausedText").style.display = state.pausedAll && !closing ? "" : "none";
@@ -5442,7 +5560,7 @@
     { id: "mergePrev", label: "Merge the selected subtitle with the previous one", def: "M" },
     { id: "mergeNext", label: "Merge the selected subtitle with the next one", def: "Shift+M" },
     { id: "split", label: "Split the selected subtitle at the cursor", def: "X" },
-    { id: "session", label: "Session: start one (choose what to finalize, for the subtitles of the list, in its order) / end it", def: "Ctrl+Enter" },
+    { id: "session", label: "Session: start the one of the filter (⏸ gaps, 👤 speaker review, otherwise ⏱ timings) / end it", def: "Ctrl+Enter" },
     { id: "sesFinalize", label: "Session (only there: the same key can do something else outside): the selected subtitle finalized now, then on to the next one to do", def: "Tab" },
     { id: "sesPlayAll", label: "Session: played over the selected subtitle again, from a little before its start", def: "Ctrl" },
     { id: "sesSwitchEdge", label: "Session: the other edge (start / end) of the subtitle being finalized", def: "E" },
@@ -5516,7 +5634,7 @@
   loadKeys();
 
   // Settings of the 'start-start-start' / 'end-end-end' loops
-  var settings = { auditionGapMs: 250, waveGain: 1, replayAfterEdit: false, padStartMs: 0, padEndMs: 0, auditionMax: 4, fastRate: 300, fastAfterMs: 1000, fastBeforeMs: 500, fastMinGapMs: 3000, autoSaveMin: 2,
+  var settings = { auditionGapMs: 250, waveGain: 1, replayAfterEdit: false, padStartMs: 0, padEndMs: 0, auditionMax: 4, fastRate: 300, fastAfterMs: 1000, fastBeforeMs: 500, fastMinGapMs: 3000,
     // (the loops of an edge, in a session and outside (⟲ / ⟳): sesEdgeMs of the subtitle, from sesRollStartMs before its start (sesRollStart) / to sesRollEndMs
     // after its end (sesRollEnd) (the whole subtitle (sesPlayAll): always), sesOutsideVol % of the volume outside the subtitle; the small moves of sesNudgeMs)
     sesRollStart: false, sesRollStartMs: 300, sesRollEnd: false, sesRollEndMs: 300, sesEdgeMs: 1500, sesOutsideVol: 30, sesNudgeMs: 100,
@@ -5603,10 +5721,12 @@
     var work = $("teWork");
     work.style.display = S.info && !S.viewer ? "" : "none";
     work.textContent = "⏱ " + fmtActive(S.activeMs || 0) + " of work";
-    el.textContent = (S.unsaved ? "● Not saved · " : "") + (S.nbOverlaps ? "⚠ " + S.nbOverlaps + " overlap" + (S.nbOverlaps > 1 ? "s" : "") + " (red) · " : "") + (text || "");
+    el.textContent = (S.nbOverlaps ? "⚠ " + S.nbOverlaps + " overlap" + (S.nbOverlaps > 1 ? "s" : "") + " (red) · " : "") + (text || "");
     el.title = el.textContent;
     el.className = "te-status" + (S.msgErr ? " err" : "");
-    $("teSaveBtn").disabled = !S.unsaved || S.saving;
+    renderSaveState();
+    renderLeaveButtons();
+    renderNextBar();
     // (the loop being played: its button is lit)
     sesPanel.querySelectorAll("[data-act]").forEach(function (b) {
       var act = b.getAttribute("data-act");
@@ -5663,11 +5783,13 @@
     $("te").style.display = "";
     $("teTitle").textContent = (viewer ? "👁 Viewer · " : "✎ Review · ") + name;
     // (the Viewer: no review (nothing to save, no time of work), the subtitles chosen instead, their rows)
-    $("teSaveBtn").style.display = $("teDoneBtn").style.display = $("teGuideBtn").style.display = viewer ? "none" : "";
+    $("teDoneBtn").style.display = $("teGuideOpt").style.display = viewer ? "none" : "";
+    $("teSaved").style.display = "none";
+    $("teNext").style.display = "none"; teNextSig = null;
     // (the Viewer: '✎ Review', once the scene has a review started, see the info below)
     $("teReviewBtn").style.display = "none";
-    // (a review, the first time in this browser: what to do in it, see showReviewGuide)
-    if (!viewer && !loadPref("fstReviewGuideSeen")) setTimeout(showReviewGuide, 300);
+    // (what to do in a review: the 'Next step' section, with '💁 Guide', see renderNextBar)
+    closeReviewTip();
     $("teSrcL").style.display = viewer ? "" : "none";
     $("teAnaL").style.display = "none";
     if (viewer) $("teFileL").style.display = "none";
@@ -5702,9 +5824,18 @@
     }).catch(function (ex) { if (S === my) fail(ex); });
     // (one loop per opening: it stops when this review is closed or another one is opened (S is another one right away, see close / open):
     // otherwise the loops of the reviews opened before would go on too, each one drawing everything at each frame)
-    var loop = function () { if (S !== my) return; requestAnimationFrame(loop); frame(); };
+    var lastLoopAt = performance.now();
+    var loop = function () { if (S !== my) return; requestAnimationFrame(loop); lastLoopAt = performance.now(); frame(); };
     requestAnimationFrame(loop);
+    // (the tab hidden, or its window covered by another one: no frame anymore (requestAnimationFrame), but the audio plays on. Without
+    //  this, a gap session played everything (no jump to the next gap) and a timing session didn't finalize anything. A timer instead,
+    //  not slowed down by the browser while the page plays a sound; nothing while the frames come)
+    var backup = setInterval(function () {
+      if (S !== my) { clearInterval(backup); return; }
+      if (performance.now() - lastLoopAt > FRAME_BACKUP_AFTER_MS) frame();
+    }, FRAME_BACKUP_EVERY_MS);
   }
+  var FRAME_BACKUP_AFTER_MS = 250, FRAME_BACKUP_EVERY_MS = 50;
 
   /// <returns>false: the user wants to keep the editor open (changes not saved)</returns>
   function close() {
@@ -5712,6 +5843,9 @@
     // (shift the timings: not applied, cancelled)
     if (shift) closeShiftDialog(false);
     if (S.unsaved && !window.confirm("The changes are not saved. Close anyway (they are lost)?")) return false;
+    closeReviewTip();
+    var ctx = $("ctxDialog");
+    if (ctx) ctx.remove();
     saveValidation();
     saveGaps(true);
     closeSpeakerReview();
@@ -5720,8 +5854,7 @@
     releaseLocks(false);
     stopAudition();
     panelBuilt = null; sesPanel.innerHTML = "";
-    if (cap) closeCapture();
-    sesPanel.style.display = "none"; closeSessionDialog();
+    sesPanel.style.display = "none";
     [$("teVideo"), $("teAudioEl")].forEach(function (el) { el.pause(); el.onloadedmetadata = null; el.removeAttribute("src"); el.load(); });
     $("te").style.display = "none";
     S = null;
@@ -5807,7 +5940,10 @@
   function docJson() { return JSON.stringify({ subs: docOf(S.subs), speakers: S.speakers }); }
   function snapshot() { return JSON.stringify(S.subs); }   // (undo: with the validation)
   function updateUnsaved() {
-    S.unsaved = docJson() !== S.savedJson; refreshOverlaps(); refreshStatus(); renderPass();
+    var json = docJson();
+    // (a change: saved by itself a few seconds after the last one, see autoSave)
+    if (json !== S.lastDocJson) { S.lastDocJson = json; if (json !== S.savedJson) S.changedAt = performance.now(); }
+    S.unsaved = json !== S.savedJson; refreshOverlaps(); refreshStatus(); renderPass();
     // (ex. an undo: the speaker review shows what it is now)
     if (sr) renderSpeakerReview();
     // (the subtitles changed: the gaps too)
@@ -6067,6 +6203,19 @@
     var sub = S.subs[i];
     if (!sub || !!value === !!sub.f) return;
     sub.f = !!value;
+    // (its timing looked at: its review warnings checked with it; not finalized anymore (ex. a middle click in a session): the ones checked
+    //  that way not checked again (remembered on the subtitle, not saved: after a reload, they stay checked))
+    if (sub.f) {
+      sub.autoChecked = [];
+      issuesOf(sub).forEach(function (x) {
+        if (x.checked) return;
+        sub.lines[x.li] = sub.lines[x.li].replace("[REVIEW:", "[CHECKED:");
+        sub.autoChecked.push(x.li);
+      });
+    } else if (sub.autoChecked) {
+      sub.autoChecked.forEach(function (li) { var x = parseIssue(sub.lines[li] || ""); if (x && x.checked) sub.lines[li] = sub.lines[li].replace("[CHECKED:", "[REVIEW:"); });
+      sub.autoChecked = null;
+    }
     // (finalized: its place with the padding becomes its place; not finalized anymore: the padding is taken out again. It doesn't move)
     updateFileTiming(sub);
     updateUnsaved();
@@ -6103,14 +6252,19 @@
     //  is applied after: it depends on them)
     // (a session playing over the subtitles: the ones that are to do again by this (they were not), already reached by the playback, are
     //  not finalized again right away by the same run, see sessionFlowTick)
+    // (the quick fixes of the session (S.session.touched) follow their subtitle too: otherwise, after an undo, a subtitle fixed (ex. its
+    //  start moved before where the playback started) was not finalized anymore when the playback passed it, see sessionFlowTick)
     var newAuto = new Map(), newAdded = new Map(), added = ses && ses.added, tNow = curMs(), noAuto = new Set();
+    var touched = ses && ses.touched, newTouched = new Map();
     oldSubs.forEach(function (x, k) {
-      var auto = S.autoFin && S.autoFin.get(x), a = added && added.get(x);
+      var auto = S.autoFin && S.autoFin.get(x), a = added && added.get(x), tAt = touched ? touched.get(x) : undefined;
       var wasDone = ses && !todoOf(x);
-      if (!auto && !a && !wasDone) return;
+      if (!auto && !a && !wasDone && tAt == null) return;
       var y = sameSubAfter(oldSubs, k, S.subs);
       if (!y) return;
       if (wasDone && todoOf(y) && y.s < tNow) noAuto.add(y);
+      // (to do again by this undo: not finalized again right away by its quick fix either)
+      else if (tAt != null) newTouched.set(y, tAt);
       if (a) newAdded.set(y, a);
       if (!auto || !x.f) return;
       newAuto.set(y, true);
@@ -6122,7 +6276,7 @@
       }
     });
     S.autoFin = newAuto;
-    if (ses) { ses.added = newAdded; ses.noAuto = noAuto; }
+    if (ses) { ses.added = newAdded; ses.noAuto = noAuto; if (touched) ses.touched = newTouched; }
     // (the padding can have changed since)
     padAll();
     renderList();
@@ -6208,13 +6362,13 @@
         return r.ok ? r.json() : r.text().then(function (t) { var e = new Error(t || ("HTTP " + r.status)); e.status = r.status; throw e; });
       }).then(function (d) {
         if (S !== my) return;
-        S.saving = false; S.stamp = d.stamp; S.savedJson = json;
+        S.saving = false; S.stamp = d.stamp; S.savedJson = json; S.saveError = null;
         updateUnsaved();
         status("Saved in '" + ((S.reviewInfo && S.reviewInfo.fileSuffix) || "its file") + "': used at the next run of the scene (the steps already done keep the old values, unless they are done again).");
         if (then) then();
       }).catch(function (ex) {
         if (S !== my) return;
-        S.saving = false; refreshStatus();
+        S.saving = false; S.saveError = ex.message; refreshStatus();
         if (ex.status === 409) {
           if (window.confirm(ex.message + "\n\nOK: replace it with the version of this editor.\nCancel: nothing is saved.")) save(true, then);
           return;
@@ -6225,6 +6379,7 @@
     }
     // (once saved, the subtitles are known by their new timing on disk: for the validation)
     var sent = S.subs.map(function (x) { return { sub: x, key: keyOf(x) }; });
+    var automatic = !!S.autoSaving;
     S.saving = true; refreshStatus();
     fetch(url("save", { review: S.review }), {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -6234,25 +6389,45 @@
       return r.ok ? r.json() : r.text().then(function (t) { var e = new Error(t || ("HTTP " + r.status)); e.status = r.status; throw e; });
     }).then(function (d) {
       if (S !== my) return;
-      S.saving = false; S.stamp = d.stamp; S.savedJson = json;
+      S.saving = false; S.stamp = d.stamp; S.savedJson = json; S.saveError = null; S.autoSaveBlocked = false;
       sent.forEach(function (x) { x.sub.k = x.key; });
       S.validationChanged = true; saveValidation();
-      updateUnsaved();
       S.lastSaveAt = performance.now();
-      status("Saved" + (S.autoSaving ? " (automatically)" : "") + ".");
       S.autoSaving = false;
+      updateUnsaved();
+      // (saved by itself: only the indicator says it (see renderSaveState), not a message over the ones of the session)
+      if (!automatic) status("Saved.");
       if (then) then();
     }).catch(function (ex) {
       if (S !== my) return;
-      S.saving = false; S.autoSaving = false; refreshStatus();
+      S.saving = false; S.autoSaving = false; S.saveError = ex.message;
       if (ex.status === 409) {
+        // (saved by itself: no question in the middle of the work; not tried again by itself, see autoSave. 'Taking a break' or the key of
+        //  'Save' asks)
+        if (automatic) { S.autoSaveBlocked = true; refreshStatus(); status("Not saved: " + ex.message + " ('Taking a break' to choose what to keep).", true); return; }
+        refreshStatus();
         if (window.confirm(ex.message + "\n\nOK: replace it with the version of this editor.\nCancel: nothing is saved.")) save(true, then);
         return;
       }
+      refreshStatus();
       status("Can't save: " + ex.message, true);
     });
   }
-  $("teSaveBtn").onclick = function () { save(false); };
+  /// Saved: an indicator beside the time of work (not a button: saved by itself, see autoSave; and by 'Taking a break', 'My review is done',
+  /// the end of a session)
+  function renderSaveState() {
+    var el = $("teSaved");
+    if (!S || !S.info || S.viewer || (S.readOnly && !S.metaOnly)) { el.style.display = "none"; return; }
+    var text, tip, cls = "te-locks";
+    if (S.saving) { text = "Saving…"; tip = "Saving your review (in the scene, its .wipsubtitles)."; }
+    else if (S.unsaved && S.saveError) { text = "⚠ Not saved"; tip = "The last save failed: " + S.saveError + "\n'Taking a break' tries again."; cls += " err"; }
+    else if (S.unsaved) { text = "● Not saved yet"; tip = S.metaOnly ? "Saved when you take a break." : "Saved by itself a few seconds after your last change, at the end of a session, and when you take a break."; }
+    else { text = "Saved"; tip = "Your review is saved (in the scene, its .wipsubtitles): you can take a break any time."; }
+    if (el.textContent !== text) el.textContent = text;
+    el.title = tip;
+    el.className = cls;
+    el.style.display = "";
+  }
   // (the Viewer: the review of the scene, in the Review editor; done: its metadata can still be changed, see S.metaOnly)
   $("teReviewBtn").onclick = function () {
     if (!S || !S.viewer || !S.info) return;
@@ -6260,14 +6435,17 @@
     if (started.length) open(S.sceneId, S.shortName, S.sceneName, started[0].id);
   };
 
-  // Saved automatically every 'autoSaveMin' minutes while there are changes (it's only the review in the .wipsubtitles, not the file)
+  // Saved by itself AUTO_SAVE_AFTER_MS after the last change (it's only the review in the .wipsubtitles, not the file); not while an edge is
+  // dragged. A conflict (saved elsewhere meanwhile): not tried again by itself (see save)
+  var AUTO_SAVE_AFTER_MS = 10000;
   function autoSave() {
-    if (!S || S.readOnly || !S.unsaved || S.saving || S.edgeDrag || !(settings.autoSaveMin > 0)) return;
-    if (performance.now() - (S.lastSaveAt || 0) < settings.autoSaveMin * 60000) return;
+    if (!S || S.readOnly || !S.unsaved || S.saving || S.edgeDrag || S.autoSaveBlocked) return;
+    if (performance.now() - Math.max(S.changedAt || 0, S.lastSaveAttemptAt || 0) < AUTO_SAVE_AFTER_MS) return;
+    S.lastSaveAttemptAt = performance.now();
     S.autoSaving = true;
     save(false);
   }
-  setInterval(autoSave, 5000);
+  setInterval(autoSave, 2000);
 
   // ---- Time of active work on the review: only while the page is used ----
   // (visible, with the focus, and the user did something in the last ACTIVE_IDLE_MS, or it's playing); sent to the review every 30 s
@@ -6385,27 +6563,111 @@
     return Math.floor(m / 60) + ":" + pad(m % 60);
   }
 
-  // ---- 'Review done': the worker writes the file, and the scene continues ----
-  function reviewDone() {
-    if (!S || S.readOnly || !S.subs.length) return;
-    var notValidated = S.subs.filter(function (x) { return !isValidated(x); }).length;
+  // ---- 'My review is done': the worker writes the file, and the scene goes on to its next steps ----
+  // (what is left in the review: for the button (its words, its tooltip), the confirmation and the 'Next step' bar; computed at most every
+  //  LEFT_CACHE_MS, it's called at each refresh of the status)
+  var LEFT_CACHE_MS = 700;
+  function reviewLeft(fresh) {
+    if (!fresh && S.leftCache && performance.now() - S.leftCache.at < LEFT_CACHE_MS) return S.leftCache.v;
+    var v = { notFinal: 0, gapsLeft: 0, gapsTotal: 0, openWarnings: 0, nAi: 0, nNobody: 0, nConfirm: 0, spkUnknown: 0, fileOverlaps: 0 };
+    v.notFinal = S.subs.filter(function (x) { return !isValidated(x); }).length;
+    if (S.gapRanges) { var gaps = computeGaps(); v.gapsTotal = gaps.length; v.gapsLeft = gaps.filter(function (g) { return !g.done; }).length; }
     // (the review warnings not checked, and the subtitles whose speaker will be decided by the AI)
-    var openWarnings = 0;
-    S.subs.forEach(function (x) { openWarnings += openIssues(x, true).length; });
-    var nAi = 0, nNobody = 0, nConfirm = 0;
-    if (S.spk) speakerStates().forEach(function (st) { var k = speakerKind(st); if (k === "ai") nAi++; else if (k === "none") nNobody++; else if (k === "confirm") nConfirm++; });
+    S.subs.forEach(function (x) { v.openWarnings += openIssues(x, true).length; });
+    if (S.spk) speakerStates().forEach(function (st) {
+      var k = speakerKind(st);
+      if (k === "ai") v.nAi++; else if (k === "none") v.nNobody++; else if (k === "confirm") v.nConfirm++;
+      if (!isKnown(st)) v.spkUnknown++;
+    });
     // (the overlaps in the file: the timings that are written, not the ones shown, split by the editor when they are not validated)
     var written = S.subs.map(function (x) { return [x.rs, x.re]; }).sort(function (a, b) { return a[0] - b[0]; });
-    var fileOverlaps = 0;
-    for (var wi = 1; wi < written.length; wi++) if (written[wi - 1][1] > written[wi][0]) fileOverlaps++;
-    var text = "Is the review done?\n\nThe file '" + (S.reviewInfo ? S.reviewInfo.fileSuffix : "") + "' is written, and the scene is started again to continue. The review can't be changed here anymore after.\n\nThe file can still be edited by hand: its metadata (ex. {Note:...}) are always used; its timings only until the next steps use them (then they are frozen)." +
-      (notValidated ? "\n\n" + notValidated + " subtitle(s) have their timing NOT validated" + (padStart() || padEnd() ? " (they are written without the padding)" : "") + "." : "") +
-      (openWarnings ? "\n\n" + openWarnings + " review warning(s) are not checked (they are not used after this step)." : "") +
-      (nAi ? "\n\n" + nAi + " subtitle(s) have several speakers present and no {" + S.spk.speaker + "}: the AI will decide who speaks." : "") +
-      (nConfirm ? "\n\n" + nConfirm + " subtitle(s) have a speaker not confirmed (ex. {" + S.spk.speaker + ":Multiple} from the AI): it's kept as it is." : "") +
-      (nNobody ? "\n\n" + nNobody + " subtitle(s) have nobody present (no {" + S.spk.ongoing + "} before them): the AI will have no speaker for them." : "") +
-      (fileOverlaps ? "\n\n" + fileOverlaps + " overlap(s) will be in the file (subtitles not validated keep their timing without the split shown here, or validated ones that overlap: red)." : "");
-    if (!window.confirm(text)) return;
+    for (var wi = 1; wi < written.length; wi++) if (written[wi - 1][1] > written[wi][0]) v.fileOverlaps++;
+    // ('it's good enough': timings or gaps left; the speakers alone don't count, the AI usually finds them)
+    v.goodEnough = v.notFinal > 0 || v.gapsLeft > 0;
+    S.leftCache = { at: performance.now(), v: v };
+    return v;
+  }
+  /// The items of what is left, in words (the confirmation; the tooltip of the button)
+  function reviewLeftItems(v) {
+    var items = [];
+    if (v.notFinal) items.push(v.notFinal + " line(s) keep the AI's timings (not finalized). The AI also gets the first transcription, so a line cut a little short usually stays complete" +
+      (padStart() || padEnd() ? " (they are written without the padding)" : "") + ".");
+    if (v.gapsLeft) items.push(v.gapsLeft + " gap(s) not listened to: speech the AI missed there stays missed.");
+    if (v.nAi) items.push(v.nAi + " line(s) with several people present and no speaker given: the AI finds who speaks (it usually does well).");
+    if (v.nNobody) items.push(v.nNobody + " line(s) with nobody present (no {" + S.spk.ongoing + "} before them): the AI has no speaker for them.");
+    if (v.nConfirm) items.push(v.nConfirm + " line(s) with a speaker not confirmed (ex. {" + S.spk.speaker + ":Multiple} from the AI): kept as it is.");
+    if (v.openWarnings) items.push(v.openWarnings + " ⚑ warning(s) not looked at (they are only used in the review).");
+    if (v.fileOverlaps) items.push(v.fileOverlaps + " overlap(s) will be in the file (red: lines that overlap).");
+    return items;
+  }
+  var REVIEW_AFTER = "After that, you can still open it (✎ Review, in the Viewer of the scene) to change the properties of the lines, ex. the OngoingContext " +
+    "after a refusal of the AI; the timings are then locked.";
+  /// The two buttons to leave the review: 'Taking a break' (saved, come back later) and 'My review is done' (its words: with what is left)
+  function renderLeaveButtons() {
+    var close = $("teCloseBtn"), done = $("teDoneBtn");
+    var canSave = !S.viewer && (!S.readOnly || S.metaOnly) && !!S.info;
+    var closeText = canSave ? "💾 Taking a break" : "✕ Close";
+    if (close.textContent !== closeText) close.textContent = closeText;
+    close.title = canSave
+      ? "Saves your review and closes it. Come back to it any time: nothing moves on until you say your review is done."
+      : S.viewer ? "Closes the Viewer." : "Closes the review (it's done: nothing to save).";
+    var showDone = !S.viewer && !S.readOnly && !!S.info;
+    done.style.display = showDone ? "" : "none";
+    if (!showDone) return;
+    done.disabled = !S.subs.length;
+    var v = reviewLeft();
+    var doneText = "💾 My review is done" + (v.goodEnough ? " (it's good enough)" : "");
+    if (done.textContent !== doneText) done.textContent = doneText;
+    var items = reviewLeftItems(v);
+    done.title = "Saves your review, and the scene goes on to its next steps with it (it asks first)." +
+      (items.length ? "\n\nNot everything is validated (that's OK, it's your call):\n• " + items.join("\n• ") : "");
+  }
+  /// 'Taking a break': saved, then closed (the save failed: closed only if the user says so, see close)
+  function takeBreak() {
+    if (!S) return;
+    var canSave = !S.viewer && (!S.readOnly || S.metaOnly);
+    if (!canSave || !S.unsaved) { close(); return; }
+    if (S.saving) return;
+    // (a click again after its save failed: the question of close (lost or not), not the same failure again and again)
+    if (S.saveError && S.breakSaveFailed) { close(); return; }
+    var my = S;
+    S.breakSaveFailed = true;
+    save(false, function () { if (S === my) { S.breakSaveFailed = false; close(); } });
+  }
+  function reviewDone() {
+    if (!S || S.readOnly || !S.subs.length) return;
+    var v = reviewLeft(true), items = reviewLeftItems(v);
+    var old = $("doneDialog");
+    if (old) old.remove();
+    var dlg = document.createElement("div");
+    dlg.id = "doneDialog"; dlg.className = "pkdlg";
+    dlg.innerHTML = '<div class="pkbox"><div class="pkt">Your review is done?</div>' +
+      (items.length
+        ? '<div>Not everything is validated, and that\'s OK: it\'s your call. The AI usually does a good job with the rest.</div>' +
+          '<ul class="donelist">' + items.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join("") + '</ul>'
+        : '<div>Everything is validated.</div>') +
+      '<div class="pkr">The scene goes on to its next steps with your review. ' + esc(REVIEW_AFTER) + '</div>' +
+      '<div class="pkbtns"><button class="mini" id="doneKeep">Keep reviewing</button><button class="mini primary" id="doneGo">' +
+        esc("💾 My review is done" + (v.goodEnough ? " (it's good enough)" : "")) + '</button></div></div>';
+    document.body.appendChild(dlg);
+    // (while it's open, the keys are not the ones of the editor, ex. Space: not played; on its buttons, they still press them;
+    //  elsewhere (ex. the Done button behind it, still focused): nothing)
+    var onKey = function (e) {
+      if (!document.body.contains(dlg)) { document.removeEventListener("keydown", onKey, true); return; }
+      e.stopPropagation();
+      if (e.key === "Escape") { e.preventDefault(); closeDlg(); }
+      else if (!dlg.contains(e.target)) e.preventDefault();
+    };
+    var closeDlg = function () { dlg.remove(); document.removeEventListener("keydown", onKey, true); };
+    document.addEventListener("keydown", onKey, true);
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) closeDlg(); });
+    $("doneKeep").onclick = closeDlg;
+    $("doneGo").onclick = function () { closeDlg(); markReviewDone(); };
+    // (Space by habit (play): it only closes it)
+    $("doneKeep").focus();
+  }
+  function markReviewDone() {
+    if (!S || S.readOnly) return;
     var my = S;
     // (saved, then what is validated, then done: after 'done', the review can't be changed anymore)
     save(false, function () {
@@ -6423,14 +6685,15 @@
         if (opt) opt.textContent = S.review + " (" + S.reviewInfo.fileSuffix + ", done)";
         // (the scene is started again to write the file; when it's still running, it's not: Continue it when it's finished)
         status(d && d.restarted
-          ? "Review done: the scene is started again, it writes the file and continues (if it was still running: Continue it when it's finished)."
-          : "Review done. Continue the scene (or Rescan) to write the file and go on.");
+          ? "Your review is done: the scene is started again, it goes on to its next steps (if it was still running: Continue it when it's finished)."
+          : "Your review is done. Continue the scene (or Rescan) to go on to its next steps.");
         // (done: the editor is closed (everything is saved, see above); the scene goes on in the list)
         close();
       }).catch(function (ex) { if (S === my) status("Can't mark the review as done: " + ex.message, true); });
     });
   }
   $("teDoneBtn").onclick = reviewDone;
+  $("teCloseBtn").onclick = takeBreak;
 
   /// The review is done: nothing can be changed anymore (only seen and played)
   function setReadOnly(value) {
@@ -6550,7 +6813,7 @@
       // (the bar of the speakers: only with a 'Speakers' pass)
       $("teOverviewSpk").style.display = S.spk ? "" : "none";
       fitCanvas();
-      S.speakers = (d.speakers || []).map(function (sp) { return { name: sp.name, alias: sp.alias || null, image: sp.image || null }; });
+      S.speakers = (d.speakers || []).map(function (sp) { return { name: sp.name, alias: sp.alias || null, image: sp.image || null, noIdentification: !!sp.noIdentification }; });
       if (S.spk) S.subs.forEach(function (x) {
         var sp = getMeta(x, S.spk.speaker);
         splitNames(getMeta(x, S.spk.ongoing)).concat(sp ? [sp] : []).forEach(function (nm) {
@@ -6571,6 +6834,8 @@
       else if (first > 0) status("Continuing at #" + (first + 1) + " (the first one to do in '" + PASSES[currentPass()] + "').");
       else if (d.origin) status("Review " + d.origin + ".");
       S.dirty = true;
+      // (the context of the scene to fill, then the first tip: see startReviewGuide)
+      setTimeout(function () { if (S === my) startReviewGuide(); }, 300);
     }).catch(function (ex) {
       if (S !== my) return;
       if (ex.status === 404) status(ex.message, true);
@@ -7159,7 +7424,7 @@
     warn.style.display = reasons.length ? "" : "none";
     warn.title = reasons.length ? "The playback can be choppy because of:\n- " + reasons.join("\n- ") : "";
   }
-  /// The original video, option 'only its left half' (ex. the left eye of a VR video side by side): only that half is shown (and taken by 📷)
+  /// The original video, option 'only its left half' (ex. the left eye of a VR video side by side): only that half is shown (and taken for the image of the popup of VisualTraining, see setPropFrame)
   function leftHalfOnly() { return !!(S && S.videoOriginal && settings.originalLeftHalf); }
   function applyVideoCrop() { $("teVideo").style.objectViewBox = leftHalfOnly() ? "inset(0 50% 0 0)" : ""; resetVideoZoom(); }
   // ---- Zoom / move in the video: wheel = zoom where the mouse is, drag = move, double click (or the button on it) = the whole video again
@@ -7697,6 +7962,15 @@
   /// saved in the review, not in the file; the same speaker again = confirmed, see toggleSpeaker / srChoose)
   var SPEAKERS_TO_CONFIRM = ["Multiple"];
   function toConfirm(name) { return !!name && SPEAKERS_TO_CONFIRM.some(function (n) { return sameName(n, name); }); }
+  /// The AI needs to recognize this speaker (its look: VisualTraining, its voice: AudioTraining): not for the ones checked "Doesn't need to be
+  /// recognized" (ex. a waiter), nor for the special ones (ex. Multiple: several talking at once, see SPEAKERS_TO_CONFIRM)
+  function needsIdentification(name) {
+    if (!name || toConfirm(name)) return false;
+    var sp = S.speakers.filter(function (x) { return sameName(x.name, name); })[0];
+    return !(sp && sp.noIdentification);
+  }
+  /// The speakers of the list the AI needs to recognize
+  function speakersToIdentify() { return S.speakers.filter(function (sp) { return needsIdentification(sp.name); }); }
   /// A text grabbed from the screen ({GrabOnScreenText}): nobody says it, its speaker is resolved (see speakerKind)
   var ON_SCREEN_TEXT = "GrabOnScreenText";
   function isOnScreenText(sub) { return getMeta(sub, ON_SCREEN_TEXT) != null; }
@@ -7717,6 +7991,26 @@
   // ---- Training of the AI (the 'Character Identification Reference'): {VisualTraining:Name (description), Name 2 (description)} on a subtitle
   // = its screenshot shows them; {AudioTraining:Name} = its audio clip is that speaker talking ----
   var VISUAL_TRAINING = "VisualTraining", AUDIO_TRAINING = "AudioTraining";
+  /// What a VisualTraining description should say (the guide, the strip, its popup)
+  /// (short lines, not a block of text: one line each in the popup and the guide, see adviceHtml)
+  var VISUAL_ADVICE_LINES = [
+    "First, to make sure the AI understands who each description is about, include the position of the person in the image: on the left, in the middle, on the right.",
+    "Then, what stays the same for the whole scene, so the AI can tell them apart at any moment: hair (color, length, style), skin tone, build, tattoos, piercings, glasses.",
+    "Not their clothes: they won't stay on."];
+  /// (a tooltip: one line each)
+  var VISUAL_ADVICE = VISUAL_ADVICE_LINES.join("\n");
+  /// The lines of an advice, a short paragraph each, apart (a long one, on 2 lines: still seen as one) (HTML)
+  function adviceHtml(lines) { return lines.map(function (x) { return '<p class="adv">' + esc(x) + '</p>'; }).join(""); }
+  /// The text of the guide (the 'Next step', the popups): a short paragraph each, one idea, in full sentences (not packed: the user
+  /// shouldn't have to rebuild the sentence). The 'Next step': the goal, then the one action that leads to the popup / the button. HTML.
+  function guideHtml(lines) { return lines.filter(function (x) { return !!x; }).map(function (x) { return '<p class="adv">' + x + '</p>'; }).join(""); }
+  /// A secondary hint of a popup, under its fields (the main text, what to write: above them, without icon), on its own line, its icon in
+  /// front: "note" ℹ️ what something on screen means / how it works, "tip" 💡 how to use a control (ex. ＋, a right click), "warn" ⚠️
+  /// something to fix or check. HTML.
+  var HINT_ICONS = { note: "&#8505;&#65039;", tip: "&#128161;", warn: "&#9888;&#65039;" };
+  function hintHtml(kind, html) { return '<p class="ghint"><span class="ic">' + HINT_ICONS[kind] + '</span><span>' + html + '</span></p>'; }
+  /// What an AudioTraining line should be (the guide, the strip)
+  var AUDIO_ADVICE = "At least one line for each person, ideally a long one where only that person talks.";
   /// The people of a VisualTraining value: [{ name, desc }]
   function visualEntries(value) {
     var out = [], re = /,?\s*([^()]+?)\s*\(([^()]*)\)/g, m;
@@ -7737,8 +8031,8 @@
   function speakerOf(st) { return st.speaker || (st.present.length === 1 ? st.present[0] : null); }
 
   // ---- The filter of the list (the blocks above it; S.listFilter, remembered): "all", "timing" (not validated; in a session: something to
-  // finalize in it), "speakers" (speaker not known), "visual" (someone present without a VisualTraining; sorted: the most people first, then
-  // the time), "audio" (its speaker without an AudioTraining, or not known; sorted: the longest first) ----
+  // finalize in it), "speakers" (speaker not known), "visual" / "audio" (all the lines, without looking at who is present ({OngoingSpeakers})
+  // nor at who speaks: the ones with a VisualTraining / AudioTraining first, then the others; sorted: the time / the longest first) ----
   // ("gaps": the list shows the gaps instead of the subtitles, see renderGapList; for the subtitles, like "all")
   var LIST_FILTERS = ["all", "timing", "speakers", "visual", "audio", "gaps"];
   /// What the filter needs, computed once for the whole list
@@ -7748,8 +8042,7 @@
     switch (filter) {
       case "timing": return S.session ? sessionTodo(i) : !isValidated(sub);
       case "speakers": return !!ctx.states && !isKnown(ctx.states[i]);
-      case "visual": return !!ctx.states && ctx.states[i].present.some(function (n) { return !ctx.tr.visual[n.toLowerCase()]; });
-      case "audio": if (!ctx.states) return false; var who = speakerOf(ctx.states[i]); return !who ? !ctx.states[i].screen : !ctx.tr.audio[who.toLowerCase()];
+      // ("visual" / "audio": all the lines, their own order, see computeOrder; who is present / speaks not used: often not known yet)
       default: return true;
     }
   }
@@ -7773,7 +8066,7 @@
   }
   function restoreSel() { if (S.rowEls && S.rowEls[S.sel]) S.rowEls[S.sel].classList.add("sel"); }
 
-  /// The line above the list (what is finalized, the filter of the list, the session), and the Warnings tab (its tree)
+  /// The line above the list (what is finalized, the filter of the list), and the Warnings tab (its tree)
   function renderPass() {
     var el = $("tePass");
     if (!S || !S.info) { el.innerHTML = ""; return; }
@@ -7796,11 +8089,12 @@
     });
     var ctx = listCtx(), states = ctx.states;
     var nKnown = states ? states.filter(isKnown).length : 0;
-    var nSpk = S.speakers.length;
-    var nVisual = S.speakers.filter(function (sp) { return ctx.tr.visual[sp.name.toLowerCase()]; }).length;
-    var nAudio = S.speakers.filter(function (sp) { return ctx.tr.audio[sp.name.toLowerCase()]; }).length;
+    // (the counts: only the speakers the AI needs to recognize, ex. not Multiple, see needsIdentification)
+    var toId = speakersToIdentify(), nSpk = toId.length;
+    var nVisual = toId.filter(function (sp) { return ctx.tr.visual[sp.name.toLowerCase()]; }).length;
+    var nAudio = toId.filter(function (sp) { return ctx.tr.audio[sp.name.toLowerCase()]; }).length;
     renderSpeakerBar();
-    // The line above the list: the filters of the list (a block = a filter, with what is done), previous / next to do, the session
+    // The line above the list: the filters of the list (a block = a filter, with what is done)
     var nShown = S.subs.filter(function (x, i) { return inList(i, ctx); }).length;
     var gaps = S.gapRanges ? computeGaps() : null;
     function block(id, label, title) {
@@ -7808,28 +8102,25 @@
     }
     var html = '<div class="te-passtabs">' +
       block("all", "All", "The list: all the subtitles") +
-      block("timing", "⏱ " + nTiming + "/" + n + " finalized", S.session ? "The list: the subtitles still to finalize in the session" : "The list: the subtitles whose timing is not finalized") +
-      (S.spk ? block("speakers", "👤 " + nKnown + "/" + n + " speaker known", "The list: the subtitles whose speaker is not known (several present and no {" + S.spk.speaker + "}, or nobody present)") : '') +
+      // (in the order of the review, like the guide: who is who (by their look, then their voice), then the timings, the speakers, the gaps)
       // (to tell the speakers apart (by their look / their voice): only with 2 speakers or more; still shown when it's the filter of the list)
-      (S.spk && (nSpk > 1 || S.listFilter === "visual") ? block("visual", "🖼 " + nVisual + "/" + nSpk + " visual trained", "Speakers with a description ({" + VISUAL_TRAINING + ":Name (description)}). The list: the subtitles where someone without a description is present, the most people first, then by time") : '') +
-      (S.spk && (nSpk > 1 || S.listFilter === "audio") ? block("audio", "🔊 " + nAudio + "/" + nSpk + " audio trained", "Speakers with an audio sample ({" + AUDIO_TRAINING + ":Name}). The list: the subtitles whose speaker has no sample (or is not known), the longest first") : '') +
+      (S.spk && (nSpk > 1 || S.listFilter === "visual") ? block("visual", "🖼 " + nVisual + "/" + nSpk + " visual trained", "Speakers with a description ({" + VISUAL_TRAINING + ":Name (description)}).\nThe list: all the subtitles, the ones with a description first, then the others, by time.\n" +
+        "Not counted: the speakers that do not need to be recognized (ex. Multiple; right click on a speaker)") : '') +
+      (S.spk && (nSpk > 1 || S.listFilter === "audio") ? block("audio", "🔊 " + nAudio + "/" + nSpk + " audio trained", "Speakers with an audio sample ({" + AUDIO_TRAINING + ":Name}).\nThe list: all the subtitles, the ones that are a sample first, then the others, the longest first.\n" +
+        "Not counted: the speakers that do not need to be recognized (ex. Multiple; right click on a speaker)") : '') +
+      block("timing", "⏱ " + nTiming + "/" + n + " finalized", S.session ? "The list: the subtitles to finalize at the start of the session (they stay, finalized or not, until it ends)" : "The list: the subtitles whose timing is not finalized\n▶ Timing session: them, one after the other") +
+      (S.spk ? block("speakers", "👤 " + nKnown + "/" + n + " speaker known", "The list: the subtitles whose speaker is not known (several present and no {" + S.spk.speaker + "}, or nobody present)") : '') +
       (gaps ? block("gaps", "⏸ " + gaps.filter(function (g) { return g.done; }).length + "/" + gaps.length + " gaps validated",
         "The parts of at least " + (settings.gapMinMs / 1000) + " s without subtitle (a subtitle missed?), validated when played to their end without a jump. The list: the gaps (▶ Gap session: the ones to do)") : '') +
-      '<span class="hint">' + (gapMode() && gaps ? gaps.length + ' gaps' : nShown + ' in the list') + '</span>' +
-      '<span style="margin-left:auto"></span>' +
-      '<button class="mini" data-act="prevTodo" title="Previous ' + (gapMode() ? "gap" : "subtitle") + ' to do (' + esc(keys.prevTodo || "-") + ')">⇡</button>' +
-      '<button class="mini" data-act="nextTodo" title="Next ' + (gapMode() ? "gap" : "subtitle") + ' to do (' + esc(keys.nextTodo || "-") + ')">⇣</button>' +
-      (S.listFilter === "speakers" && S.spk && !S.session && !S.gapSession
-        ? '<button class="mini primary" data-act="speakerReview" title="The subtitles whose speaker is not known, one after the other, in a big popup with the video (the regions of the speakers drawn on it)">👤 Speaker review</button></div>'
-        : (gapMode() || S.gapSession) && !S.session
-        ? '<button class="mini primary' + (S.gapSession ? " on" : "") + '" data-act="session" title="' + esc((S.gapSession ? "End the gap session" : "Start a gap session: the gaps to do, one after the other (validated when played to their end without a jump, faster in the middle)") + " (" + (keys.session || "-") + ")") + '">' +
-          (S.gapSession ? "■ End gap session" : "▶ Gap session") + '</button></div>'
-        : '<button class="mini primary' + (S.session ? " on" : "") + '" data-act="session" title="' + esc((S.session ? "End the session" : "Start a session: finalize the timings of the subtitles of the list, one after the other, in its order") + " (" + (keys.session || "-") + ")") + '">' +
-          (S.session ? "■ End session" : "▶ Session") + '</button></div>') +
+      // (only the filters: the session of each one is in the strip under the 'Next step', see renderTrainStrip; previous / next to do:
+      //  their keys)
+      '</div>' +
       // (the list shows only a kind of review warning: chosen in the tree of the Warnings tab)
       (S.issueFilter ? '<div class="te-passtabs"><span class="hint" style="margin-left:0">List: only the subtitles with ⚑ <b>' + esc(filterLabel()) + '</b> (' + nShown + ' of ' + n + ')</span>' +
         '<button class="mini" data-code="" title="Show all the subtitles in the list">✕ all</button></div>' : '');
     el.innerHTML = html;
+    // (the button the 'Next step' says to click: highlighted again, see renderNextBar)
+    applyNextHighlight();
     // The tab under the video that goes with it (drawn only when it's shown; it stays where the user scrolled)
     function pane(id, content) {
       var p = $(id), top = p.scrollTop;
@@ -7856,7 +8147,7 @@
       html += item(code, null, code, c, 1);
       Object.keys(c.details).sort().forEach(function (d) { html += item(code, d, d, c.details[d], 2); });
     });
-    return html + '</div><div class="hint">Click: the list shows only these ones (a session goes through them; in the pass \'Review warnings\', next to do goes from one to the other). Right click (also on a warning of the list): resolve all (checked, in all the subtitles), unresolve all (not checked anymore), hide all (not shown in the list anymore; 🙈 here, 👁 = shown again). ' + esc(keys.checkIssue || "-") +
+    return html + '</div><div class="hint">Click: the list shows only these ones (a session goes through them; in the pass \'Review warnings\', next to do goes from one to the other). Right click (also on a warning of the list): resolve & hide all (checked in all the subtitles, and not shown in the list anymore; 🙈 here, 👁 = shown again). A subtitle finalized: its warnings are checked too. ' + esc(keys.checkIssue || "-") +
       ': the warnings of the selected subtitle are checked, then the next one (again: not checked). To fix one: change the timing / the {metadata}, or delete the subtitle (its text is not used after this step).</div>';
   }
   /// A change of the lines of a subtitle by a pass: one undo; the list is drawn again (the 'to do' of the next ones can change), and the text box
@@ -7951,12 +8242,19 @@
     var pop = $("teSpkPop");
     pop.innerHTML = '<b>' + (sp ? "Speaker #" + (index + 1) : "New speaker") + '</b>' +
       '<label>Name <input type="text" id="teSpkName" spellcheck="false" placeholder="Nao Jinguuji" value="' + esc(sp ? sp.name : "") + '"></label>' +
-      '<label>Alias <input type="text" id="teSpkAlias" spellcheck="false" placeholder="Nao (optional: shown here only)" value="' + esc(sp && sp.alias ? sp.alias : "") + '"></label>' +
-      (sp ? '<div class="hint">The name is what is written ({' + esc(S.spk.speaker) + '} / {' + esc(S.spk.ongoing) + '}): changing it changes it in all the subtitles (' + speakerUses(sp.name) + ').</div>' : '') +
+      '<label>Alias <input type="text" id="teSpkAlias" spellcheck="false" placeholder="Nao (optional: shown in the UI only)" value="' + esc(sp && sp.alias ? sp.alias : "") + '"></label>' +
+      // (one flag for the look and the voice; a special name (ex. Multiple): always, see needsIdentification)
+      (sp && toConfirm(sp.name)
+        ? '<label title="Several people talking at once: nobody to recognize"><input type="checkbox" checked disabled> Does not need to be recognized (always for ' + esc(sp.name) + ')</label>'
+        : '<label title="Not counted in 🖼 visual trained / 🔊 audio trained, and not asked by the guide: the AI does not need to recognize them (by their look or their voice)">' +
+          '<input type="checkbox" id="teSpkNoId"' + (sp && sp.noIdentification ? " checked" : "") + '> Does not need to be recognized (ex. a waiter)</label>') +
       (sp && sp.image ? '<div style="display:flex;gap:8px;align-items:center"><img src="' + esc(sp.image) + '" style="max-width:120px;max-height:120px;border-radius:4px">' +
-        '<button class="mini" data-spkpop="noimage" title="Its image (📷 of the speakers: a part of a frame) is removed">Remove the image</button></div>' : '') +
+        '<button class="mini" data-spkpop="noimage" title="Its picture (📷 of its line when describing the people) is removed">Remove the image</button></div>' : '') +
+      // (the secondary hints: under the fields, see hintHtml)
+      (sp ? '<div class="ghints">' + hintHtml("note", "The name is what is written in the subtitles ({" + esc(S.spk.speaker) + "} / {" + esc(S.spk.ongoing) + "}). Changing it changes it in all of them (" + speakerUses(sp.name) + ").") + '</div>' : '') +
       '<div style="display:flex;gap:6px;justify-content:flex-end">' +
-      (sp ? '<button class="mini danger" data-spkpop="remove">Remove</button><div class="spacer"></div>' : '') +
+      // (Remove: at the right with Cancel / OK, apart from them; at the left, under 'Remove the image', the two were confused)
+      (sp ? '<button class="mini danger" data-spkpop="remove" style="margin-right:12px">Remove</button>' : '') +
       '<button class="mini" data-spkpop="cancel">Cancel</button><button class="mini primary" data-spkpop="ok">' + (sp ? "OK" : "Add") + '</button></div>';
     pop.setAttribute("data-index", index == null ? "" : String(index));
     pop.style.display = "";
@@ -7970,11 +8268,12 @@
     var pop = $("teSpkPop"), idx = pop.getAttribute("data-index");
     var index = idx === "" ? null : parseInt(idx, 10);
     var name = $("teSpkName").value.trim(), alias = $("teSpkAlias").value.trim() || null;
+    var noId = !!$("teSpkNoId") && $("teSpkNoId").checked;
     var error = speakerNameError(name, "The name") || (alias ? speakerNameError(alias, "The alias") : null);
     if (!error && S.speakers.some(function (x, k) { return k !== index && sameName(x.name, name); })) error = "'" + name + "' is already in the list.";
     if (error) { status(error, true); return; }
     if (index == null) {
-      S.speakers.push({ name: name, alias: alias });
+      S.speakers.push({ name: name, alias: alias, noIdentification: noId });
       status("'" + name + "' added to the speakers (#" + S.speakers.length + (S.speakers.length <= 9 ? ", key " + (keys["speaker" + S.speakers.length] || "-") : "") + ").");
     } else {
       var old = S.speakers[index].name;
@@ -7989,11 +8288,14 @@
         });
         renderList(); restoreSel(); renderCur();
       }
-      S.speakers[index] = { name: name, alias: alias, image: S.speakers[index].image || null };
+      S.speakers[index] = { name: name, alias: alias, image: S.speakers[index].image || null, noIdentification: noId };
       status("Speaker #" + (index + 1) + ": " + name + (alias ? " (" + alias + ")" : "") + ".");
     }
     closeSpeakerPopup();
     updateUnsaved();
+    // (the counts / the filters 🖼 / 🔊 can have changed: Doesn't need to be recognized; also the names of the popup of the training)
+    renderList(); restoreSel(); renderPass();
+    refreshPropSpeakers();
   }
   function speakerPopupRemove() {
     var index = parseInt($("teSpkPop").getAttribute("data-index"), 10), sp = S.speakers[index];
@@ -8003,6 +8305,7 @@
     S.speakers.splice(index, 1);
     closeSpeakerPopup();
     updateUnsaved();
+    refreshPropSpeakers();
   }
   $("teSpkPop").addEventListener("click", function (e) {
     var b = e.target.closest ? e.target.closest("[data-spkpop]") : null;
@@ -8020,18 +8323,10 @@
     if (e.key === "Enter") { e.preventDefault(); speakerPopupOk(); }
     else if (e.key === "Escape") closeSpeakerPopup();
   });
-  // ---- The image of a speaker: the frame of the video where it is (FAST or original: see the Video choice), a rectangle drawn on it, the
-  // speaker chosen; the part in the rectangle is kept with the speaker (in the .wipsubtitles, saved with them), shown when the mouse is on its name ----
+  // (the picture of a speaker, only for the user (shown when the mouse is on its name, never sent to the AI): a rectangle drawn on the image
+  //  of the popup of VisualTraining (📷 of its line, see startPropPick), kept with the speaker (in the .wipsubtitles, saved with them))
   var SPEAKER_IMAGE_MAX = 320;   // (px: its biggest side)
-  var capPop = document.createElement("div");
-  capPop.className = "te-cap";
-  capPop.style.display = "none";
-  $("te").appendChild(capPop);
-  // (several people of the same frame, one after the other: each one done stays on the image, its rectangle and its name)
-  // cap = { frame (canvas: the frame, or its left half), view (canvas shown), z (zoom), ox / oy (where the frame is in the view),
-  //         rect: [x, y, w, h] in the frame (being drawn), done: [{ rect, name }] }
-  var cap = null;
-  // ---- A frame in a canvas that can be zoomed / moved (the popups of the speakers images, of VisualTraining):
+  // ---- A frame in a canvas that can be zoomed / moved (the popup of VisualTraining):
   // zv = { frame (canvas), view (canvas shown), z (zoom), ox / oy (where the frame is in the view) }
   /// The whole frame in the view
   function zvFit(zv) {
@@ -8071,117 +8366,38 @@
     catch (ex) { if (!quiet) status("The image of the video can't be read: " + ex.message, true); return null; }
     return frame;
   }
-  function frameCaption(frame) { return esc(fmt(curMs())) + ' · ' + (S.videoOriginal ? "original" : "FAST") + ' video' + (leftHalfOnly() ? " (left half)" : "") + ' · ' + frame.width + '×' + frame.height; }
-  function openCapture() {
-    if (!S || !canEdit() || !checkSpeakersPass()) return;
-    if (!S.speakers.length) { status("No speaker in the list yet (＋ of the speakers).", true); return; }
-    stopAudition(); pause();
-    var frame = grabVideoFrame();
-    if (!frame) return;
-    capPop.innerHTML = '<div class="te-caphead"><b>Images of the speakers</b><span class="hint">' + frameCaption(frame) +
-      ' · drag: a rectangle around a speaker, choose who it is, ✓ (Enter); then the next one · wheel: zoom · right / middle drag: move · double click: all</span><span style="flex:1"></span>' +
-      '<button class="mini primary" data-cap="set">✓ Set its image</button><button class="mini" data-cap="close">Close</button></div>' +
-      '<div class="te-capbody"><div class="te-capimg"><canvas id="teCapView"></canvas></div><div class="te-capspk" id="teCapSpk"></div></div>';
-    capPop.style.display = "";
-    var view = $("teCapView");
-    view.width = view.parentNode.clientWidth; view.height = view.parentNode.clientHeight;
-    cap = { frame: frame, view: view, rect: null, done: [] };
-    fitCapture();
-    renderCaptureSpeakers(null);
+  /// (original: the frame comes from the original video (not given: the video played))
+  function frameCaption(frame, original) {
+    if (original == null) original = !!S.videoOriginal;
+    return esc(fmt(curMs())) + ' · ' + (original ? "original" : "FAST") + ' video' + (original && settings.originalLeftHalf ? " (left half)" : "") + ' · ' + frame.width + '×' + frame.height;
   }
-  /// The list of the speakers (the one chosen: 'chosen', otherwise the first one present without an image, otherwise the first one without one)
-  function renderCaptureSpeakers(chosen) {
-    var st = S.spk && S.subs[S.sel] ? speakerStateAt(S.sel) : { present: [], speaker: null };
-    var doneHere = function (n) { return cap.done.some(function (d) { return sameName(d.name, n); }); };
-    if (!chosen) {
-      var cands = S.speakers.filter(function (sp) { return !doneHere(sp.name); });
-      var pick = cands.filter(function (sp) { return hasName(st.present, sp.name) && !sp.image; })[0] || cands.filter(function (sp) { return !sp.image; })[0] || cands[0];
-      chosen = pick ? pick.name : null;
-    }
-    $("teCapSpk").innerHTML = S.speakers.map(function (sp) {
-      return '<label><input type="radio" name="teCapSpk" data-capname="' + esc(sp.name) + '"' + (chosen && sameName(sp.name, chosen) ? " checked" : "") + '>' +
-        '<span data-spkname="' + esc(sp.name) + '"' + (doneHere(sp.name) ? ' style="color:var(--ok);font-weight:600"' : '') + '>' + esc(sp.alias || sp.name) +
-        (hasName(st.present, sp.name) ? ' ●' : '') + (sp.image ? ' 🖼' : '') + '</span></label>';
-    }).join("") + '<div class="hint">●: present here. 🖼: has an image (set again: replaced). Green: done on this image.</div>';
-  }
-  function fitCapture() { zvFit(cap); drawCapture(); }
-  function drawCapture() {
-    var ctx = cap.view.getContext("2d"), z = cap.z;
-    zvDraw(cap);
-    var box = function (r, color, label) {
-      var x = cap.ox + r[0] * z, y = cap.oy + r[1] * z;
-      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.strokeRect(x, y, r[2] * z, r[3] * z);
-      if (!label) return;
-      ctx.font = "bold 12px system-ui, sans-serif";
-      var w = ctx.measureText(label).width + 10;
-      ctx.fillStyle = color; ctx.fillRect(x, y - 18, w, 18);
-      ctx.fillStyle = "#000"; ctx.textBaseline = "middle"; ctx.fillText(label, x + 5, y - 9); ctx.textBaseline = "alphabetic";
+  /// The frame of the original video of the part p at ms (in the time of the scene), even when the FAST video is played: read by a video
+  /// element of its own, not shown (option 'only its left half': that half). cb(canvas, null), or cb(null, why)
+  function grabOriginalFrame(p, ms, cb) {
+    var part = S.info.parts[p], v = document.createElement("video"), done = false, timer = null;
+    var finish = function (frame, why) {
+      if (done) return;
+      done = true; clearTimeout(timer);
+      v.onerror = v.onloadedmetadata = v.onseeked = v.onloadeddata = null;
+      v.removeAttribute("src"); v.load();
+      cb(frame, why);
     };
-    cap.done.forEach(function (d) { box(d.rect, colors.ok, shortName(d.name)); });
-    if (cap.rect) box(cap.rect, colors.warn, null);
-  }
-  function closeCapture() { capPop.style.display = "none"; capPop.innerHTML = ""; cap = null; }
-  /// The rectangle: the image of the speaker chosen; it stays on the image (its name), then the next speaker
-  function setCaptureImage() {
-    var who = capPop.querySelector("[data-capname]:checked");
-    if (!cap.rect || cap.rect[2] < 8 || cap.rect[3] < 8) { status("Drag a rectangle around the speaker first.", true); return; }
-    if (!who) { status("Choose the speaker.", true); return; }
-    var r = cap.rect, k = Math.min(1, SPEAKER_IMAGE_MAX / Math.max(r[2], r[3]));
-    var out = document.createElement("canvas");
-    out.width = Math.max(1, Math.round(r[2] * k)); out.height = Math.max(1, Math.round(r[3] * k));
-    out.getContext("2d").drawImage(cap.frame, r[0], r[1], r[2], r[3], 0, 0, out.width, out.height);
-    var name = who.getAttribute("data-capname"), sp = S.speakers.filter(function (x) { return sameName(x.name, name); })[0];
-    if (!sp) return;
-    sp.image = out.toDataURL("image/jpeg", 0.85);
-    cap.done = cap.done.filter(function (d) { return !sameName(d.name, name); }).concat([{ rect: r, name: name }]);
-    cap.rect = null;
-    updateUnsaved(); renderSpeakerBar();
-    renderCaptureSpeakers(null);
-    drawCapture();
-    status("'" + name + "': its image is set (shown when the mouse is on its name; saved with the review).");
-  }
-  capPop.addEventListener("contextmenu", function (e) { if (cap && e.target === cap.view) e.preventDefault(); });
-  capPop.addEventListener("mousedown", function (e) {
-    e.stopPropagation();
-    if (!cap || e.target !== cap.view) return;
-    e.preventDefault();
-    var b = cap.view.getBoundingClientRect();
-    if (e.button === 1 || e.button === 2) {
-      // (right / middle: moves the image)
-      zvPan(cap, e, drawCapture);
-      return;
-    }
-    if (e.button !== 0) return;
-    // (the mouse in the pixels of the frame)
-    var at = function (ev) { return [clamp((ev.clientX - b.left - cap.ox) / cap.z, 0, cap.frame.width), clamp((ev.clientY - b.top - cap.oy) / cap.z, 0, cap.frame.height)]; };
-    var p0 = at(e);
-    var move = function (ev) {
-      var p = at(ev);
-      cap.rect = [Math.min(p0[0], p[0]), Math.min(p0[1], p[1]), Math.abs(p[0] - p0[0]), Math.abs(p[1] - p0[1])];
-      drawCapture();
+    var draw = function () {
+      if (!v.videoWidth) { finish(null, "no image"); return; }
+      var half = !!settings.originalLeftHalf, frame = document.createElement("canvas");
+      frame.width = half ? Math.floor(v.videoWidth / 2) : v.videoWidth; frame.height = v.videoHeight;
+      try { var c = frame.getContext("2d"); c.drawImage(v, 0, 0, frame.width, frame.height, 0, 0, frame.width, frame.height); c.getImageData(0, 0, 1, 1); }
+      catch (ex) { finish(null, ex.message); return; }
+      finish(frame, null);
     };
-    var up = function () { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); };
-    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
-  });
-  capPop.addEventListener("wheel", function (e) {
-    if (!cap || e.target !== cap.view) return;
-    e.preventDefault();
-    zvWheel(cap, e);
-    drawCapture();
-  }, { passive: false });
-  capPop.addEventListener("dblclick", function (e) { if (cap && e.target === cap.view) fitCapture(); });
-  capPop.addEventListener("click", function (e) {
-    var a = e.target.getAttribute && e.target.getAttribute("data-cap");
-    if (a === "set") setCaptureImage(); else if (a === "close") closeCapture();
-  });
-  document.addEventListener("keydown", function (e) {
-    if (!cap) return;
-    // (the keys are for the popup)
-    e.stopImmediatePropagation();
-    if (e.key === "Escape") { e.preventDefault(); closeCapture(); }
-    else if (e.key === "Enter") { e.preventDefault(); setCaptureImage(); }
-  }, true);
-
+    timer = setTimeout(function () { finish(null, "too slow to load"); }, 20000);
+    v.muted = true; v.preload = "auto";
+    v.onerror = function () { finish(null, "the browser can't read it"); };
+    v.onloadedmetadata = function () { v.currentTime = Math.max(0, (ms - part.offsetMs) / 1000); };
+    // (its image there: after the seek, once it can be drawn)
+    v.onseeked = function () { if (v.readyState >= 2) draw(); else v.onloadeddata = draw; };
+    v.src = url("video", { part: p, original: 1 });
+  }
   // ---- The speaker review: a big popup with the video (zoom: wheel, move: right / middle drag, double click: all), for the subtitles whose
   // speaker is not known (see isKnown), one after the other. The subtitle plays again and again (option srVideoOnce: once with the video,
   // then only its sound). Regions: rectangles drawn on the video, each one for a speaker (S.spkRegions: { name, x, y, w, h }, 0-1 of the
@@ -8765,6 +8981,22 @@
     if (ok && anyOpen && currentPass() === "issues") goTodo(1);
     else if (ok && !anyOpen) status("#" + (S.sel + 1) + ": its warnings are not checked anymore.");
   }
+  /// A filter of the list (a click on its block above the list, or the guide, see renderNextBar): its own order, until a column is clicked
+  function setListFilter(f) {
+    S.listFilter = f; saveSceneListFilter(S.sceneName, S.listFilter);
+    S.filterSort = true;
+    // (the gap session: only with the list of the gaps)
+    if (S.gapSession && !gapMode()) endGapSession();
+    renderList(); restoreSel(); renderPass();
+    // (🖼 / 🔊: the first line that is not a training yet (after the separator, see computeOrder; the longest for 🔊) selected, not the
+    //  one selected before (somewhere down))
+    if ((f === "visual" || f === "audio") && !S.session) {
+      ensureOrder();
+      var first = S.order[S.orderSplit > 0 ? S.orderSplit : 0];
+      if (first != null && first !== S.sel) selectKeepLoop(first);
+    }
+    if (S.rowEls[S.sel]) keepRowInView(S.rowEls[S.sel]);
+  }
   $("teMid").addEventListener("click", function (e) {
     if (!S || !S.info) return;
     // (the tree of the Warnings tab: a kind hidden in the list, shown again)
@@ -8774,20 +9006,11 @@
       setIssuesHidden(sc === "*" ? { all: true } : { code: sc, detail: ti.getAttribute("data-detail") || null }, false);
       return;
     }
-    var t = e.target.closest ? e.target.closest("#tePass [data-act],[data-listfilter],[data-code],[data-speaker],[data-spkadd],[data-spkcap],[data-issueli]," + PROP_TARGETS) : null;
+    var t = e.target.closest ? e.target.closest("#tePass [data-act],[data-listfilter],[data-code],[data-speaker],[data-spkadd],[data-issueli]," + PROP_TARGETS) : null;
     if (!t) return;
     if (t.tagName === "BUTTON") t.blur();   // (the keys go to the editor)
     if (propsClick(t)) return;
-    if (t.hasAttribute("data-spkcap")) { openCapture(); return; }
-    if (t.hasAttribute("data-listfilter")) {
-      // (a filter of the list: its own order, until a column is clicked)
-      S.listFilter = t.getAttribute("data-listfilter"); saveSceneListFilter(S.sceneName, S.listFilter);
-      S.filterSort = true;
-      // (the gap session: only with the list of the gaps)
-      if (S.gapSession && !gapMode()) endGapSession();
-      renderList(); restoreSel(); renderPass();
-      if (S.rowEls[S.sel]) keepRowInView(S.rowEls[S.sel]);
-    }
+    if (t.hasAttribute("data-listfilter")) setListFilter(t.getAttribute("data-listfilter"));
     else if (t.hasAttribute("data-spkadd")) openSpeakerPopup(null, t);
     else if (t.hasAttribute("data-issueli")) toggleIssueLine(parseInt(t.getAttribute("data-issueli"), 10));
     else if (t.hasAttribute("data-act")) run(t.getAttribute("data-act"));
@@ -8868,6 +9091,10 @@
     // (the Viewer: the filter of an analyst, see renderViewerBar)
     if (S.viewer && S.anaFilter) { var af = anaFilterOf(S.anaFilter); return !!af && inAnaFilter(S.subs[i], af); }
     if (S.issueFilter && !(S.issueFilter.all ? openIssues(S.subs[i]).length : issuesOf(S.subs[i]).some(inFilter))) return false;
+    // (a timing session: the lines of the list at its start stay in it, finalized or not (a line finalized by mistake can be undone);
+    //  the ones finalized in it too (ex. a merge: a new line); a new line to do (ex. a split) comes in, see filterMatch)
+    var ses = S.session, sub = S.subs[i];
+    if (ses && S.listFilter === "timing" && (ses.shown && ses.shown.has(sub) || ses.added && ses.added.get(sub))) return true;
     return filterMatch(i, S.listFilter, ctx);
   }
   function computeOrder() {
@@ -8876,11 +9103,14 @@
     var order = [];
     S.subs.forEach(function (x, i) { if (inList(i, ctx) || i === S.sel) order.push(i); });
     S.orderOf = S.subs.length;
-    // (the filters "visual" / "audio": their own order, until a column is clicked)
-    if (S.filterSort && S.listFilter === "visual" && ctx.states)
-      order.sort(function (a, b) { return (ctx.states[b].present.length - ctx.states[a].present.length) || (S.subs[a].s - S.subs[b].s); });
+    // (the filters "visual" / "audio": their own order, until a column is clicked: the lines with the training first (VisualTraining /
+    //  AudioTraining), then the others, a separator between them (S.orderSplit, see renderList); then the time / the longest first)
+    var trainMeta = !S.filterSort ? null : S.listFilter === "visual" ? VISUAL_TRAINING : S.listFilter === "audio" ? AUDIO_TRAINING : null;
+    var trained = function (i) { return trainMeta && getMeta(S.subs[i], trainMeta) != null ? 1 : 0; };
+    if (S.filterSort && S.listFilter === "visual")
+      order.sort(function (a, b) { return (trained(b) - trained(a)) || (S.subs[a].s - S.subs[b].s); });
     else if (S.filterSort && S.listFilter === "audio")
-      order.sort(function (a, b) { return ((S.subs[b].e - S.subs[b].s) - (S.subs[a].e - S.subs[a].s)) || (a - b); });
+      order.sort(function (a, b) { return (trained(b) - trained(a)) || ((S.subs[b].e - S.subs[b].s) - (S.subs[a].e - S.subs[a].s)) || (a - b); });
     else order.sort(function (a, b) {
       var va = vals[a], vb = vals[b];
       if (va == null || vb == null) return va == null && vb == null ? a - b : va == null ? 1 : -1;
@@ -8888,6 +9118,9 @@
       return r ? r * dir : a - b;
     });
     S.order = order;
+    // (how many lines with the training at the start of the list (a separator after them); -1: no separator)
+    var nTrained = trainMeta ? order.filter(function (i) { return trained(i); }).length : 0;
+    S.orderSplit = nTrained > 0 && nTrained < order.length ? nTrained : -1;
     S.posOf = [];
     order.forEach(function (i, p) { S.posOf[i] = p; });
   }
@@ -8943,8 +9176,10 @@
         esc(c[1]) + (on && !isDefault ? (listSort.dir > 0 ? " ▲" : " ▼") : "") + '</span>';
     }).join("") + '</div>'];
     var spkStates = S.spk ? speakerStates() : [];
-    S.order.forEach(function (i) {
+    S.order.forEach(function (i, p) {
       var sub = S.subs[i];
+      // (the lines with the training first, then the others: a separator, see computeOrder)
+      if (p === S.orderSplit) rows.push('<div class="te-listsep"></div>');
       rows.push('<div class="te-row' + (isValidated(sub) ? " ok" : "") + (S.session && !sessionTodo(i) ? " sesdone" : "") + '" data-i="' + i + '">' + rowHtml(sub, i, spkStates[i]) + '</div>');
     });
     $("teList").innerHTML = rows.join("");
@@ -8970,6 +9205,7 @@
     }
     renderSpeakerBar();
     renderPanelProps();
+    renderPanelIssues();
     var ta = $("teCurText");
     if (!sub) {
       $("teCurInfo").textContent = "No subtitle selected.";
@@ -9052,10 +9288,8 @@
     });
     return r;
   }
-  /// Right click 'Resolve all' / 'Unresolve all' (the tree, a warning of the list): all the review warnings of a kind checked / not checked
-  /// anymore, in all the subtitles (one undo)
-  function resolveAllIssues(f) { setAllIssuesChecked(f, true); }
-  function unresolveAllIssues(f) { setAllIssuesChecked(f, false); }
+  /// All the review warnings of a kind checked / not checked anymore, in all the subtitles (one undo; right click 'Resolve & hide all': see
+  /// resolveAndHideIssues)
   function setAllIssuesChecked(f, checked) {
     if (!canEdit()) return;
     var c = checked ? countOpenIssues(f) : countCheckedIssues(f);
@@ -9099,7 +9333,7 @@
     S.hiddenIssues = (S.hiddenIssues || []).filter(function (h) { return !sameIssueKind(h, f); });
     if (hidden) S.hiddenIssues.push(f.all ? { all: true } : { code: f.code, detail: f.detail || null });
     saveHiddenIssues(S.sceneName, S.hiddenIssues);
-    renderList(); restoreSel(); renderPass();
+    renderList(); restoreSel(); renderPass(); renderPanelIssues();
     status("Review warnings '" + issueKindLabel(f) + "': " + (hidden ? "hidden in the list (Warnings tab: 👁 to show them again)." : "shown in the list again."));
   }
   function issueKindLabel(f) { return f.all ? "all" : f.code + (f.detail ? ":" + f.detail : ""); }
@@ -9138,6 +9372,32 @@
     return chips.join("") + '<button class="mini" data-propnew="1"' + ro + ' title="A new property on this subtitle ({Ongoing...}: also for the next ones, until changed)">&#65291;</button>';
   }
   function renderPanelProps() { var html = propsHtml(); document.querySelectorAll("#te .te-propq").forEach(function (el) { el.innerHTML = html; }); }
+  /// The Warnings section of the session panel: the review warnings of the selected line (click: checked / not anymore; 🙈: all the ones
+  /// of its kind resolved and hidden in the list, see resolveAndHideIssues; right click: the menu of its kinds, with the bigger one). The
+  /// kinds hidden in the list: not shown here either, unless '👁' (S.sesShowHiddenIssues, not saved), then dimmed with 👁 (shown again)
+  function panelIssuesHtml() {
+    var sub = S && S.subs[S.sel];
+    if (!sub) return '<span class="hint">No line selected.</span>';
+    var hiddenKinds = S.hiddenIssues || [], showHidden = !!S.sesShowHiddenIssues, nSkipped = 0;
+    var rows = issuesOf(sub).map(function (x) {
+      var hiddenBy = hiddenKinds.filter(function (h) { return matchIssue(h, x); })[0];
+      if (hiddenBy && !showHidden) { nSkipped++; return ""; }
+      var c = issueColor(x.code), kind = { code: x.code, detail: x.detail || null }, label = esc(issueKindLabel(kind));
+      var btn = hiddenBy
+        ? '<button class="mini" data-sesissshow="' + x.li + '" title="Show all the \'' + esc(issueKindLabel(hiddenBy)) + '\' in the list again">&#128065;</button>'
+        : '<button class="mini" data-sesisshide="' + x.li + '" title="Resolve and hide all the \'' + label + '\' (' + countOpenIssues(kind).n +
+          ' to check). Right click: the same for a bigger kind">&#128584;</button>';
+      return '<div class="te-issrow' + (x.checked ? " chk" : "") + (hiddenBy ? " hid" : "") + '" data-issueli="' + x.li + '" title="Click: ' + (x.checked ? "not checked anymore" : "checked") +
+        (hiddenBy ? " (its kind is hidden in the list)" : "") + '"><span style="color:' + c + ';white-space:nowrap">' + (x.checked ? "✓" : "⚑") + ' ' + label + '</span>' +
+        '<span style="flex:1">' + esc(x.msg) + '</span>' + btn + '</div>';
+    }).join("");
+    if (!rows) rows = '<span class="hint">' + (nSkipped ? "No warning shown (" + nSkipped + " hidden)." : "No warning.") + '</span>';
+    var toggle = hiddenKinds.length ? '<div class="te-sesrow"><button class="mini" data-sesisstoggle="1" title="' +
+      (showHidden ? 'Don\'t show the warnings of the kinds hidden in the list' : 'Show the warnings of the kinds hidden in the list (' + hiddenKinds.map(issueKindLabel).join(", ") + '), dimmed') + '">' +
+      (showHidden ? '&#128584; Hide the hidden kinds' : '&#128065; Show the hidden kinds (' + hiddenKinds.length + ')') + '</button></div>' : '';
+    return rows + toggle;
+  }
+  function renderPanelIssues() { var el = sesPanel && sesPanel.querySelector(".te-sesissq"); if (el) el.innerHTML = panelIssuesHtml(); }
   /// A click in a block of the properties: true when it was for it
   function propsClick(t) {
     if (!t) return false;
@@ -9162,9 +9422,13 @@
       '<b>' + (name ? "{" + esc(name) + "}" + (fromHere ? " from #" + (S.sel + 1) + " on" : " of #" + (S.sel + 1)) : "New property of #" + (S.sel + 1)) + '</b>' +
       (name ? '' : '<label>Name <input type="text" id="tePropName" list="tePropNames" spellcheck="false" placeholder="ex. GrabOnScreenText"></label>' +
         '<datalist id="tePropNames">' + used.map(function (n) { return '<option value="' + esc(n) + '">'; }).join("") + '</datalist>') +
+      // (the hints: under the fields, in the area of the value, see renderPropValue)
       '<div id="tePropValArea" style="display:flex;flex-direction:column;gap:4px"></div>' +
-      '<div class="hint">{Ongoing...}: in effect for the next subtitles too, until changed.</div>' +
-      '<div style="display:flex;gap:6px;justify-content:flex-end"><button class="mini" data-proppop="cancel">Cancel</button><button class="mini primary" data-proppop="ok">' + (name ? "OK" : "Add") + '</button></div>' +
+      '<div style="display:flex;gap:6px;justify-content:flex-end">' +
+      // (Delete: only when this line has it (not one in effect from an earlier line, 'from #N on'); at the right with Cancel / OK, apart)
+      (name && !fromHere && getMeta(S.subs[S.sel], name) != null
+        ? '<button class="mini danger" data-proppop="delete" style="margin-right:12px" title="Remove {' + esc(name) + '} from #' + (S.sel + 1) + '">Delete</button>' : '') +
+      '<button class="mini" data-proppop="cancel">Cancel</button><button class="mini primary" data-proppop="ok">' + (name ? "OK" : "Add") + '</button></div>' +
       '</div></div>';
     propPop.setAttribute("data-name", name || "");
     propPop.classList.remove("te-propbig");
@@ -9176,51 +9440,127 @@
     if (first) first.focus();
   }
   /// The value of the popup, for the property 'name': VisualTraining = a description for each speaker (green: it has one already, somewhere;
-  /// empty: not in it); AudioTraining = the speaker that is talking; otherwise a text
-  function propMode(name) { return sameName(name, VISUAL_TRAINING) && S.speakers.length ? "visual" : sameName(name, AUDIO_TRAINING) && S.speakers.length ? "audio" : "text"; }
-  function renderPropValue(name, value) {
+  /// empty: not in it); AudioTraining = the speaker that is talking; {OngoingSpeakers} (S.spk.ongoing) = who is present (checkboxes, like
+  /// the speakers bar); otherwise a text
+  function propMode(name) {
+    return sameName(name, VISUAL_TRAINING) && S.speakers.length ? "visual" : sameName(name, AUDIO_TRAINING) && S.speakers.length ? "audio"
+      : S.spk && sameName(name, S.spk.ongoing) ? "present" : "text";
+  }
+  /// keepFrame: only the names drawn again, not the image (see refreshPropSpeakers)
+  function renderPropValue(name, value, keepFrame) {
     var area = $("tePropValArea"), mode = propMode(name);
     if (!area || area.getAttribute("data-mode") === mode) return;
     area.setAttribute("data-mode", mode);
-    setPropFrame(mode === "visual");
+    if (!keepFrame) setPropFrame(mode === "visual");
     var tr = trainingState(), st = S.spk ? speakerStateAt(S.sel) : { present: [], speaker: null };
-    // (the people present first)
-    var names = S.speakers.map(function (sp) { return sp.name; });
-    names.sort(function (a, b) { return (hasName(st.present, b) ? 1 : 0) - (hasName(st.present, a) ? 1 : 0); });
+    // (not the ones the AI doesn't need to recognize, see needsIdentification)
+    var names = speakersToIdentify().map(function (sp) { return sp.name; });
     if (mode === "visual") {
+      // (everyone, in the order of the speakers: who is present ({OngoingSpeakers}) doesn't matter here, everyone shown is described)
       var current = visualEntries(value);
       current.forEach(function (en) { if (!hasName(names, en.name)) names.push(en.name); });
-      area.innerHTML = '<span class="hint">For each person on the screenshot: where, what they wear, what they look like (empty: not in it). Green: described already (as the hint).</span>' +
-        names.map(function (n) {
+      // (the main text above the fields, without icon; the secondary hints under them, see hintHtml)
+      // (the names: what is to fill in this popup, apart from the texts (space above / below), in bold, white (green: described already))
+      area.innerHTML = '<div class="hint">' + adviceHtml(VISUAL_ADVICE_LINES) + '</div>' +
+        '<div class="te-propfields grid">' + names.map(function (n) {
           var mine = current.filter(function (en) { return sameName(en.name, n); })[0], known = tr.visual[n.toLowerCase()];
-          return '<label style="display:flex;gap:6px"><span data-spkname="' + esc(n) + '" style="min-width:110px;' + (known ? 'color:var(--ok);font-weight:600' : '') + '">' + esc(shortName(n)) + (hasName(st.present, n) ? ' ●' : '') + '</span>' +
-            '<input type="text" data-vtname="' + esc(n) + '" spellcheck="false" style="flex:1" placeholder="' + esc(known || "ex. on the left, blue shirt") + '" value="' + esc(mine ? mine.desc : "") + '"></label>';
-        }).join("");
+          var sp = S.speakers.filter(function (x) { return sameName(x.name, n); })[0];
+          // (📷: the picture of that person, only for the user (see startPropPick); taken: the picture itself, a click takes a new one)
+          return '<label><span data-spkname="' + esc(n) + '" style="font-weight:600;color:' + (known ? 'var(--ok)' : 'var(--text)') + '">' + esc(shortName(n)) + '</span>' +
+            '<input type="text" data-vtname="' + esc(n) + '" spellcheck="false" placeholder="' + esc(known || "ex. on the left, long black hair, light skin, small, tattoo on the right arm") + '" value="' + esc(mine ? mine.desc : "") + '"></label>' +
+            (sp ? '<button class="mini te-vtcap" data-vtcap="' + esc(n) + '"' + (canEdit() ? "" : " disabled") + ' title="' +
+                esc((sp.image ? "A new picture of " : "A picture of ") + shortName(n) + ": a rectangle around them on the image. Only for you: it shows when the mouse is on their name. It isn't sent to the AI.") + '">' +
+                (sp.image ? '<img src="' + esc(sp.image) + '" alt="">' : '&#128247;') + '</button>' : '<span></span>');
+        }).join("") + '</div>' +
+        '<div class="ghints">' +
+        hintHtml("note", "Leave a box empty if that person isn't in this image. A <span style=\"color:var(--ok);font-weight:600\">green</span> name is already described on another line, and that description is in its box.") +
+        hintHtml("tip", "Someone who doesn't matter, like a waiter? Right-click their name above and check <b>Does not need to be recognized</b>.") +
+        '</div>';
     } else if (mode === "audio") {
+      // (the people present first)
+      names.sort(function (a, b) { return (hasName(st.present, b) ? 1 : 0) - (hasName(st.present, a) ? 1 : 0); });
       var chosen = value || speakerOf(st) || "";
-      area.innerHTML = '<span class="hint">The speaker talking in this subtitle. Green: has a sample already.</span>' +
-        names.map(function (n) {
+      if (chosen && !hasName(names, chosen)) names.push(chosen);
+      // (the names: like the ones of VisualTraining, see above)
+      area.innerHTML = '<div class="hint">The speaker talking in this subtitle. ' + esc(AUDIO_ADVICE) + '</div>' +
+        '<div class="te-propfields">' + names.map(function (n) {
           return '<label><input type="radio" name="teAudioTrain" data-atname="' + esc(n) + '"' + (sameName(n, chosen) ? " checked" : "") + '>' +
-            '<span data-spkname="' + esc(n) + '" style="' + (tr.audio[n.toLowerCase()] ? 'color:var(--ok);font-weight:600' : '') + '">' + esc(shortName(n)) + (hasName(st.present, n) ? ' ●' : '') + '</span></label>';
-        }).join("");
+            '<span data-spkname="' + esc(n) + '" style="font-weight:600;color:' + (tr.audio[n.toLowerCase()] ? 'var(--ok)' : 'var(--text)') + '">' + esc(shortName(n)) + (hasName(st.present, n) ? ' ●' : '') + '</span></label>';
+        }).join("") + '</div>' +
+        '<div class="ghints">' +
+        hintHtml("note", "A <span style=\"color:var(--ok);font-weight:600\">green</span> name already has a voice sample. &#9679; means that the person is present in this line.") +
+        hintHtml("tip", "Someone who doesn't matter, like a waiter? Right-click their name above and check <b>Does not need to be recognized</b>.") +
+        '</div>';
+    } else if (mode === "present") {
+      // (like the speakers bar: not the special ones (ex. Multiple: never present), nor a name with a ',' (the separator); a name of the
+      //  value that isn't a speaker anymore: kept, checked)
+      var present = splitNames(value);
+      var pnames = S.speakers.filter(function (sp) { return !toConfirm(sp.name) && sp.name.indexOf(",") < 0; }).map(function (sp) { return sp.name; });
+      present.forEach(function (n) { if (!hasName(pnames, n)) pnames.push(n); });
+      area.innerHTML = '<div class="te-propfields" style="flex-direction:row;flex-wrap:wrap">' + (pnames.length ? pnames.map(function (n) {
+          var sp = S.speakers.filter(function (x) { return sameName(x.name, n); })[0];
+          return '<label class="te-spkchip" style="cursor:pointer"><span class="nm" data-spkname="' + esc(n) + '">' + esc(sp && sp.alias || n) + (sp && sp.image ? " 🖼" : "") + '</span>' +
+            '<input type="checkbox" data-pname="' + esc(n) + '"' + (hasName(present, n) ? " checked" : "") + '></label>';
+        }).join("") : '<span class="hint">No speaker yet.</span>') + '</div>' +
+        '<div class="ghints">' + hintHtml("note", "The people checked are present from this line on, until a later line changes it. Nobody checked: nobody is present.") + '</div>';
     } else {
       var multi = value.indexOf("\n") >= 0 || value.length > 80;
       area.innerHTML = '<label>Value ' + (multi ? '<textarea id="tePropValue" spellcheck="false" rows="4" style="flex:1">' + esc(value) + '</textarea>'
-        : '<input type="text" id="tePropValue" spellcheck="false" style="flex:1" placeholder="(empty: {Name} alone)" value="' + esc(value) + '">') + '</label>';
+        : '<input type="text" id="tePropValue" spellcheck="false" style="flex:1" placeholder="(empty: {Name} alone)" value="' + esc(value) + '">') + '</label>' +
+        // (only for a text: not for VisualTraining / AudioTraining, they're not {Ongoing...})
+        '<div class="ghints">' + hintHtml("note", "A property whose name starts with <b>Ongoing</b> stays in effect for the next subtitles too, until a later one changes it.") + '</div>';
     }
   }
   /// VisualTraining: the popup is big, with the frame of the video where it is now (the screenshot the people are described from; the video is
   /// paused; wheel: zoom, drag: move, double click: all); no video shown: the usual small popup
-  var propZv = null;
+  /// The image: the screenshot the AI gets for this line as a reference (its middle; the original video, with the filter of the screenshots:
+  /// ex. the projection of a VR video, see GetTrainingImage). It can't be made (ex. no step sends one): a frame of the video where it is
+  /// now, from the original video when there is one (the FAST one if the original can't be read)
+  var propZv = null, propFrameGen = 0;
   function setPropFrame(show) {
-    var box = $("tePropImg"), frame = null;
+    var box = $("tePropImg"), sub = S.subs[S.sel];
     if (!box) return;
     box.innerHTML = "";
-    propZv = null;
-    if (show) {
-      stopAudition(); pause();
-      frame = grabVideoFrame(true);
-    }
+    propZv = null; propPick = null;
+    var gen = ++propFrameGen, n = S.sel + 1;
+    if (!show || !sub) { showPropFrame(null); return; }
+    stopAudition(); pause();
+    var stale = function () { return gen !== propFrameGen || !$("tePropImg"); };
+    propPop.classList.add("te-propbig");
+    placePropPopup();
+    box.innerHTML = '<span class="hint" style="padding:10px">Loading the screenshot the AI gets for #' + n + '…</span>';
+    var s = sub.rs != null ? sub.rs : sub.s, e = sub.re != null ? sub.re : sub.e;
+    fetch(url("trainingimage.jpg", { meta: VISUAL_TRAINING, s: (s / 1000).toFixed(3), e: (e / 1000).toFixed(3) }))
+      .then(function (r) { return r.ok ? r.blob() : r.text().then(function (t) { throw new Error(t || ("HTTP " + r.status)); }); })
+      .then(function (blob) { return createImageBitmap(blob); })
+      .then(function (bmp) {
+        if (stale()) return;
+        var frame = document.createElement("canvas");
+        frame.width = bmp.width; frame.height = bmp.height;
+        frame.getContext("2d").drawImage(bmp, 0, 0);
+        showPropFrame(frame, "The screenshot the AI gets for #" + n + " (its middle) · " + frame.width + "×" + frame.height);
+      })
+      .catch(function (ex) {
+        if (stale()) return;
+        status("The screenshot of the AI can't be shown (" + ex.message + "): a frame of the video instead.", true);
+        propFrameOfVideo(gen);
+      });
+  }
+  function propFrameOfVideo(gen) {
+    var p = S.mode === "video" && S.part >= 0 ? S.info.parts[S.part] : null;
+    if (!p || !p.hasOriginal || S.videoOriginal) { var f = grabVideoFrame(true); showPropFrame(f, f ? frameCaption(f) : null); return; }
+    grabOriginalFrame(S.part, curMs(), function (frame, why) {
+      if (gen !== propFrameGen || !$("tePropImg")) return;
+      if (frame) { showPropFrame(frame, frameCaption(frame, true)); return; }
+      status("The original video can't be read here (" + why + "): the frame of the FAST video instead.", true);
+      var f = grabVideoFrame(true);
+      showPropFrame(f, f ? frameCaption(f, false) : null);
+    });
+  }
+  function showPropFrame(frame, caption) {
+    var box = $("tePropImg");
+    if (!box) return;
+    box.innerHTML = "";
     propPop.classList.toggle("te-propbig", !!frame);
     placePropPopup();
     if (!frame) return;
@@ -9229,17 +9569,79 @@
     box.appendChild(view);
     var lbl = document.createElement("span");
     lbl.className = "te-clock";
-    lbl.innerHTML = frameCaption(frame);
+    lbl.innerHTML = esc(caption || "");
     box.appendChild(lbl);
     view.width = box.clientWidth; view.height = box.clientHeight;
     propZv = { frame: frame, view: view };
     zvFit(propZv); zvDraw(propZv);
   }
+  // ---- The picture of a speaker (only for the user: shown when the mouse is on its name, never sent to the AI): 📷 of its line, then a
+  //      rectangle drawn around them on the image of the popup (a banner over it says what to do, Esc: cancel) ----
+  // (propPick = { name, rect: [x, y, w, h] in the frame (being drawn) }, null: not taking one)
+  var propPick = null;
+  function startPropPick(name) {
+    if (!propZv) { status("No image here to take the picture from.", true); return; }
+    endPropPick();
+    propPick = { name: name, rect: null };
+    var box = $("tePropImg"), ban = document.createElement("div");
+    ban.className = "te-pickban";
+    ban.innerHTML = '<p><b>&#128247; Draw a rectangle around ' + esc(shortName(name)) + '.</b></p>' +
+      '<p class="sub">This picture is only for you: it shows when you hover over ' + esc(shortName(name)) + '\'s name. It isn\'t sent to the AI.</p>' +
+      '<p class="sub">Wheel: zoom · right drag: move · Esc: cancel</p>';
+    box.appendChild(ban);
+    box.classList.add("picking");
+    propPop.querySelectorAll("[data-vtcap]").forEach(function (b) { b.classList.toggle("on", sameName(b.getAttribute("data-vtcap"), name)); });
+  }
+  function endPropPick() {
+    propPick = null;
+    var box = $("tePropImg");
+    if (box) { box.classList.remove("picking"); box.querySelectorAll(".te-pickban").forEach(function (x) { x.remove(); }); }
+    propPop.querySelectorAll("[data-vtcap].on").forEach(function (b) { b.classList.remove("on"); });
+    if (propZv) zvDraw(propZv);
+  }
+  function drawPropPick() {
+    zvDraw(propZv);
+    if (!propPick || !propPick.rect) return;
+    var r = propPick.rect, z = propZv.z, ctx = propZv.view.getContext("2d");
+    ctx.strokeStyle = colors.warn; ctx.lineWidth = 2;
+    ctx.strokeRect(propZv.ox + r[0] * z, propZv.oy + r[1] * z, r[2] * z, r[3] * z);
+  }
+  /// The rectangle drawn: the picture of that speaker (its biggest side: SPEAKER_IMAGE_MAX), saved with the speakers
+  function savePropPick() {
+    var r = propPick.rect, name = propPick.name, sp = S.speakers.filter(function (x) { return sameName(x.name, name); })[0];
+    if (!sp) { endPropPick(); return; }
+    var k = Math.min(1, SPEAKER_IMAGE_MAX / Math.max(r[2], r[3])), out = document.createElement("canvas");
+    out.width = Math.max(1, Math.round(r[2] * k)); out.height = Math.max(1, Math.round(r[3] * k));
+    out.getContext("2d").drawImage(propZv.frame, r[0], r[1], r[2], r[3], 0, 0, out.width, out.height);
+    sp.image = out.toDataURL("image/jpeg", 0.85);
+    endPropPick();
+    updateUnsaved(); renderSpeakerBar();
+    // (its 📷: the picture now; what was typed kept)
+    refreshPropSpeakers();
+    status("'" + shortName(name) + "': its picture is set (shown when the mouse is on its name; saved with the review).");
+  }
   propPop.addEventListener("contextmenu", function (e) { if (propZv && e.target === propZv.view) e.preventDefault(); });
   propPop.addEventListener("mousedown", function (e) {
     if (!propZv || e.target !== propZv.view) return;
     e.preventDefault();
-    zvPan(propZv, e, function () { zvDraw(propZv); });
+    // (taking a picture: left drag = the rectangle; otherwise, and right / middle drag: moves the image)
+    if (!propPick || e.button !== 0) { zvPan(propZv, e, drawPropPick); return; }
+    var b = propZv.view.getBoundingClientRect();
+    var at = function (ev) { return [clamp((ev.clientX - b.left - propZv.ox) / propZv.z, 0, propZv.frame.width), clamp((ev.clientY - b.top - propZv.oy) / propZv.z, 0, propZv.frame.height)]; };
+    var p0 = at(e);
+    var move = function (ev) {
+      if (!propPick) return;
+      var p = at(ev);
+      propPick.rect = [Math.min(p0[0], p[0]), Math.min(p0[1], p[1]), Math.abs(p[0] - p0[0]), Math.abs(p[1] - p0[1])];
+      drawPropPick();
+    };
+    var up = function () {
+      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+      // (too small: a click, not a rectangle; still taking it)
+      if (propPick && propPick.rect && propPick.rect[2] >= 8 && propPick.rect[3] >= 8) savePropPick();
+      else if (propPick) { propPick.rect = null; drawPropPick(); }
+    };
+    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
   });
   propPop.addEventListener("wheel", function (e) {
     if (!propZv || e.target !== propZv.view) return;
@@ -9256,7 +9658,7 @@
     propPop.style.top = Math.max(8, Math.min(r.bottom + 4, window.innerHeight - propPop.offsetHeight - 8)) + "px";
   }
   propPop.addEventListener("input", function (e) { if (e.target.id === "tePropName") renderPropValue(e.target.value.trim(), ""); });
-  function closePropPopup() { propPop.style.display = "none"; propPop.innerHTML = ""; propPop.classList.remove("te-propbig"); propAnchor = null; propZv = null; }
+  function closePropPopup() { propPop.style.display = "none"; propPop.innerHTML = ""; propPop.classList.remove("te-propbig"); propAnchor = null; propZv = null; propPick = null; }
   function propPopupOk() {
     var name = (propPop.getAttribute("data-name") || ($("tePropName") || {}).value || "").trim(), value;
     if (!name) { status("The name of the property is empty.", true); return; }
@@ -9278,19 +9680,56 @@
       var r = propPop.querySelector("[data-atname]:checked");
       if (!r) { status("Choose the speaker.", true); return; }
       value = r.getAttribute("data-atname");
+    } else if (mode === "present") {
+      // (nobody: {OngoingSpeakers} alone, written "" by setMeta)
+      value = Array.prototype.map.call(propPop.querySelectorAll("[data-pname]:checked"), function (c) { return c.getAttribute("data-pname"); }).join(", ");
     } else value = (($("tePropValue") || {}).value || "").trim();
     closePropPopup();
     setProperty(name, value);
   }
   propPop.addEventListener("click", function (e) {
+    var cap = e.target.closest ? e.target.closest("[data-vtcap]") : null;
+    if (cap) { if (!cap.disabled) startPropPick(cap.getAttribute("data-vtcap")); return; }
     var a = e.target.getAttribute && e.target.getAttribute("data-proppop");
     if (a === "ok") propPopupOk(); else if (a === "cancel") closePropPopup();
+    else if (a === "delete") { var n = propPop.getAttribute("data-name"); closePropPopup(); setProperty(n, null); }
   });
   propPop.addEventListener("keydown", function (e) {
-    if (e.key === "Enter" && !(e.target.tagName === "TEXTAREA" && !e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); propPopupOk(); }
+    // (taking a picture: Escape cancels it only, not the popup)
+    if (e.key === "Escape" && propPick) { e.preventDefault(); e.stopPropagation(); endPropPick(); }
+    else if (e.key === "Enter" && !(e.target.tagName === "TEXTAREA" && !e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); propPopupOk(); }
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePropPopup(); }
   }, true);
-  document.addEventListener("mousedown", function (e) { if (propPop.style.display !== "none" && !propPop.contains(e.target)) closePropPopup(); }, true);
+  // (the popup of a speaker, opened from a name here (right click): not outside, see below)
+  document.addEventListener("mousedown", function (e) { if (propPop.style.display !== "none" && !propPop.contains(e.target) && !$("teSpkPop").contains(e.target)) closePropPopup(); }, true);
+  // A right click on a name (VisualTraining, AudioTraining): the popup of that speaker, over this one (ex. 'Does not need to be recognized'),
+  // like in the speakers bar
+  propPop.addEventListener("contextmenu", function (e) {
+    var el = e.target.closest ? e.target.closest("[data-spkname]") : null;
+    if (!el || !S) return;
+    var name = el.getAttribute("data-spkname"), index = -1;
+    S.speakers.forEach(function (sp, k) { if (index < 0 && sameName(sp.name, name)) index = k; });
+    if (index < 0) return;
+    e.preventDefault();
+    openSpeakerPopup(index, el);
+  });
+  /// After a change of the speakers (from a right click on a name here): the names of the popup drawn again (ex. the one that doesn't need
+  /// to be recognized: not there anymore), what was typed / chosen kept, not the image
+  function refreshPropSpeakers() {
+    var area = $("tePropValArea"), mode = area && area.getAttribute("data-mode");
+    if (propPop.style.display === "none" || (mode !== "visual" && mode !== "audio" && mode !== "present")) return;
+    var name = (propPop.getAttribute("data-name") || ($("tePropName") || {}).value || "").trim(), value;
+    if (mode === "visual")
+      value = Array.prototype.map.call(propPop.querySelectorAll("[data-vtname]"), function (inp) {
+        var d = inp.value.trim();
+        return d ? inp.getAttribute("data-vtname") + " (" + d + ")" : "";
+      }).filter(function (x) { return !!x; }).join(", ");
+    else if (mode === "present")
+      value = Array.prototype.map.call(propPop.querySelectorAll("[data-pname]:checked"), function (c) { return c.getAttribute("data-pname"); }).join(", ");
+    else { var r = propPop.querySelector("[data-atname]:checked"); value = r ? r.getAttribute("data-atname") : ""; }
+    area.removeAttribute("data-mode");
+    renderPropValue(name, value, true);
+  }
   function setProperty(name, value) {
     if (!name || !S.subs[S.sel]) return;
     if (value != null && /[{}]/.test(value)) { status("A value can't contain '{' or '}'.", true); return; }
@@ -9305,30 +9744,141 @@
   /// (drawn in each '.te-spkq' of the editor: the Subtitle tab, the panel; their events: on the editor, see below)
   function renderSpeakerBar() {
     var bars = document.querySelectorAll("#te .te-spkq");
-    var html = speakerBarHtml();
-    bars.forEach(function (bar) { bar.innerHTML = html; });
+    // (data-presentonly: only who is there, ex. the popup of the scene, see askSceneContext)
+    var html = null, htmlPresent = null;
+    bars.forEach(function (bar) {
+      bar.innerHTML = bar.hasAttribute("data-presentonly") ? (htmlPresent = htmlPresent || speakerBarHtml(true)) : (html = html || speakerBarHtml(false));
+    });
+    renderTrainStrip();
   }
-  function speakerBarHtml() {
+  /// The strip just above the list: what the filter of the list is for (with the guide or not). 🖼 visual trained / 🔊 audio trained: 'Who
+  /// is who', each speaker the AI needs to recognize (done: on which line, a click = goes there), and what can be done on the selected line;
+  /// ⏱ / 👤 / ⏸: the session of the filter (a session running: its ■ End, whatever the filter); All: nothing
+  function renderTrainStrip() {
+    var el = $("teTrain");
+    var f = S && S.info && !S.viewer ? S.listFilter : null;
+    var kind = S && S.session ? "timing" : S && S.gapSession ? "gaps"
+      : S && S.spk && (f === "visual" || f === "audio" || f === "speakers") || f === "timing" || f === "gaps" && S.gapRanges ? f : null;
+    if (kind && S.readOnly && kind !== "visual" && kind !== "audio") kind = null;
+    // (the 'Next step' too: it depends on the filter, and its button to highlight can be in the strip, drawn again)
+    if (!kind) { if (el.style.display !== "none") { el.style.display = "none"; el.innerHTML = ""; } renderNextBar(); return; }
+    if (kind === "timing" || kind === "speakers" || kind === "gaps") {
+      var key = " (" + (keys.session || "-") + ")";
+      el.innerHTML = kind === "timing"
+        ? '<b>&#9201; Timings</b><button class="mini primary' + (S.session ? " on" : "") + '" data-act="session" title="' +
+          esc((S.session ? "End the session" : "Finalize the timings of the subtitles of the list, one after the other, in its order") + key) + '">' +
+          (S.session ? "&#9632; End session" : "&#9654; Timing session") + '</button>'
+        : kind === "speakers"
+        ? '<b>&#128100; Speakers</b><button class="mini primary" data-act="speakerReview" title="' +
+          esc("The subtitles whose speaker is not known, one after the other, in a big popup with the video (the regions of the speakers drawn on it)" + key) + '">&#128100; Speaker review</button>'
+        : '<b>&#9208; Gaps</b><button class="mini primary' + (S.gapSession ? " on" : "") + '" data-act="session" title="' +
+          esc((S.gapSession ? "End the gap session" : "The gaps to do, one after the other (validated when played to their end without a jump, faster in the middle)") + key) + '">' +
+          (S.gapSession ? "&#9632; End gap session" : "&#9654; Gap session") + '</button>';
+      el.title = "";
+      el.style.display = "";
+      renderNextBar();
+      return;
+    }
+    var toId = speakersToIdentify(), sel = S.subs[S.sel], n = "#" + (S.sel + 1), ro = !canEditMeta();
+    // (the first line where each one is described / is the sample of its voice)
+    var at = {};
+    S.subs.forEach(function (x, i) {
+      if (kind === "visual") visualEntries(getMeta(x, VISUAL_TRAINING)).forEach(function (en) { var k = en.name.toLowerCase(); if (en.desc && at[k] == null) at[k] = i; });
+      else { var a = getMeta(x, AUDIO_TRAINING); if (a && at[a.toLowerCase()] == null) at[a.toLowerCase()] = i; }
+    });
+    // (where each one is done: a click goes there)
+    var doneAt = function (sp) {
+      var i = at[sp.name.toLowerCase()];
+      return i == null ? '<span class="trn no" title="' + (kind === "visual" ? "Not described yet" : "No voice sample yet") + '">&#10007;</span>'
+        : '<span class="trn ok" data-trgo="' + i + '" title="' + (kind === "visual" ? "Described" : "Its voice") + ' on #' + (i + 1) +
+          // (the voice: the length of the sample, only here, not shown: like the look)
+          (kind === "audio" ? " (" + ((S.subs[i].e - S.subs[i].s) / 1000).toFixed(1) + " s)" : "") + '. Click: go there">&#10003; #' + (i + 1) + '</span>';
+    };
+    var html;
+    if (kind === "visual") {
+      // Look: each one, then the button for the selected line, right after them
+      html = toId.length ? toId.map(function (sp) { return '<span class="trn">' + esc(sp.alias || sp.name) + ' ' + doneAt(sp) + '</span>'; }).join("") : '<span class="hint">Nobody to recognize.</span>';
+      if (!sel) html += '<span class="hint">Select a line.</span>';
+      else {
+        var has = getMeta(sel, VISUAL_TRAINING) != null;
+        html += '<button class="mini primary" data-tract="visual"' + (ro ? " disabled" : "") + ' title="' + esc(VISUAL_ADVICE) + '">' +
+          (has ? "&#9998; The descriptions of " + n : "&#65291; Describe them on " + n) + '</button>';
+      }
+    } else {
+      // Voice: a click on a name = the selected line is its voice (the speaker of the line, if known: highlighted); a click on the name
+      // already chosen for it (✓): not a sample anymore. Its picture: when the mouse is on its name (data-spkname, see spkHover)
+      // (who speaks: only its {Speaker}, not who is present ({OngoingSpeakers}: often not known yet))
+      var who = sel && S.spk ? getMeta(sel, S.spk.speaker) : null, cur = sel ? getMeta(sel, AUDIO_TRAINING) : null;
+      html = !sel ? '<span class="hint">Select a line.</span>' : '';
+      html += toId.length ? toId.map(function (sp) {
+        var on = cur ? sameName(cur, sp.name) : who && sameName(who, sp.name);
+        // (no tooltip: the guide says what to do; the mouse on a name shows its picture)
+        return '<span class="trn"><button class="mini' + (on ? " primary" : "") + '" data-trvoice="' + esc(sp.name) + '" data-spkname="' + esc(sp.name) + '"' + (ro || !sel ? " disabled" : "") + '>' +
+          esc(sp.alias || sp.name) + '</button> ' + doneAt(sp) + '</span>';
+      }).join("") : '<span class="hint">Nobody to recognize.</span>';
+    }
+    el.innerHTML = '<b>' + (kind === "visual" ? "&#128444; Who is who, by their look" : "&#128266; Who is who, by their voice") + '</b>' + html;
+    // (the voice: no tooltip, the guide says it)
+    el.title = kind === "visual" ? VISUAL_ADVICE : "";
+    el.style.display = "";
+    renderNextBar();
+  }
+  $("teTrain").addEventListener("click", function (e) {
+    if (!S || !e.target.closest) return;
+    // (the session of the filter, see renderTrainStrip)
+    var sact = e.target.closest("[data-act]");
+    if (sact && S.info) { sact.blur(); run(sact.getAttribute("data-act")); return; }
+    var go = e.target.closest("[data-trgo]"), act = e.target.closest("[data-tract]");
+    if (go) {
+      var i = parseInt(go.getAttribute("data-trgo"), 10);
+      if (S.subs[i]) { selectKeepLoop(i); if (S.rowEls[i]) keepRowInView(S.rowEls[i]); }
+      return;
+    }
+    var voice = e.target.closest("[data-trvoice]");
+    if (voice && !voice.disabled && S.subs[S.sel]) {
+      voice.blur();
+      // (the name already chosen for this line: not a sample anymore)
+      var vn = voice.getAttribute("data-trvoice"), vcur = getMeta(S.subs[S.sel], AUDIO_TRAINING);
+      setProperty(AUDIO_TRAINING, vcur && sameName(vcur, vn) ? null : vn);
+      return;
+    }
+    if (!act || act.disabled || !S.subs[S.sel]) return;
+    act.blur();   // (the keys go to the editor)
+    if (act.getAttribute("data-tract") === "visual") openPropPopup(VISUAL_TRAINING, getMeta(S.subs[S.sel], VISUAL_TRAINING) || "", act);
+  });
+  /// presentOnly: only who is there (ex. the popup of the scene): not the special speakers (ex. Multiple: never present, see toConfirm),
+  /// a click on a name = its checkbox, nothing about the speaker of the subtitle
+  function speakerBarHtml(presentOnly) {
     if (!S || !S.spk) return S && S.info ? '<span class="hint">No speakers: \'SpeakerMetadata\' and \'OngoingSpeakersMetadata\' are not set in the review.</span>' : '';
     var st = S.subs[S.sel] ? speakerStateAt(S.sel) : { present: [], speaker: null };
     var off = S.readOnly || !S.subs[S.sel];
     var chips = S.speakers.map(function (sp, k) {
+      // (a special speaker, ex. Multiple: the speaker of a line, never present: no checkbox)
+      var special = toConfirm(sp.name);
+      if (presentOnly && special) return "";
       var key = k < 9 ? keys["speaker" + (k + 1)] : null;
-      var isSpeaker = st.speaker && sameName(st.speaker, sp.name);
-      return '<span class="te-spkchip' + (isSpeaker ? " on" : "") + '" draggable="' + (S.readOnly ? "false" : "true") + '" data-spkidx="' + k + '" title="' +
-        esc(sp.name + (sp.alias ? " (" + sp.alias + ")" : "") + ". Click: the speaker of this subtitle ({" + S.spk.speaker + "}" + (key ? ", key " + key : "") +
-          "). Checkbox: present from this subtitle on ({" + S.spk.ongoing + "}). Drag: change the order. Right click: change / remove.") + '">' +
+      var isSpeaker = !presentOnly && st.speaker && sameName(st.speaker, sp.name);
+      return '<span class="te-spkchip' + (isSpeaker ? " on" : "") + (needsIdentification(sp.name) ? "" : " noid") + '" draggable="' + (S.readOnly ? "false" : "true") + '" data-spkidx="' + k + '" title="' +
+        // (one thing by line: easier to read than one long line)
+        esc(sp.name + (sp.alias ? " (" + sp.alias + ")" : "") + (needsIdentification(sp.name) ? "" : "\nDoes not need to be recognized by the AI") +
+          (presentOnly ? "\nClick / checkbox: there at the start ({" + S.spk.ongoing + "})"
+            : "\nClick: the speaker of this subtitle ({" + S.spk.speaker + "}" + (key ? ", key " + key : "") + ")" + (special ? "" : "\nCheckbox: present from this subtitle on ({" + S.spk.ongoing + "})")) +
+          "\nDrag: change the order\nRight click: change / remove") + '">' +
         '<span class="nm" data-speaker="' + esc(sp.name) + '">' + (k < 9 ? (k + 1) + ". " : "") + esc(sp.alias || sp.name) + (sp.image ? ' 🖼' : '') + '</span>' +
-        (sp.name.indexOf(",") >= 0
+        (special ? ''
+          : sp.name.indexOf(",") >= 0
           ? '<span class="hint" style="color:var(--warn)" title="Contains a \',\': it can\'t be in the list of the speakers present ({' + esc(S.spk.ongoing) + '}, separated by \',\'). Right click: rename it.">⚠ ,</span>'
           : '<input type="checkbox" data-present="' + esc(sp.name) + '"' + (hasName(st.present, sp.name) ? " checked" : "") + (off ? " disabled" : "") + '>') + '</span>';
     }).join("");
+    if (presentOnly)
+      return (chips || '<span class="hint">none yet</span>') +
+        '<button class="mini" data-spkadd="1"' + (S.readOnly ? " disabled" : "") + ' title="A new speaker (its name, and an alias shown here)">&#65291;</button>';
+    // (the picture of a speaker: 📷 of its line in the popup of VisualTraining, see startPropPick)
     var kind = speakerKind(st);
     var here = !S.subs[S.sel] ? "" : kind === "tagged" ? "" : kind === "confirm" ? "(" + shortName(st.speaker) + ": to confirm, its key again; or split the subtitle)" : kind === "screen" ? "(a text on the screen: no speaker)" : kind === "single" ? "(only " + shortName(st.present[0]) + " present)"
       : kind === "ai" ? "(several present, no speaker: the AI decides)" : "(nobody present: check who is present)";
     return (chips || '<span class="hint">none yet</span>') +
       '<button class="mini" data-spkadd="1"' + (S.readOnly ? " disabled" : "") + ' title="A new speaker (its name, and an alias shown here)">&#65291;</button>' +
-      '<button class="mini" data-spkcap="1"' + (S.readOnly || S.mode !== "video" ? " disabled" : "") + ' title="The image of a speaker: the frame of the video where it is now, then a rectangle around the speaker (shown when the mouse is on its name)">📷</button>' +
       '<span class="hint">' + esc(here) + '</span>';
   }
   function spkChipOf(e) { return e.target.closest ? e.target.closest(".te-spkq [data-spkidx]") : null; }
@@ -10050,9 +10600,11 @@
     }
     // Middle click in a session: plays again from there (what the session finalized from there on: to do again, see flowRestartAt)
     if (e.button === 1 && S.session && canEdit()) { e.preventDefault(); flowRestartAt(msAt(cv, e)); return; }
-    if (e.button !== 0) return;
+    if (e.button !== 0 && e.button !== 1) return;
     e.preventDefault();
     var ms = msAt(cv, e);
+    // Middle click (not in a session for the timings): always goes there, like a click outside the session (dragging: moves the view)
+    if (e.button === 1) { S.drag = { x: e.clientX, viewStart: S.viewStart, moved: false, ms: ms, resume: hopPlaying }; return; }
     // In a session for the timings, a click (without Ctrl): moves the edge being finalized there (dragging: follows the mouse)
     // Playing over the subtitles: a click near an edge of the session, finalized or not (the nearest one: a start or an end) = a quick fix, that edge moved
     // there (dragging: it follows the mouse); the playback goes on (no review). Far from them: goes there, like
@@ -10157,6 +10709,10 @@
       if (S.edgeDrag.quickFix && changed && S.session && dragged) {
         if (!S.session.touched) S.session.touched = new Map();
         S.session.touched.set(dragged, curMs());
+        // (the 'Next step' bar: its next tip, see sessionStepOfReview)
+        S.session.nFixes = (S.session.nFixes || 0) + 1;
+        S.session.doneAtFix = S.session.added ? S.session.added.size : 0;
+        renderNextBar();
       }
       S.edgeDrag = null;
       updateUnsaved();
@@ -10324,110 +10880,44 @@
     return [left, S.order.length];
   }
 
-  // The dialog to start a session (what to finalize), next to the button
-  var sesDlg = document.createElement("div");
-  sesDlg.className = "te-spkpop te-sesdlg";
-  sesDlg.style.display = "none";
-  $("te").appendChild(sesDlg);
-  function openSessionDialog() {
+  /// ▶ Timing session (the button of the filter ⏱, or its key): started right away, for the subtitles of the list not finalized yet, in
+  /// its order (the filter ⏱ set first). The gaps: the choice of the last session ('validate the gaps', a checkbox of its panel).
+  /// (each filter has its own: 👤 Speaker review, ▶ Gap session)
+  function startTimingSession() {
     if (!canEdit()) return;
     if (!S.subs.length) { status("No subtitle.", true); return; }
+    if (S.listFilter !== "timing") setListFilter("timing");
     ensureOrder();
+    var left = 0;
+    S.order.forEach(function (i) { if (!S.subs[i].f) left++; });
+    if (!left) { status("Nothing to do: every subtitle of the list is finalized.", true); return; }
     var saved = {};
     try { saved = JSON.parse(loadPref("fstTimingSessionChoice") || "{}") || {}; } catch (e) { }
-    var timing = saved.timing !== false;
-    // (what the session is for: the timings (the subtitles / the gaps), or the speakers (the speaker review): one or the other)
-    var speakers = !!S.spk && saved.mode === "speakers";
-    var col = SORT_COLS.filter(function (c) { return c[0] === listSort.col; })[0];
-    // (finalized / in the list)
-    var nF = 0;
-    S.order.forEach(function (i) { if (S.subs[i].f) nF++; });
-    // (each choice with its own count: the gaps validated, the speakers not known)
-    var gaps = S.gapRanges ? computeGaps() : [], nGapsDone = gaps.filter(function (g) { return g.done; }).length;
-    var nSpkUnknown = 0;
-    if (S.spk) { var spkStates = speakerStates(); S.subs.forEach(function (x, i) { if (!isKnown(spkStates[i])) nSpkUnknown++; }); }
-    sesDlg.innerHTML = '<b>Start a session</b>' +
-      '<label><input type="radio" name="teSesMode" id="teSesModeTiming"' + (speakers ? "" : " checked") + '> <b>Timings</b></label>' +
-      '<div class="te-sesgroup" id="teSesTimingGroup">' +
-      '<div class="hint">For the ' + S.order.length + ' subtitle(s) of the list' + (S.issueFilter ? ' (only ⚑ ' + esc(filterLabel()) + ')' : '') +
-      ', in its order (' + esc(col ? col[1] : "#") + (listSort.dir < 0 ? ", the other way" : "") + '). Only the ones not finalized yet.</div>' +
-      '<label title="Not checked, with the gaps checked: a gap session (only the gaps)"><input type="checkbox" id="teSesTiming"' + (timing ? " checked" : "") + '> Finalize the timings (' + nF + '/' + S.order.length + ' finalized)</label>' +
-      '<label title="Checked: the playback goes on between the subtitles (faster: see \'Faster between subtitles\' in the Settings tab), to hear the missed ones. Not checked: it jumps to ' + (settings.sesLeadMs / 1000) + ' s before the next one">' +
-      '<input type="checkbox" id="teSesGaps"' + (saved.gaps ? " checked" : "") + '> Validate the gaps (play them, faster: missed subtitles) (' + nGapsDone + '/' + gaps.length + ' validated)</label></div>' +
-      (S.spk ? '<label title="The subtitles whose speaker is not known, from the first one, in a big popup with the video: the regions of the speakers drawn on it, a click / a key = its speaker">' +
-        '<input type="radio" name="teSesMode" id="teSesModeSpk"' + (speakers ? " checked" : "") + '> <b>Speakers</b> (the speaker review: ' + nSpkUnknown + ' not known)</label>' : '') +
-      '<div class="hint" id="teSesCount"></div>' +
-      '<div style="display:flex;gap:6px;justify-content:flex-end">' +
-      '<button class="mini" id="teSesCancel">Cancel</button><button class="mini primary" id="teSesGo">▶ Start</button></div>';
-    sesDlg.style.display = "";
-    var b = $("tePass").getBoundingClientRect();
-    sesDlg.style.left = Math.max(4, Math.min(b.left, window.innerWidth - sesDlg.offsetWidth - 4)) + "px";
-    sesDlg.style.top = Math.min(b.bottom + 4, window.innerHeight - sesDlg.offsetHeight - 4) + "px";
-    refreshSessionDialog();
+    startSession({ gaps: !!saved.gaps, paused: false });
   }
-  function refreshSessionDialog() {
-    var speakers = !!$("teSesModeSpk") && $("teSesModeSpk").checked;
-    // (the timings or the speakers: the choices of the timings only for them)
-    ["teSesTiming", "teSesGaps"].forEach(function (id) { $(id).disabled = speakers; });
-    $("teSesTimingGroup").style.opacity = speakers ? ".45" : "";
-    // (the counts are in the choices: here, only why ▶ Start can't be used, or what a choice does)
-    if (speakers) {
-      var states = speakerStates(), nSpk = S.subs.filter(function (x, i) { return !isKnown(states[i]); }).length;
-      $("teSesCount").textContent = nSpk ? "" : "Nothing to do: every speaker is known.";
-      $("teSesGo").disabled = !nSpk;
-      return;
-    }
-    var timing = $("teSesTiming").checked, gapsOnly = !timing && $("teSesGaps").checked;
-    var left = 0;
-    if (gapsOnly) {
-      // (only the gaps: a gap session, see startGapSession)
-      left = computeGaps().filter(function (g) { return !g.done; }).length;
-      $("teSesCount").textContent = left ? "Only the gaps: a gap session." : "Nothing to do: every gap is validated.";
-    } else {
-      S.order.forEach(function (i) { if (!S.subs[i].f) left++; });
-      $("teSesCount").textContent = !timing ? "Choose what to finalize." : left ? "" : "Nothing to do: every subtitle of the list is finalized.";
-    }
-    $("teSesGo").disabled = !(timing || gapsOnly) || !left;
-  }
-  function closeSessionDialog() { sesDlg.style.display = "none"; sesDlg.innerHTML = ""; }
-  sesDlg.addEventListener("mousedown", function (e) { e.stopPropagation(); });
-  sesDlg.addEventListener("change", function () { refreshSessionDialog(); });
-  sesDlg.addEventListener("click", function (e) {
-    if (e.target.id === "teSesCancel") closeSessionDialog();
-    else if (e.target.id === "teSesGo") {
-      var timing = $("teSesTiming").checked, ses = { gaps: $("teSesGaps").checked, paused: false };
-      var speakers = !!$("teSesModeSpk") && $("teSesModeSpk").checked;
-      savePref("fstTimingSessionChoice", JSON.stringify({ mode: speakers ? "speakers" : "timings", timing: timing, gaps: ses.gaps }));
-      closeSessionDialog();
-      // (the speakers: the speaker review)
-      if (speakers) openSpeakerReview();
-      // (only the gaps: a gap session, the list shows the gaps)
-      else if (!timing && ses.gaps) {
-        S.listFilter = "gaps"; saveSceneListFilter(S.sceneName, S.listFilter);
-        renderList(); renderPass();
-        startGapSession();
-      }
-      else startSession(ses);
-    }
-  });
-  window.addEventListener("mousedown", function () { if (sesDlg.style.display !== "none") closeSessionDialog(); });
 
   function startSession(ses) {
     S.session = ses;
+    // (the lines of the list ⏱ at the start: they stay in it during the session, finalized or not (ex. to undo one), see inList)
+    ses.shown = new Set();
+    S.subs.forEach(function (x) { if (!isValidated(x)) ses.shown.add(x); });
+    // (the 'Next step' bar: a session was started, see nextStepOfReview)
+    S.hadSession = true;
     renderList(); restoreSel();
     // (from the first one to do of the list)
     var first = -1;
     for (var p = 0; p < S.order.length && first < 0; p++) if (sessionTodo(S.order[p])) first = S.order[p];
     if (first < 0) { S.session = null; status("Nothing to do in the list for this session."); renderList(); restoreSel(); return; }
-    // (the flow: from sesLeadMs before it, played over it)
+    // (the flow: from sesLeadMs before it, played over it; paused at the start: the guide says how it works first, the play key starts it)
     ses.flow = true;
     select(first, true);
+    pause();
     seek(Math.max(0, S.subs[first].s - settings.sesLeadMs));
-    play();
     renderSession();
     renderPass();
-    status("Session: playing over the subtitles. Played to " + (settings.sesTailMs / 1000) + " s after its end: finalized. " +
-      keyName("playPause") + ": pause. Click near a start / an end: fixed there. Middle click: plays again from there.");
+    renderNextBar();
+    status("Session ready, paused before #" + (first + 1) + ". " + keyName("playPause") + ": play / pause. Played to " + (settings.sesTailMs / 1000) +
+      " s after its end: finalized. Click near a start / an end: fixed there. Middle click: plays again from there.");
   }
   /// The session finalizes the subtitle i; the ones it finalized are remembered (see flowRestartAt: to do again)
   function sessionFinalizeSub(i) {
@@ -10482,6 +10972,8 @@
     renderList(); restoreSel(); renderPass();
     renderSession();
     status("#" + (i + 1) + " finalized. The session is done: nothing left to do in the list.");
+    // (what was done in it: saved now)
+    if (S.unsaved && !S.readOnly) save(false);
   }
   /// Flow: on to the subtitle to do 'next', the playback at 'from' (its run without a pause started at runStart). It goes on from there
   /// when the start of 'next' is still ahead in that run (the gaps validated: whatever the distance; otherwise: at most sesLeadMs away),
@@ -10637,7 +11129,10 @@
     S.session = null;
     renderSession();
     renderList(); restoreSel(); renderPass();
+    renderNextBar();
     status("Session ended.");
+    // (what was done in it: saved now)
+    if (S.unsaved && !S.readOnly) save(false);
   }
   /// Pauses the loop of the session; the place where it was is kept (and shown): finalized while paused, the edge goes there
   function sessionPause() {
@@ -10747,9 +11242,24 @@
   sesPanel.className = "te-ses";
   sesPanel.style.display = "none";
   $("te").appendChild(sesPanel);
-  (function () {
+  function placeSesPanelAtSavedPos() {
     try { var pos = JSON.parse(loadPref("fstTimingSessionPos") || "null"); if (pos) { sesPanel.style.left = pos[0] + "px"; sesPanel.style.top = pos[1] + "px"; } } catch (e) { }
-  })();
+  }
+  placeSesPanelAtSavedPos();
+  /// The panel always in the window (ex. placed on the right of a wide screen, then the window on a smaller one: it was out of reach): moved
+  /// back in when it's shown and when the window changes size, from the place it was dragged to (remembered, not changed here: on the wide
+  /// screen again, it's there again)
+  function keepSesPanelOnScreen() {
+    if (sesPanel.style.display === "none") return;
+    placeSesPanelAtSavedPos();
+    if (!sesPanel.style.left) return;
+    var r = sesPanel.getBoundingClientRect();
+    var left = clamp(r.left, 0, Math.max(0, window.innerWidth - r.width));
+    var top = clamp(r.top, 0, Math.max(0, window.innerHeight - 30));
+    if (left !== r.left) sesPanel.style.left = left + "px";
+    if (top !== r.top) sesPanel.style.top = top + "px";
+  }
+  window.addEventListener("resize", keepSesPanelOnScreen);
   function sesKey(id) { return keys[id] ? ' (' + keyName(id) + ')' : ''; }
   /// The video played with the loops (settings.auditionVideo, see auditionVideo), or only the image at the edge
   function videoCheckbox() { return '<label title="The video plays with the loops (muted: the sound is the one of the loop); otherwise only the image at the edge"><input type="checkbox" data-showvideo="1"' + (settings.auditionVideo ? " checked" : "") + '> video</label>'; }
@@ -10763,10 +11273,10 @@
   function sesButton(act, label, title) {
     return '<button class="mini" data-sesact="' + act + '" title="' + esc(title + sesKey(act)) + '">' + esc(label) + '</button>';
   }
-  // Its sections (timing, speakers, properties, edit): their order (dragged by
+  // Its sections (timing, speakers, properties, review warnings, edit): their order (dragged by
   // their title) and the hidden ones are remembered. The speakers bar goes in its section (always shown: the speakers are nowhere else).
   // The rest: keys, the right click menu (validated, validated up to here, review warnings checked), the Settings tab.
-  var PANEL_SECTIONS = [["timing", "Timing"], ["speakers", "Speakers"], ["props", "Properties"], ["edit", "Edit"]];
+  var PANEL_SECTIONS = [["timing", "Timing"], ["speakers", "Speakers"], ["props", "Properties"], ["warnings", "Warnings"], ["edit", "Edit"]];
   var PANEL_BUTTONS = {
     edit: [["add", "＋ Add"], ["delete", "✕ Delete"], ["split", "✂ Split"], ["mergePrev", "⤒ Merge previous"], ["mergeNext", "⤓ Merge next"]]
   };
@@ -10781,7 +11291,8 @@
   function secOrder(group) {
     var g = SEC_GROUPS[group], saved = panelPref(g.order, []), all = g.list.map(function (x) { return x[0]; });
     var order = saved.filter(function (id) { return all.indexOf(id) >= 0; });
-    all.forEach(function (id) { if (order.indexOf(id) < 0) order.push(id); });
+    // (a section not in the saved order (a new one): just after the one before it in the list)
+    all.forEach(function (id, k) { if (order.indexOf(id) < 0) order.splice(k ? order.indexOf(all[k - 1]) + 1 : 0, 0, id); });
     return order;
   }
   function secPrefsKey(group) { var g = SEC_GROUPS[group]; return (loadPref(g.order) || "") + "|" + (loadPref(g.hidden) || ""); }
@@ -10802,20 +11313,34 @@
   }
   function showAllHtml(group, n) { return n ? '<button class="mini" data-secshowall="' + group + '" title="Show the hidden sections">👁 ' + n + ' hidden</button>' : ''; }
   var panelBuilt = null;   // (what the skeleton of the panel was built for)
+  var panelGuideOn = null;   // (its hints shown or not: see renderNextBar)
+  function guideIsOn() { return !loadPref(TIPS_OFF_KEY); }
+  /// The hints under a section of the panel (the guide on: '💁 Guide' checked; off: the panel stays small)
+  function panelHints(id) {
+    if (!guideIsOn()) return '';
+    var h = id === "speakers" && S.spk ? [hintHtml("tip", "Click a name: the speaker of the selected line. Check a box: who is present from this line on.")]
+      : id === "props" ? [hintHtml("tip", "Click a pill to change its value. In the list, right-click it.")]
+      : id === "warnings" ? [hintHtml("note", "The warnings of a line are resolved when it's finalized."),
+        hintHtml("tip", "&#128584; resolves and hides all the warnings of that kind.")]
+      : [];
+    return h.length ? '<div class="ghints">' + h.join("") + '</div>' : '';
+  }
   function buildPanel(built) {
     var labelOf = {};
     ACTIONS.forEach(function (a) { labelOf[a.id] = a.label; });
     var ids = PANEL_SECTIONS.map(function (x) { return x[0]; });
     var secs = secsHtml("panel", ids, function (id) {
-      return PANEL_BUTTONS[id] ? '<div class="te-sesrow">' + PANEL_BUTTONS[id].map(function (b) {
+      return (PANEL_BUTTONS[id] ? '<div class="te-sesrow">' + PANEL_BUTTONS[id].map(function (b) {
         return '<button class="mini" data-act="' + b[0] + '" title="' + esc((labelOf[b[0]] || b[1]) + sesKey(b[0])) + '">' + esc(b[1]) + '</button>';
-      }).join("") + '</div>' : id === "speakers" ? '<div class="te-spkq"></div>' : id === "props" ? '<div class="te-propq"></div>' : id === "timing" ? '<div id="tePsec_timing"></div>' : '';
+      }).join("") + '</div>' : id === "speakers" ? '<div class="te-spkq"></div>' : id === "props" ? '<div class="te-propq"></div>' :
+        id === "warnings" ? '<div class="te-sesissq"></div>' : id === "timing" ? '<div id="tePsec_timing"></div>' : '') + panelHints(id);
     });
     sesPanel.innerHTML = '<div class="te-seshead" data-sesdrag="1"><b>Session · timings</b><span class="hint" id="teSesCounts"></span>' +
       '<span class="te-sesind" id="teSesInd" title="Green: the subtitle itself is played; yellow: outside it">paused</span>' +
       '<span style="flex:1"></span>' + showAllHtml("panel", secs.nHidden) +
       '<button class="mini" data-sesact="session" title="End the session' + esc(sesKey("session")) + '">✕</button></div>' + secs.html;
     panelBuilt = built;
+    panelGuideOn = guideIsOn();
     refreshStatus();
   }
   /// In a session: the edge being finalized at SESSION_VIEW_AT of the width of the screen (the panel can be on the right of it), the zoom kept
@@ -10829,9 +11354,11 @@
   }
   function renderSession() {
     if (!S || !S.session) { sesPanel.style.display = "none"; panelBuilt = null; sesPanel.innerHTML = ""; return; }
-    var built = secPrefsKey("panel") + "|" + JSON.stringify(keys);
-    if (panelBuilt !== built) { buildPanel(built); renderSpeakerBar(); renderPanelProps(); }
+    var built = secPrefsKey("panel") + "|" + JSON.stringify(keys) + "|" + guideIsOn() + "|" + !!S.spk;
+    if (panelBuilt !== built) { buildPanel(built); renderSpeakerBar(); renderPanelProps(); renderPanelIssues(); }
+    var wasHidden = sesPanel.style.display === "none";
     sesPanel.style.display = "";
+    if (wasHidden) keepSesPanelOnScreen();
     var host = $("tePsec_timing");
     var ses = S.session, sub = S.subs[S.sel], counts = sessionCounts();
     // (another subtitle / edge: the view is placed again, not when the edge moves: it stays under the mouse; playing over the subtitles:
@@ -10874,7 +11401,7 @@
       'add ' + (isStart ? settings.sesRollStartMs + ' ms before the start' : settings.sesRollEndMs + ' ms after the end') + '</label>' + videoCheckbox() + sesGapsCheckbox(ses) + '</div>';
   }
   /// The gaps validated in the session (played, faster) or not (a jump to sesLeadMs before the next one): changed during the session,
-  /// remembered for the next one (the choice of the dialog of the session)
+  /// remembered for the next one (see startTimingSession)
   function sesGapsCheckbox(ses) {
     return '<label title="Checked: the playback goes on between the subtitles (faster: see \'Faster between subtitles\' in the Settings tab), to hear the missed ones. Not checked: it jumps to ' +
       (settings.sesLeadMs / 1000) + ' s before the next one"><input type="checkbox" data-sesgaps="1"' + (ses.gaps ? " checked" : "") + '> validate the gaps</label>';
@@ -10899,14 +11426,27 @@
     // (the properties, in the panel)
     var pt = e.target.closest(PROP_TARGETS);
     if (pt) { if (pt.tagName === "BUTTON") pt.blur(); propsClick(pt); return; }
-    var spk = e.target.closest(".te-spkq [data-speaker],.te-spkq [data-spkadd],.te-spkq [data-spkcap]");
+    var spk = e.target.closest(".te-spkq [data-speaker],.te-spkq [data-spkadd]");
     if (spk) {
       if (spk.tagName === "BUTTON") spk.blur();
       if (spk.hasAttribute("data-spkadd")) openSpeakerPopup(null, spk);
-      else if (spk.hasAttribute("data-spkcap")) openCapture();
       else toggleSpeaker(spk.getAttribute("data-speaker"));
       return;
     }
+    // (the Warnings section: 🙈 resolve & hide all of its kind, 👁 its kind shown again, the hidden kinds shown / not; a click on one: checked / not)
+    var ib = e.target.closest(".te-sesissq [data-sesisshide],.te-sesissq [data-sesissshow],.te-sesissq [data-sesisstoggle]");
+    if (ib) {
+      ib.blur();
+      if (ib.hasAttribute("data-sesisstoggle")) { S.sesShowHiddenIssues = !S.sesShowHiddenIssues; renderPanelIssues(); return; }
+      var hide = ib.hasAttribute("data-sesisshide"), isub = S.subs[S.sel];
+      var x = isub ? parseIssue(isub.lines[parseInt(ib.getAttribute(hide ? "data-sesisshide" : "data-sesissshow"), 10)] || "") : null;
+      if (!x) return;
+      if (hide) resolveAndHideIssues({ code: x.code, detail: x.detail || null });
+      else (S.hiddenIssues || []).filter(function (h) { return matchIssue(h, x); }).forEach(function (h) { setIssuesHidden(h, false); });
+      return;
+    }
+    var ir = e.target.closest(".te-sesissq [data-issueli]");
+    if (ir) { toggleIssueLine(parseInt(ir.getAttribute("data-issueli"), 10)); return; }
     var b = e.target.closest("[data-sesact],[data-act]");
     if (!b) return;
     b.blur();   // (the keys go to the editor)
@@ -10981,8 +11521,18 @@
       savePref("fstTimingSessionChoice", JSON.stringify(choice));
       e.target.blur();
       S.dirty = true;
-      renderSession();
+      renderSession(); renderNextBar();
     }
+  });
+  // (right click on a warning of the Warnings section: 'Resolve & hide all' its kind, and the bigger one (its code alone), see issueMenuHtml)
+  sesPanel.addEventListener("contextmenu", function (e) {
+    var ir = S && S.info && e.target.closest ? e.target.closest(".te-sesissq [data-issueli]") : null;
+    var x = ir && S.subs[S.sel] ? parseIssue(S.subs[S.sel].lines[parseInt(ir.getAttribute("data-issueli"), 10)] || "") : null;
+    if (!x) return;
+    e.preventDefault();
+    var kinds = x.detail ? [{ code: x.code, detail: x.detail }, { code: x.code, detail: null }] : [{ code: x.code, detail: null }];
+    menuEl._sub = null;
+    placeMenu('<div class="mh">⚑ ' + esc(issueKindLabel(kinds[0])) + '</div>' + issueMenuHtml(kinds), e.clientX, e.clientY);
   });
   sesPanel.addEventListener("mousedown", function (e) {
     e.stopPropagation();
@@ -11381,18 +11931,26 @@
     menuEl.style.left = Math.max(4, Math.min(clientX, window.innerWidth - w - 4)) + "px";
     menuEl.style.top = Math.max(4, Math.min(clientY, window.innerHeight - h - 4)) + "px";
   }
-  /// The items for kinds of review warnings (kinds: [{ all } or { code, detail }], see matchIssue): for each, 'Resolve all', 'Unresolve all',
-  /// 'Hide all' / 'Show all' in the list (menuEl._issues)
+  /// The items for kinds of review warnings (kinds: [{ all } or { code, detail }], see matchIssue): one for each, 'Resolve & hide all' (the
+  /// ones to check checked, and the kind hidden in the list: one click, see resolveAndHideIssues); a kind hidden: 'Show all' in the list
+  /// again (menuEl._issues). Undo: the undo key (the checks; hidden: 👁 in the Warnings tab)
   function issueMenuHtml(kinds) {
     menuEl._issues = kinds;
     return kinds.map(function (f, k) {
-      var c = countOpenIssues(f), d = countCheckedIssues(f), label = "'" + issueKindLabel(f) + "'";
-      return menuItem("resolveIssues", "✓ Resolve all " + label + " (" + c.n + " not checked, " + c.subs + " subtitle(s))", !c.n || S.readOnly, k) +
-        menuItem("unresolveIssues", "↺ Unresolve all " + label + " (" + d.n + " checked, " + d.subs + " subtitle(s))", !d.n || S.readOnly, k) +
-        (isKindHidden(f)
-          ? menuItem("showIssues", "👁 Show all " + label + " in the list again", false, k)
-          : menuItem("hideIssues", "🙈 Hide all " + label + " in the list (still in the Warnings tab)", false, k));
-    }).join('<div class="sep"></div>');
+      var c = countOpenIssues(f), label = "'" + issueKindLabel(f) + "'";
+      return isKindHidden(f)
+        ? menuItem("showIssues", "👁 Show all " + label + " in the list again", false, k)
+        : menuItem("resolveHideIssues", (c.n && !S.readOnly ? "✓ Resolve & hide all " + label + " (" + c.n + " to check, " + c.subs + " line(s))" : "🙈 Hide all " + label), false, k);
+    }).join("");
+  }
+  /// 'Resolve & hide all' a kind of review warnings: the ones to check checked (when the review can be changed), then the kind hidden in the
+  /// list (still in the Warnings tab: 👁 shows it again)
+  function resolveAndHideIssues(f) {
+    var c = countOpenIssues(f);
+    if (c.n && canEdit()) setAllIssuesChecked(f, true);
+    setIssuesHidden(f, true);
+    if (c.n && canEdit())
+      status(c.n + " review warning(s) '" + issueKindLabel(f) + "' checked, in " + c.subs + " line(s), and hidden in the list (Warnings tab: 👁 to show them again; undo the checks: " + (keys.undo || "-") + ").");
   }
   /// The right click on a kind of the tree of the Warnings tab
   function showIssueMenu(clientX, clientY, f) {
@@ -11400,7 +11958,7 @@
     placeMenu('<div class="mh">⚑ ' + esc(f.all ? "All the warnings" : issueKindLabel(f)) + '</div>' + issueMenuHtml([f]), clientX, clientY);
   }
   /// hit: the subtitle clicked (it's selected), -1: none (addAtMs: a subtitle can be added there; the actions are on the selected subtitle)
-  /// issue: the review warning of the list right clicked (its line in the subtitle hit, see parseIssue): 'Resolve all' of its kind, first
+  /// issue: the review warning of the list right clicked (its line in the subtitle hit, see parseIssue): 'Resolve & hide all' of its kind, first
   function showMenu(clientX, clientY, hit, addAtMs, issue) {
     var item = menuItem;
     // (right click on a subtitle of the timeline: it's split where the click is; otherwise at the cursor)
@@ -11459,12 +12017,12 @@
       openPropPopup(propName, getMeta(S.subs[ri], propName) || "", { getBoundingClientRect: function () { return { left: x, top: y, right: x, bottom: y }; } });
       return;
     }
-    // (on a review warning of the row: 'Resolve all' of its kind)
+    // (on a review warning of the row: 'Resolve & hide all' of its kind)
     var iss = e.target.closest("[data-issueli]");
     var issue = iss && S.subs[ri] ? parseIssue(S.subs[ri].lines[parseInt(iss.getAttribute("data-issueli"), 10)] || "") : null;
     showMenu(e.clientX, e.clientY, ri, undefined, issue);
   });
-  // (the tree of the Warnings tab: 'Resolve all' of the kind right clicked)
+  // (the tree of the Warnings tab: 'Resolve & hide all' of the kind right clicked)
   $("teMid").addEventListener("contextmenu", function (e) {
     var t = e.target.closest ? e.target.closest(".te-tree [data-code]") : null;
     if (!t || !S || !S.info) return;
@@ -11479,9 +12037,8 @@
     var act = it.getAttribute("data-mact");
     hideMenu();
     if (act === "addHere") { S.highlight = null; addSubtitle(menuEl._ms); return; }
-    if (act === "resolveIssues") { resolveAllIssues(menuEl._issues[parseInt(it.getAttribute("data-marg"), 10)]); return; }
-    if (act === "unresolveIssues") { unresolveAllIssues(menuEl._issues[parseInt(it.getAttribute("data-marg"), 10)]); return; }
-    if (act === "hideIssues" || act === "showIssues") { setIssuesHidden(menuEl._issues[parseInt(it.getAttribute("data-marg"), 10)], act === "hideIssues"); return; }
+    if (act === "resolveHideIssues") { resolveAndHideIssues(menuEl._issues[parseInt(it.getAttribute("data-marg"), 10)]); return; }
+    if (act === "showIssues") { setIssuesHidden(menuEl._issues[parseInt(it.getAttribute("data-marg"), 10)], false); return; }
     // (the subtitle of the menu is selected again: still there, maybe at another place in the list)
     var target = menuEl._sub ? S.subs.indexOf(menuEl._sub) : -1;
     if (menuEl._sub && target < 0) { status("The subtitle of the menu is not there anymore.", true); return; }
@@ -11542,9 +12099,10 @@
       '<div class="te-set"><b>After a change of an edge</b><label><input type="checkbox" id="teReplayOpt"' + (settings.replayAfterEdit ? " checked" : "") + '> replay the whole subtitle</label>' +
       '<span class="hint">(instead of its start / end again and again; and Play during a start / end loop: from the start of the subtitle, otherwise from the edge being played)</span></div>' +
       '<div class="te-set"><b>Original video</b><label><input type="checkbox" id="teLeftHalf"' + (settings.originalLeftHalf ? " checked" : "") + '> only its left half</label>' +
-      '<span class="hint">(a VR video side by side: the left eye; also for the images of the speakers, 📷). The FAST video is shown whole.</span></div>' +
+      '<span class="hint">(a VR video side by side: the left eye; also for the image used to describe the people, when it comes from the video). The FAST video is shown whole.</span></div>' +
       '<div class="te-set"><b>Small moves</b> of' + numSetting("teSesNudge", settings.sesNudgeMs, 5, 1000, 5, 48) + ' ms<span class="hint">(the buttons ◀ / ▶ of the panel, their keys)</span></div>' +
-      '<div class="te-set"><b>Saved automatically</b> every ' + numSetting("teAutoSave", settings.autoSaveMin, 0, 60, 1, 48) + ' minutes while there are changes<span class="hint">(0: never). It saves the review (in the .wipsubtitles), not the file: the file is written when the review is done.</span></div>';
+      '<div class="te-set"><b>Saved automatically</b><span class="hint">' + (AUTO_SAVE_AFTER_MS / 1000) + ' s after your last change, at the end of a session, and when you take a break. ' +
+        'It saves the review (in the .wipsubtitles), not the file: the file is written when your review is done.</span></div>';
   }
   $("teSettingsPane").addEventListener("change", function (e) {
     if (e.target.hasAttribute && e.target.hasAttribute("data-showvideo")) { e.target.blur(); setShowVideo(e.target.checked); return; }
@@ -11580,7 +12138,6 @@
       case "teFastMinGap": settings.fastMinGapMs = clamp(v, 0, 60000); break;
       case "teGapMs": settings.auditionGapMs = clamp(v, 0, 3000); break;
       case "teAudMax": settings.auditionMax = clamp(v, 0, 99); break;
-      case "teAutoSave": settings.autoSaveMin = clamp(v, 0, 60); break;
       case "teSesRollStartMs": settings.sesRollStartMs = clamp(v, 0, 3000); if (S && S.session) renderSession(); break;
       case "teSesRollEndMs": settings.sesRollEndMs = clamp(v, 0, 3000); if (S && S.session) renderSession(); break;
       case "teSesVol": settings.sesOutsideVol = clamp(v, 0, 100); break;
@@ -11696,7 +12253,9 @@
         // (the list of the gaps: a gap session)
         else if (S.gapSession) endGapSession();
         else if (gapMode()) startGapSession();
-        else openSessionDialog();
+        // (the button of the filter: 👤 the speaker review, otherwise the timings (the filter ⏱ set, see startTimingSession))
+        else if (S.listFilter === "speakers" && S.spk) openSpeakerReview();
+        else startTimingSession();
         break;
       case "gapValidate": toggleGap(null); break;
       case "speakerReview": openSpeakerReview(); break;
@@ -11803,7 +12362,7 @@
       '<div style="display:flex;align-items:center;gap:8px"><b>Keys</b><div class="spacer"></div><button class="mini" data-reset="1">Default keys</button></div>' +
       '<div class="note">Click on a key to change it (remembered by this browser).</div>' +
       '<table>' + rows + '</table>' +
-      '<div class="note"><b>Click</b> (timeline) = go there and select the subtitle there &middot; drag = move the view &middot; wheel = scroll &middot; Ctrl+wheel = zoom &middot; Shift+wheel = taller / shorter waveform &middot; right click = menu. The bar under the timeline is the whole scene (click: go there).</div>' +
+      '<div class="note"><b>Click</b> (timeline) = go there and select the subtitle there (a middle click too; in a timing session, the middle click plays again from there) &middot; drag = move the view &middot; wheel = scroll &middot; Ctrl+wheel = zoom &middot; Shift+wheel = taller / shorter waveform &middot; right click = menu. The bar under the timeline is the whole scene (click: go there).</div>' +
       '<div class="note"><b>Ctrl+click</b>: moves an edge there (Ctrl+drag: it follows the mouse), then plays it again and again. In a subtitle: its start (left half) or its end (right half). Between two subtitles: the end of the previous one or the start of the next one (the nearest). Right on the edge (' + EDGE_KEEP_PX + ' pixels): only plays it. Then Play: plays and continues, from the start of the subtitle (option "Replay the whole subtitle after a change"), otherwise from the edge being played.</div>' +
       '<div class="note"><b>The list</b>: click on the header of a column to sort it (again: the other way); the arrows (previous / next, next to do) go through the list in that order. ' +
       '<b>Conf.</b> = the confidence in the timing, from a timing refine engine (a <code>[TimingConfidence:0.42] reason</code> line; 0: surely wrong, 1: surely right; none: at the end of the list). ' +
@@ -11811,9 +12370,9 @@
       '<div class="note"><b>Timing validated</b> (&#10003;, green): the subtitle is finalized, its start and its end (the icon ⏱ of the list, green border when finalized: click to change it). A subtitle\'s timing is validated by itself when the playback goes 0.2 s past its end (without a stop since before its end; not in a session). Saved with the review (in the .wipsubtitles). A finalized subtitle is not pushed by its neighbour; split: both parts are to do again; merge: finalized only when both were.</div>' +
       '<div class="note"><b>The panel</b> (a session): drag its title to move it; its sections: drag their title to change their order, – hides one (👁 at the top: show them again; the speakers can\'t be hidden). In a session, the edge being finalized is placed at 30 % of the width of the screen: the panel can go on the right. The keys work everywhere. ' +
       'A speaker whose name has a \',\' (⚠) can\'t be present ({...} lists are separated by \',\'): right click on it to rename it.</div>' +
-      '<div class="note"><b>Session</b> (' + esc(keys.session || "-") + ', button above the list): finalize the timings of the subtitles of the list (only the ones of the kind chosen in the Warnings tree, if one is chosen), in its order, only the ones still to do. ' +
+      '<div class="note"><b>Timing session</b> (' + esc(keys.session || "-") + ', the button under the filters with the filter ⏱; the key sets that filter): finalize the timings of the subtitles of the list (only the ones of the kind chosen in the Warnings tree, if one is chosen), in its order, only the ones still to do. ' +
       '<b>Playing over the subtitles</b>: from ' + (settings.sesLeadMs / 1000) + ' s before the one to do; played without a pause to ' + (settings.sesTailMs / 1000) + ' s after its end: finalized (what the session is for), then the next one to do: ' +
-      'the gaps played, faster ("Validate the gaps", a checkbox of the dialog of the session; also in the panel, during the session), otherwise a jump to ' + (settings.sesLeadMs / 1000) + ' s before it (Settings tab: how long before / after). ' +
+      'the gaps played, faster ("validate the gaps", a checkbox of the panel of the session, remembered for the next one), otherwise a jump to ' + (settings.sesLeadMs / 1000) + ' s before it (Settings tab: how long before / after). ' +
       '<b>Middle click on the waveform</b> = plays from there; the subtitles finalized by the session from there on (and the one closest to it) are to do again, the closest one to do is the selected one. ' +
       'The view doesn\'t move while a subtitle plays, nor until ' + (FOLLOW_HOLD_MS / 1000) + ' s after its end (unless the cursor is about to leave it, or is past ' + Math.round(FOLLOW_NEAR_RIGHT_AT * 100) + ' % of the width between 2 subtitles: it moves then, the start of the subtitle just played kept in view when possible); then it moves in one go (the cursor to the left), the playback paused while it moves, then it plays on right away; going fast in a gap: it scrolls with the playback, the cursor at ' + Math.round(FOLLOW_FAST_AT * 100) + ' %, without a pause. ' +
       'A click right after the view moved by itself (' + VIEW_MOVE_GUARD_MS + ' ms) is not done: paused, the view put back where it was. ' +
@@ -11824,62 +12383,218 @@
       '<b>a click on the waveform</b> = near a start / an end, finalized or not (the nearest one, at most ' + (QUICK_FIX_NEAR_MS / 1000) + ' s), a quick fix = that edge there (drag: it follows the mouse), the playback paused while the mouse is down, then it goes on; farther: goes there (Ctrl+click: like outside a session); ' +
       esc(keyName("playPause")) + ' / ' + esc(keys.stop || "-") + ' = pause / play; the arrows = previous / next of the list (without finalizing). Outside a session: ' +
       esc(keys.sesStartOutFine || "-") + ' / ' + esc(keys.sesStartInFine || "-") + ' move the start, ' + esc(keys.sesEndInFine || "-") + ' / ' + esc(keys.sesEndOutFine || "-") + ' the end.</div>' +
-      '<div class="note"><b>Speaker review</b> (the dialog of the sessions: "Speakers" instead of "Timings"; or the button above the list with the filter 👤): the subtitles whose speaker is not known, from the first one, one after the other, in a big popup with the video (the subtitle again and again; "video once, then only the audio"). ' +
+      '<div class="note"><b>Speaker review</b> (the button under the filters with the filter 👤, or ' + esc(keys.session || "-") + ' with that filter): the subtitles whose speaker is not known, from the first one, one after the other, in a big popup with the video (the subtitle again and again; "video once, then only the audio"). ' +
       'Drag on the image = a region, then its speaker (a key 1-9 / a click on a speaker); drag a region = it moves, its corners = its size, right click = removed (the last region of each speaker is remembered by this browser for the scene, also after a reload; not in the review). ' +
       'The speaker of the subtitle: a click on its region, its key 1-9, or a click on its name; then the next one. ' + esc(keys.prevSub || "-") + ' / ◀ Back = the previous one shown, ' + esc(keys.nextSub || "-") + ' / Skip ▶ = the next one (this one stays to do), ' +
       esc(keys.playPause || "-") + ' = pause / play, wheel = zoom, right / middle drag = move the image, double click = all of it, drag a speaker = their order, Escape = close. ' +
       'Under the video, the waveform of the subtitle (its width: its duration; green = played, blue = to come): a click = plays from there, its start / its end (orange, at its ends) dragged toward the center = the subtitle shorter, a right click = a menu: split it there (each part then gets its speaker; ' + esc(keys.split || "-") + ': where the playback is) or delete it (' + esc(keys["delete"] || "-") + ').</div>' +
       '<div class="note"><b>Gaps</b> (⏸ above the list): the parts of at least ' + (settings.gapMinMs / 1000) + ' s without subtitle (Settings tab: how long), to listen to (a subtitle missed?). ' +
-      'The list shows them (the arrows / ⇡ ⇣: the previous / next one, the next one to do; a click: goes there), red / green on the waveform. A gap is validated when it\'s played to its end without a jump (a pause doesn\'t count; faster in the middle, see "Faster between subtitles"), ' +
+      'The list shows them (the arrows: the previous / next one; ' + esc(keys.prevTodo || "-") + ' / ' + esc(keys.nextTodo || "-") + ': the previous / next one to do; a click: goes there), red / green on the waveform. A gap is validated when it\'s played to its end without a jump (a pause doesn\'t count; faster in the middle, see "Faster between subtitles"), ' +
       'or with ' + esc(keys.gapValidate || "-") + ' (the gap at the cursor) / the ✓ of its row (again: not validated anymore). Saved with the review, as the parts listened to: a gap that grows (a subtitle shortened) is to do again only for its new part. ' +
       '▶ Gap session (the button, ' + esc(keys.session || "-") + ', with the list of the gaps): the gaps to do, one after the other, only the audio (Video: "audio only", the video again at the end; the subtitles are not heard). ' +
       '<b>Audio only</b> (the choice Video): no video, only the audio of the review, exactly where the cursor is; a small popup (drag its title) shows where the playback is (a subtitle, a gap), the gap session, ⏯, ✓ gap, 🎬 = the video again.</div>' +
-      '<div class="note"><b>Above the list</b>: how many are finalized; "only the ones to finalize" = the list shows only the subtitles whose timing is not validated (in a session: the ones with something to finalize in it; not checked: all of them). "next to do" goes from one to the other (the number of a subtitle is green when its start and its end are finalized). Next time, the editor starts at the first one to do. ' +
+      '<div class="note"><b>Above the list</b>: how many are finalized; "only the ones to finalize" = the list shows only the subtitles whose timing is not validated (in a session: the ones with something to finalize in it; not checked: all of them). ' + esc(keys.prevTodo || "-") + ' / ' + esc(keys.nextTodo || "-") + ' = the previous / next one to do (the number of a subtitle is green when its start and its end are finalized). Next time, the editor starts at the first one to do. ' +
       '<b>Review warnings</b>: the [REVIEW:Code:Detail] lines of the preparer, by kind (tree): checked one by one (they become [CHECKED:...]). ' +
       '<b>Speakers</b>: the list of the speakers; the checkboxes = who is present from the selected subtitle on ({OngoingSpeakers}, added only where it changes; nobody checked: {OngoingSpeakers} alone, nobody present); a name = the speaker of the selected subtitle ({Speaker}). A deleted subtitle gives its {Ongoing...} metadata to the next one.</div>' +
       '<div class="note">The bar under the waveform: the whole scene, its subtitles <span style="color:' + esc(colors.ok) + '">&#9632; validated</span> <span style="color:' + esc(colors.accent) + '">&#9632; to do</span>; the gaps: a line in the middle, <span style="color:' + esc(colors.ok) + '">green = validated (shorter than ' + (settings.gapMinMs / 1000) + ' s: the subtitles on both sides validated)</span>, <span style="color:' + esc(colors.accent) + '">blue = to do</span> (click: go there). With a \'Speakers\' pass, a thin bar under it: the speakers, <span style="color:' + esc(colors.ok) + '">green = known</span> (between two subtitles: when both are), <span style="color:' + esc(colors.accent) + '">blue = not known</span>.</div>';
   }
-  // ---- Your review: what to do (shown the first time in this browser, then with '?') ----
-  function showReviewGuide() {
-    savePref("fstReviewGuideSeen", "1");
-    var old = document.getElementById("teGuide");
-    if (old) old.remove();
-    var dlg = document.createElement("div");
-    dlg.id = "teGuide"; dlg.className = "pkdlg";
-    dlg.innerHTML = '<div class="pkbox gsbox gs"><div class="gst">Your review</div>' +
-      '<div class="gsnote">The AI proposed the <b>timings</b> of the subtitles (where each line starts and ends); you check them against the audio and the video. ' +
-        'No need to correct the text: next, the AI listens to each subtitle again, with your timings, to transcribe and translate it.</div>' +
-      '<div class="gsnote">Ideally, everything is validated: the timings, the gaps and, with several people, who speaks each subtitle. But it\'s up to you to judge the time you spend against the quality of the final subtitles: the timings matter most. ' +
-        'Identifying every speaker is usually not worth it: with a visual training of each person (<i>VisualTraining</i>), the AI finds who speaks, and even when it\'s wrong, the translation rarely changes.</div><ol class="tegd">' +
-      '<li><b>First, the first subtitle</b>: its properties (Subtitle tab) are for the whole scene. <b>OngoingContext</b>: what the scene is about, in a few words (ex. <i>A convenience store, her first day at work</i>). ' +
-        'No need to say much: the AI already gets the audio, images of the video and the lines before. ' +
-        'To avoid the refusals of the AI: say that they are consenting adults (with their age), and write <i>woman</i>, not <i>girl</i>. <b>OngoingSpeakers</b>: the people present (ex. <i>Woman</i>, or <i>A, B</i>). ' +
-        '"Ongoing": in effect from that subtitle on, until a later subtitle changes it (ex. another place, someone arrives).</li>' +
-      '<li><b>&#9654; Session</b> (above the list, ' + esc(keyName("session")) + '): goes through the subtitles whose timing is not finalized yet, in the order of the list. ' +
-        'Each one is played: played to its end, it\'s finalized (&#9201;), and the next one starts. ' + esc(keyName("sesFinalize")) + ': finalized now, on to the next one. ' +
-        'A start or an end too early / too late: a <b>click</b> on the waveform there (' + esc(keyName("sesSwitchEdge")) + ': the other edge; ' +
-        esc([keyName("sesStartOutFine"), keyName("sesStartInFine"), keyName("sesEndInFine"), keyName("sesEndOutFine")].join(" ")) + ': a few ms). ' +
-        '<b>&#9632; End session</b> any time: the next one starts where you are.</li>' +
-      '<li><b>Missed speech</b>: when you start a session, check <b>Validate the gaps</b>: it plays the parts without subtitle too (faster). Or <b>&#9654; Gap session</b> in the gaps filter of the list.</li>' +
-      '<li><b>&#9873; Warnings</b> on a subtitle: something to look at (the Warnings tab says why). Right click on one: resolve or hide all the warnings of this kind.</li>' +
-      '<li><b>The subtitles themselves</b>: delete one that is not speech (' + esc(keyName("delete")) + '); split one that holds two sentences (' + esc(keyName("split")) + ').</li>' +
-      '<li><b>Speakers</b> (several people): start a session and choose <b>Speakers</b>: who speaks each subtitle, and who is present (it sets OngoingSpeakers where it changes).</li>' +
-      '<li>When it\'s good enough for you: <b>&#10004; Review done</b> (top). It says what is not finalized; the scene continues by itself.</li></ol>' +
-      '<div class="gsnote">Outside a session: a subtitle played to its end is finalized too, and <b>Ctrl+click</b> on the waveform moves its start / end. ' +
-        'Saved as you go: you can close it and come back later. All the keys: the Keys tab.</div>' +
-      '<div class="pkbtns"><button class="mini primary" id="teGuideOk">OK</button></div></div>';
-    document.body.appendChild(dlg);
-    var close = function () { dlg.remove(); };
-    dlg.addEventListener("click", function (e) { if (e.target === dlg) close(); });
-    document.getElementById("teGuideOk").onclick = close;
+  // ---- '💁 Guide' of the review: a checkbox, the 'Next step' section shown or not (its '×' unchecks it; the Guide of the main page sets
+  //      it too); no text in a popup: what to do now is in the section, the rest in the tooltips and the Keys tab ----
+  $("teGuideChk").addEventListener("change", function () {
+    this.blur();   // (the keys go to the editor)
+    savePref(TIPS_OFF_KEY, this.checked ? null : "1");
+    teNextSig = null;
+    if (S) renderNextBar();
+  });
+  /// (the popups of a review: closed with it)
+  function closeReviewTip() { ["doneDialog"].forEach(function (id) { var el = $(id); if (el) el.remove(); }); }
+
+  // ---- 'Next step' of the review (with the guide, see the Guide of the top bar of the main page; '×': hidden): what to do now, from
+  //      the state of the review (the scene to describe, the timings, the gaps, the speakers, done) ----
+  var TIPS_OFF_KEY = "fstReviewTipsOff";
+  var teNextSig = null, teNextTarget = null;
+  /// (the context put off with 'Later', by scene: not asked again until the page is reloaded)
+  var contextLater = {};
+  function nextStepOfReview() {
+    var b = function (t) { return "<b>" + t + "</b>"; };
+    var v = reviewLeft();
+    var space = b(esc(keyName("playPause")));
+    // (one thing at a time, see guideHtml: the goal, then the one action that leads to the right popup / button; the explanations are
+    //  in the popups, not here)
+    // The order of a review: the scene (its context, its speakers), who is who (their look, then their voice: only with 2 people or more),
+    // then the timings, done (the gaps: optional, said there). A popup or a session open: what to do in it first.
+    // filter: the filter of the list the step needs (its strip 'Who is who', with the button the step names): set once, see renderNextBar
+    if ((contextToFill() || speakersToFill()) && !contextLater[S.sceneName])
+      return { html: guideHtml(["The AI needs a few words about the scene before it translates.",
+        '<button class="mini primary" data-tn="ctx">Describe the scene</button>']) };
+    if (S.session) return sessionStepOfReview(b, space);
+    if (S.gapSession)
+      return { html: guideHtml(["The parts without a line play a little faster. If you hear someone talking there, the AI missed it.",
+        "Right-click the waveform at that place, then click " + b("&#65291; Add a subtitle here") + "."]) };
+    // (2 people or more to recognize (not Multiple, ...: see needsIdentification): the AI needs to know who is who, by their look, then
+    //  by their voice; with the strip 'Who is who' of their filter, see renderTrainStrip)
+    var toId = S.spk ? speakersToIdentify() : [], tr = toId.length > 1 ? trainingState() : null;
+    var noVisual = tr ? toId.filter(function (sp) { return !tr.visual[sp.name.toLowerCase()]; }) : [];
+    var noAudio = tr ? toId.filter(function (sp) { return !tr.audio[sp.name.toLowerCase()]; }) : [];
+    if (noVisual.length)
+      return { filter: "visual", target: '#teTrain [data-tract="visual"]', html: guideHtml(["There are several people in this scene. The AI needs to tell them apart.",
+        "Select a line where the people are easy to see, then click " + b("&#65291; Describe them") + " (below)."]) };
+    if (noAudio.length)
+      return { filter: "audio", target: '#teTrain [data-trvoice]', html: guideHtml(["Now the AI needs to hear each voice.",
+        "Select a long line where only one person talks, then click that person's name (below)."]) };
+    if (v.notFinal > 0 && !(S.hadSession || validatedCount() > 0))
+      return { filter: "timing", target: '#teTrain [data-act="session"]', html: guideHtml(["Now the timings. You listen to the scene and fix the lines that start or end at the wrong place.",
+        "Click " + b("&#9654; Timing session") + " (below)."]) };
+    if (v.notFinal > 0)
+      return { filter: "timing", target: '#teTrain [data-act="session"]', html: guideHtml([(v.notFinal === 1 ? "1 line isn't" : v.notFinal + " lines aren't") + " finalized yet.",
+        "Click " + b("&#9654; Timing session") + " to continue where you stopped."]) };
+    // (done: the gaps left are optional, said here)
+    return { target: "#teDoneBtn", html: guideHtml([v.gapsLeft > 0 ? "Everything important is checked." : "Everything is checked.",
+      v.gapsLeft > 0 ? "You might also want to validate the gaps, to find subtitles that the AI missed, but it's not always needed (" + b("&#9208;") + " above the list, then " + b("&#9654; Gap session") + ")." : "",
+      "When you're ready, click " + b("&#128190; My review is done") + " (top right)."]) };
   }
-  $("teGuideBtn").onclick = showReviewGuide;
+  /// The 'Next step' in a session: what to know now, one thing at a time (nothing finalized yet: how it works, the longest one; no fix yet:
+  /// how to fix an edge; after a fix: two lines close by; then the gaps, if they're not validated in it (optional); later: it can be
+  /// stopped any time). The rest: the hints of the sections of the panel (see panelHints)
+  function sessionStepOfReview(b, space) {
+    var ses = S.session, nDone = ses.added ? ses.added.size : 0;
+    if (!nDone && !ses.nFixes)
+      return { html: guideHtml(["The session plays the lines one after the other, from the first one that isn't finalized. Just listen: each line that plays to its end is finalized.",
+        "Press " + space + " to start. " + space + " pauses and plays again. A middle click on the waveform plays again from that point."]) };
+    if (!ses.nFixes)
+      return { html: guideHtml(["If a line starts or ends at the wrong place, left-click the waveform where it should be. The closest edge moves there."]) };
+    if (nDone - (ses.doneAtFix || 0) < 10)
+      return { html: guideHtml(["When two lines are close, click near the edge you want, then drag it. " + b(esc(keyName("undo"))) + " if the wrong one moved."]) };
+    if (!ses.gaps && nDone - (ses.doneAtFix || 0) < 20)
+      return { html: guideHtml(["If you want, the session can also look for lines that the AI missed. Check " + b("validate the gaps") +
+        " in the session panel. The parts without a line then play a little faster instead of being skipped."]) };
+    return { html: guideHtml(["You can stop any time with " + b("&#9632; End session") + ". Your work is saved."]) };
+  }
+  function renderNextBar() {
+    var bar = $("teNext");
+    var guideOn = !!S && !loadPref(TIPS_OFF_KEY);
+    if (S) $("teGuideChk").checked = guideOn;
+    // (the hints of the session panel: shown with the guide)
+    if (S && S.session && panelBuilt && panelGuideOn !== guideOn) renderSession();
+    var on = S && S.info && !S.viewer && !S.readOnly && guideOn;
+    var step = on ? nextStepOfReview() : null;
+    var sig = step ? step.html : "";
+    if (sig !== teNextSig) {
+      teNextSig = sig;
+      bar.style.display = step ? "" : "none";
+      bar.innerHTML = step ? '<b class="tnh">&#128129; Next step</b><div class="tnb">' + step.html + '</div>' +
+        '<span class="tnx" data-tn="hide" title="Do not show the next steps of the review (the Guide of the main page, checked again: shown again)">&times;</span>' : "";
+    }
+    teNextTarget = step ? step.target || null : null;
+    applyNextHighlight();
+    // (the filter of the list the step needs, ex. 🖼: its strip 'Who is who' has the button the step names; set once by review (the user
+    //  can choose another one after), after this drawing: it draws the list and this bar again)
+    if (step && step.filter && S.listFilter !== step.filter && !(S.guideFilters && S.guideFilters[step.filter])) {
+      (S.guideFilters = S.guideFilters || {})[step.filter] = true;
+      var my = S, f = step.filter;
+      setTimeout(function () { if (S === my && !S.session && !S.gapSession) setListFilter(f); }, 0);
+    }
+  }
+  /// The button to click: highlighted (again after each drawing of the panel above the list, see renderPass)
+  function applyNextHighlight() {
+    var te = $("te");
+    te.querySelectorAll(".tehl").forEach(function (el) { if (!teNextTarget || !el.matches(teNextTarget)) el.classList.remove("tehl"); });
+    if (teNextTarget) te.querySelectorAll(teNextTarget).forEach(function (el) { el.classList.add("tehl"); });
+  }
+  $("teNext").addEventListener("click", function (e) {
+    var a = e.target.getAttribute && e.target.getAttribute("data-tn");
+    if (a === "hide") { savePref(TIPS_OFF_KEY, "1"); teNextSig = null; renderNextBar(); }
+    else if (a === "ctx" && S) { delete contextLater[S.sceneName]; askSceneContext(); }
+  });
+
+  /// {OngoingContext} of the first line not given: none, empty, or still the example of the configuration (ex. "The scene takes place in...")
+  function contextToFill() {
+    var first = S && S.subs[0];
+    if (!first) return false;
+    var v = getMeta(first, "OngoingContext");
+    return v == null || v === "" || /(\.\.\.|…)$/.test(v) && /^the scene take/i.test(v);
+  }
+  /// The speakers of the scene not given yet: nobody in the list (the special ones, ex. Multiple, don't count; the names already written by
+  /// the AI do). Who is there at the start ({OngoingSpeakers} of the first line) is optional: not asked again for it.
+  /// Only with a 'Speakers' pass: it gives the name of the metadata.
+  function speakersToFill() {
+    return !!(S && S.spk && !S.speakers.some(function (sp) { return !toConfirm(sp.name); }));
+  }
+  /// When the review is opened (see open), with the guide: the scene to describe (its context, who is there), the first time (without the
+  /// guide: only from its properties)
+  function startReviewGuide() {
+    if (!S || S.viewer || S.readOnly || loadPref(TIPS_OFF_KEY)) return;
+    if ((contextToFill() || speakersToFill()) && !contextLater[S.sceneName]) askSceneContext();
+  }
+  /// 'About this scene': {OngoingContext} of the first line (the whole scene, until a later line changes it) and, with a 'Speakers' pass,
+  /// who is there at the start: the usual speakers control (its checkboxes: {OngoingSpeakers} of the first line, ＋: a new speaker; right
+  /// click: change), the first line selected meanwhile
+  function askSceneContext(then) {
+    var old = $("ctxDialog");
+    if (old) old.remove();
+    var current = getMeta(S.subs[0], "OngoingContext") || "";
+    if (S.spk && S.sel !== 0) select(0, true);
+    var dlg = document.createElement("div");
+    dlg.id = "ctxDialog"; dlg.className = "pkdlg";
+    // (the context: the text the user approved, keep it as is; the speakers: all the ones of the scene (the important part), who is there
+    //  at the start (their checkboxes): optional, only in their tooltip)
+    dlg.innerHTML = '<div class="pkbox"><div class="pkt">What\'s this scene about?</div>' +
+      '<div class="pkr">In a few words, for the AI.<br>' +
+        'It also gets the audio, images of the video and the lines before: nowadays, it understands the story by itself.<br>' +
+        'This is more about giving it a context that won\'t raise its internal censorship \'red flags\'.</div>' +
+      '<ul class="ctxtips"><li>A place and a situation, ex. <i>A convenience store, her first day at work</i>.</li>' +
+        '<li>To avoid the refusals of the AI: say that they are consenting adults (with their age), and write <i>woman</i>, not <i>girl</i>.</li>' +
+        '<li>A high school: make it clear that they are adults, ex. <i>a university</i>, or <i>he is 20 and repeats his last year</i>.</li></ul>' +
+      '<textarea class="ctxin" id="ctxText" rows="2" maxlength="400" placeholder="' + esc(current || "The scene takes place in...") + '">' +
+        esc(/(\.\.\.|…)$/.test(current) ? "" : current) + '</textarea>' +
+      (S.spk
+        ? '<div class="pkt" style="margin-top:6px">Who speaks in this scene?</div>' +
+          '<div class="pkr">Add each person who speaks, even someone who only shows up later. The scene\'s web page usually gives the women\'s names.</div>' +
+          '<div class="te-spkq" data-presentonly="1"></div>' +
+          hintHtml("tip", "Click &#65291; to add a person. Right-click a name to edit it.")
+        : '') +
+      '<div class="pkbtns"><button class="mini" id="ctxLater">Later</button><button class="mini primary" id="ctxSave">Save</button></div></div>';
+    // (in the editor, under its popups (the new speaker, its images): the speakers control works as in the Subtitle tab, see renderSpeakerBar)
+    dlg.style.zIndex = "67";
+    $("te").appendChild(dlg);
+    if (S.spk) renderSpeakerBar();
+    var done = function () { dlg.remove(); teNextSig = null; if (S) refreshStatus(); if (then) then(); };
+    var later = function () { contextLater[S.sceneName] = true; done(); };
+    var save = function () {
+      // (one line, no '{' '}': it's the value of a {Name:Value}; the speakers: already written by their checkboxes)
+      var v = $("ctxText").value.replace(/[{}]/g, "").replace(/\s*\n\s*/g, " ").trim();
+      if (!v) { if (contextToFill()) { later(); return; } done(); return; }
+      if (changeLines(0, function (x) { setMeta(x, "OngoingContext", v); }, true)) status("#1: {OngoingContext:" + v + "}.");
+      // (saved without any speaker (ex. their names not known): not asked again until the page is reloaded, the guide goes on)
+      if (speakersToFill()) contextLater[S.sceneName] = true;
+      done();
+    };
+    $("ctxSave").onclick = save;
+    $("ctxLater").onclick = later;
+    // The speakers control (its usual events are on the parts of the editor, not on this popup)
+    dlg.addEventListener("change", function (e) {
+      if (e.target.hasAttribute && e.target.hasAttribute("data-present") && e.target.closest(".te-spkq")) { e.target.blur(); togglePresent(e.target.getAttribute("data-present")); }
+    });
+    dlg.addEventListener("click", function (e) {
+      var t = e.target.closest ? e.target.closest(".te-spkq [data-speaker],.te-spkq [data-spkadd]") : null;
+      if (!t) return;
+      if (t.tagName === "BUTTON") t.blur();
+      if (t.hasAttribute("data-spkadd")) openSpeakerPopup(null, t);
+      // (only who is there: a name = its checkbox)
+      else togglePresent(t.getAttribute("data-speaker"));
+    });
+    dlg.addEventListener("keydown", function (e) {
+      e.stopPropagation();
+      if (e.key === "Escape") { e.preventDefault(); later(); }
+      else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); }
+    });
+    $("ctxText").focus();
+  }
   $("teHelp").addEventListener("click", function (e) {
     var k = e.target.getAttribute && e.target.getAttribute("data-key");
     if (k) { capturing = k; renderHelp(); return; }
     if (e.target.getAttribute && e.target.getAttribute("data-reset")) { savePref("fstTimingKeys", null); loadKeys(); renderHelp(); return; }
   });
-  $("teCloseBtn").onclick = close;
   showTab(null);
   // (after a choice, the keys go to the editor again, not to the list)
   $("teFile").onchange = function () {

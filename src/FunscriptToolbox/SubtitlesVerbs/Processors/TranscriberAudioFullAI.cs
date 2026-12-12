@@ -51,7 +51,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             "the audio encoded: ~38 MB for 15 minutes). The chunks are then planned in advance, each one starting 20 s before the zone it keeps (a subtitle " +
             "already kept by the chunk before is left out). null: one chunk at a time, each one starting where the subtitles kept by the previous one end.",
             Advice = "Batches: fewer waits in the queue of the engine (a 2-hour scene: 4 batches of 2 chunks at 95 MB, instead of 8 requests one after the other). " +
-                "Needs an engine that sends a batch (Google with UseBatchMode).")]
+                "Needs an engine that sends a batch (Google with UseBatchMode); another engine: the same chunks, sent one by one.")]
         [JsonProperty(Order = 22)]
         public double? BatchMaxMBSize { get; set; }
 
@@ -179,8 +179,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                         requestNumber++,
                         chunkTiming,
                         binaryDataExtractors));
-                // A pause asked while the chunk was being prepared: it waits here, before the request is sent.
-                context.PauseIfClosing();
+                // A pause asked while the chunk was being prepared: it waits here, before the request is sent. Also "Spending $ allowed" unchecked.
+                context.PauseIfClosing(this.Engine);
                 var response = SendRequests(context, new[] { request }, chunkName, out isStopAfterRequested)[0];
                 AddChunkInfoToCost(response, chunkTiming);
                 var chunkItems = context.RunStep("Read the response", _ => HandleResponse(context, transcription, response, chunkStartTime, chunkEndTime));
@@ -329,7 +329,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             var maxBytes = (long)(this.BatchMaxMBSize.Value * MB);
             var keepFrom = jobState.KeepFrom ?? jobState.NextStartTime;
             var chunks = PlanChunks(jobState.NextStartTime, fullPcmAudio.EndTime, this.MaxChunkDuration);
-            context.WriteInfo($"{chunks.Count} chunk(s) planned, sent in batches of at most {this.BatchMaxMBSize:0.#} MB.");
+            // (an engine that sends one request by call, ex. Google without UseBatchMode: the same chunks, one by call; was 'Multiple requests
+            //  in IndependentMode are only supported when UseBatchMode is true' after the first chunk)
+            var oneByCall = !this.Engine.CanSendSeveralRequests;
+            context.WriteInfo(oneByCall
+                ? $"{chunks.Count} chunk(s) planned, sent one by one (the engine doesn't send batches: BatchMaxMBSize is not used)."
+                : $"{chunks.Count} chunk(s) planned, sent in batches of at most {this.BatchMaxMBSize:0.#} MB.");
 
             var index = 0;
             var isStopAfterRequested = false;
@@ -352,17 +357,17 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                         var chunk = chunks[index + batch.Count];
                         var request = CreateRequestForFullAudio(context, processStartTime, index + batch.Count + 1, chunk.Timing, binaryDataExtractors);
                         var size = request.SystemParts.Concat(request.UserParts).Sum(p => p.EstimatedRequestBytes);
-                        if (size > maxBytes)
+                        if (size > maxBytes && !oneByCall)
                             throw new Exception($"'{this.Id}': one chunk is {size / MB:0.0} MB, more than BatchMaxMBSize ({this.BatchMaxMBSize:0.#} MB): lower MaxChunkDuration or raise BatchMaxMBSize.");
-                        if (batch.Count > 0 && batchBytes + size > maxBytes)
+                        if (batch.Count > 0 && (oneByCall || batchBytes + size > maxBytes))
                             break;
                         batchBytes += size;
                         batch.Add((chunk, request));
                     }
                     context.WriteInfo($"  {batch.Count} chunk(s), {batchBytes / MB:0.0} MB.");
                 });
-                // A pause asked while the batch was being prepared: it waits here, before it's sent.
-                context.PauseIfClosing();
+                // A pause asked while the batch was being prepared: it waits here, before it's sent. Also "Spending $ allowed" unchecked.
+                context.PauseIfClosing(this.Engine);
 
                 var first = batch[0].Chunk;
                 var last = batch[batch.Count - 1].Chunk;

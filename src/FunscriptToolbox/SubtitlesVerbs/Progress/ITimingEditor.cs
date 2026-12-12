@@ -76,6 +76,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// null when there is none (then only the audio can be played).
         /// </summary>
         string GetVideoPath(int partIndex, bool original);
+
+        /// <summary>
+        /// The screenshot the AI gets for a reference node with this metadata (ex. "VisualTraining", MetadataForTraining of a screenshot
+        /// extractor) from start to end (in the middle, from the original video, with its filter: ex. the projection of a VR video): JPEG.
+        /// </summary>
+        byte[] GetTrainingImage(string metadataName, TimeSpan start, TimeSpan end);
     }
 
     /// <summary>A subtitle, as sent by the page (times in ms, in the time of the whole scene; the lines as they are in the file).</summary>
@@ -113,6 +119,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         public string Alias { get; set; }
         /// <summary>An image of the speaker (a part of a frame of the video), only shown in the editor: a data URL (JPEG / PNG), or null.</summary>
         public string Image { get; set; }
+        /// <summary>The AI doesn't need to recognize this speaker (ex. a waiter): no VisualTraining / AudioTraining asked for it.</summary>
+        public bool NoIdentification { get; set; }
     }
 
     /// <summary>An error of the timing editor that is shown to the user as is (ex. "The scene is not loaded yet.").</summary>

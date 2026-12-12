@@ -512,7 +512,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         }
 
         /// <summary>The enabled screenshot extractors of a worker (its 'Options' of AI worker), or nothing.</summary>
-        private static BinaryDataExtractorImage[] GetImageExtractors(SubtitleWorker worker)
+        internal static BinaryDataExtractorImage[] GetImageExtractors(SubtitleWorker worker)
         {
             var options = worker.GetType().GetProperty("Options", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
                 ?.GetValue(worker) as AIOptions;

@@ -1,5 +1,7 @@
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -342,18 +344,74 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             }
         }
 
-        public string GetPauseAtSafePointReason(int? sceneNodeId)
+        public string GetPauseAtSafePointReason(int? sceneNodeId, bool beforePaidRequest = false)
         {
             var reason = PauseAtSafePointReason;
-            if (reason != null || sceneNodeId == null)
+            if (reason != null)
                 return reason;
             lock (this.Gate)
             {
-                if (r_removedSceneIds.Contains(sceneNodeId.Value))
-                    return "removed from the list: not on disk anymore at this place (moved or deleted)";
-                return m_nodesById.TryGetValue(sceneNodeId.Value, out var node) && r_pausedScenes.Contains(node.Name)
-                    ? "on hold: 'Pause scene', saved in its .wipsubtitles (click on 'Resume scene' to continue)"
-                    : null;
+                if (sceneNodeId != null)
+                {
+                    if (r_removedSceneIds.Contains(sceneNodeId.Value))
+                        return "removed from the list: not on disk anymore at this place (moved or deleted)";
+                    if (m_nodesById.TryGetValue(sceneNodeId.Value, out var node) && r_pausedScenes.Contains(node.Name))
+                        return "on hold ('Pause scene', or a scene made by an older version), saved in its .wipsubtitles: click on 'Resume scene' to continue";
+                }
+                return beforePaidRequest && IsSpendingPaused ? SpendingPausedReason : null;
+            }
+        }
+
+        /// <summary>The reason of a scene waiting before a paid AI request ("Spending $ allowed" unchecked): the page knows it by its start ('$').</summary>
+        public const string SpendingPausedReason = "$: paid AI request, waiting until you check \"Spending $ allowed\" (top bar)";
+
+        /// <summary>
+        /// "Spending $ allowed" unchecked (top bar): the paid AI requests are not sent, the scenes wait just before them (the free work goes on:
+        /// the audio, Whisper, the screenshots, the preparation of the requests, a local AI); the ones already sent finish. Unchecked by default
+        /// (also for a new user), saved in SpendingStateFile (a restart or an update never starts to spend by surprise).
+        /// </summary>
+        public bool IsSpendingPaused { get; private set; } = true;
+
+        /// <summary>The file where "Spending $ allowed" is saved (next to the main configuration). Missing: unchecked.</summary>
+        public string SpendingStateFile { get; set; }
+
+        /// <summary>Reads "Spending $ allowed" from SpendingStateFile (missing: unchecked; unreadable: unchecked, and the error is shown).</summary>
+        internal void LoadSpendingState()
+        {
+            if (SpendingStateFile == null || !File.Exists(SpendingStateFile))
+                return;
+            try
+            {
+                var json = JObject.Parse(File.ReadAllText(SpendingStateFile));
+                IsSpendingPaused = json.Value<bool?>("SpendingAllowed") != true;
+            }
+            catch (Exception ex)
+            {
+                IsSpendingPaused = true;
+                WriteError($"Can't read '{SpendingStateFile}' (\"Spending $ allowed\" stays unchecked): {ex.Message}");
+            }
+        }
+
+        /// <summary>"Spending $ allowed" checked / unchecked in the page, saved right away.</summary>
+        internal void SetSpendingPaused(bool isPaused)
+        {
+            lock (this.Gate)
+            {
+                if (IsSpendingPaused == isPaused)
+                    return;
+                IsSpendingPaused = isPaused;
+                Touch();
+                if (SpendingStateFile != null)
+                {
+                    try
+                    {
+                        File.WriteAllText(SpendingStateFile, new JObject { ["SpendingAllowed"] = !isPaused }.ToString() + Environment.NewLine);
+                    }
+                    catch (Exception ex)
+                    {
+                        WriteError($"Can't save \"Spending $ allowed\" in '{SpendingStateFile}': {ex.Message}");
+                    }
+                }
             }
         }
 
@@ -739,6 +797,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     canClose = AllowCloseFromPage,
                     server = IsServer,
                     pausedAll = IsPausedAll,
+                    // ("Spending $ allowed" unchecked: the paid AI requests wait, see SpendingPausedReason)
+                    spendingPaused = IsSpendingPaused,
                     pausedScenes = r_pausedScenes.ToArray(),
                     // (the scenes whose 'Reload' waits for their next safe point, ex. the response of an AI request: '↻ reload pending')
                     reloadPending = r_restartSceneIds.ToArray(),

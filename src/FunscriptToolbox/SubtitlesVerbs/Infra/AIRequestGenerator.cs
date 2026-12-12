@@ -92,8 +92,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             SubtitleGeneratorContext context,
             ref int requestNumber,
             AIResponse[] lastResponsesReceived,
-            BinaryDataExtractorCachedCollection binaryDataExtractors = null)
+            BinaryDataExtractorCachedCollection binaryDataExtractors = null,
+            bool engineSendsOneByCall = false)
         {
+            // (an engine that sends one request by call, ex. Google without UseBatchMode: one request at a time, whatever MaximumRequestsInBatch;
+            //  was 'Multiple requests in IndependentMode are only supported when UseBatchMode is true')
+            var maximumRequests = engineSendsOneByCall ? 1 : r_options.MaximumRequestsInBatch;
             var lastResponse = lastResponsesReceived?.LastOrDefault();
 
             var (allItems, itemsToDo, itemsAlreadyDone, itemsForTraining) = this.AnalyzeItemsState();
@@ -392,7 +396,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     r_options.MetadataAlwaysProduced,
                     $"Items {startItemNumber} to {endItemNumber} out of {totalItemsCount}"));
 
-            } while (requests.Count < r_options.MaximumRequestsInBatch);
+            } while (requests.Count < maximumRequests);
 
             return requests.ToArray();
         }

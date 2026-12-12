@@ -350,8 +350,11 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 UseWhisperPath = setup.UseWhisperPath,
                 CheckWhisper = setup.CheckWhisper,
                 DownloadWhisper = setup.DownloadWhisper,
-                ConfigFiles = new Infra.ConfigFileFixer(r_options.ConfigPath)
+                ConfigFiles = new Infra.ConfigFileFixer(r_options.ConfigPath),
+                // ("Spending $ allowed", saved next to the main configuration, ex. '_FSTB-SubtitleGenerator.state.json')
+                SpendingStateFile = Path.ChangeExtension(r_options.ConfigPath, ".state.json")
             };
+            webOutput.LoadSpendingState();
             IUserOutput output = webOutput;
             // A new version of FunscriptToolbox: looked for at the start, then every day. '⬆ <version>' in the page: downloaded, installed
             // once nothing runs (the scenes pause at their next safe point, like 'Close'), and the application started again (see
@@ -1342,7 +1345,9 @@ namespace FunscriptToolbox.SubtitlesVerbs
         {
             var fullPath = Path.GetFullPath(videoSequence.ContainerFullPath);
             var configFolder = Path.GetDirectoryName(Path.GetFullPath(r_options.ConfigPath));
-            var relativePath = Path.GetRelativePath(configFolder, fullPath);
+            // (with '\' on every system: the patterns are written for it, ex. '^(?<Type>[^\\]+)\\'; on Linux / macOS / Docker the path has
+            //  '/', and nothing matched: no Type, so no priority by workflow)
+            var relativePath = Path.GetRelativePath(configFolder, fullPath).Replace(Path.DirectorySeparatorChar, '\\');
             var fileName = Path.GetFileNameWithoutExtension(fullPath);
             var metadata = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["FileName"] = fileName };
             var info = new RootNodeInfo { ShortName = fileName, Metadata = metadata };
@@ -1531,6 +1536,9 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     foreach (var warning in config.ChoiceWarnings)
                         context.WriteInfo($"Choice: {warning}", ConsoleColor.Yellow);
 
+                    // Two tracks with the same id that a step makes or reads: stopped (the others are kept as they are, see ThrowIfAmbiguousIds)
+                    wipsub.ThrowIfAmbiguousIds(config.Workers);
+
                     // The steps renamed in 3.3 (ex. 'full-ai' => 'transcription-from-ai'): their work kept under the new id
                     var renamedIds = wipsub.RenameOldTrackIds(config.Workers);
                     if (renamedIds.Count > 0)
@@ -1546,6 +1554,17 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         context.WriteInfo($"{nbRemoved} old copy(ies) under the name given by a choice ({string.Join(", ", aliasIds)}) removed from the .wipsubtitles.");
                     context.ChangeCurrentFile(config, wipsub);
                     UpdateWipSubFileIfNeeded(context);
+
+                    // A scene made by 3.2 or before, loaded for the first time by this version: on hold, its new steps don't start by themselves
+                    // (ex. the AI of the new workflow); it pauses before the first step that has something to do. None (ex. a FINISHED scene):
+                    // the hold is removed at the end (see ReleaseHoldIfNothingDone).
+                    if (wipsub.WasMadeBy32OrBefore && !wipsub.IsOnHold && context.SceneNodeId != null)
+                    {
+                        wipsub.IsOnHold = true;
+                        wipsub.Save();
+                        context.ReleaseHoldIfNothingDone = true;
+                        context.WriteInfo("Made by an older version (3.2 or before): on hold, it pauses before its first step that has something to do. 'Resume scene' continues.", ConsoleColor.Yellow);
+                    }
 
                     // 'Pause scene' is remembered in the .wipsubtitles (on hold): paused again, it waits at its first safe point.
                     // (paused before its .wipsubtitles was loaded, ex. just after a 'Retry': saved now)
@@ -1599,9 +1618,8 @@ namespace FunscriptToolbox.SubtitlesVerbs
 
                     foreach (var worker in context.Config.Workers)
                     {
-                        // (safe point between two workers: when the application is closing, the next worker is not started)
-                        if (worker.Enabled && worker.IsTask)
-                            context.PauseIfClosing();
+                        // (the safe point between two workers ('Close', 'Pause all', 'Pause scene'): in the worker, just before it does
+                        //  something (a step already done doesn't stop the scene), see SubtitleWorker.PauseBeforeWork)
                         // (to be started again ('Redo this step'): no other worker, not even the ones that are not a task)
                         context.ThrowIfRestartRequested();
                         worker.Execute(context);
@@ -1617,6 +1635,16 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     // (the steps still running in the background, ex. the video processing: the scene is running until they're done)
                     if (context.SceneStoppedForChoice == null)
                         context.WaitForBackgroundRuns(null);
+
+                    // (put on hold because it was made by an older version, but no step had something to do: nothing to wait for)
+                    if (context.ReleaseHoldIfNothingDone && context.SceneStoppedForChoice == null && !context.HasWaitedAtSafePoint
+                        && context.SceneNodeId is int heldSceneNodeId && context.Output.IsScenePaused(heldSceneNodeId))
+                    {
+                        context.WIP.IsOnHold = false;
+                        context.SaveWip();
+                        context.Output.SetScenePaused(heldSceneNodeId, false);
+                        context.WriteInfo("No step had something to do: not on hold anymore.");
+                    }
                 }
 
                 context.WriteInfo($"Finished in {watchGlobal.Elapsed}.");

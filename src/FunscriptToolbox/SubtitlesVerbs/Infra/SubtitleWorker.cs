@@ -111,6 +111,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 var choiceWithPlaceholder = Processors.Choice.FindNotChosen(context.Config, inputIds);
                 if (choiceWithPlaceholder != null)
                 {
+                    PauseBeforeWork(context);
                     BlockForChoice(context, node, choiceWithPlaceholder);
                     return false;
                 }
@@ -137,6 +138,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             string reasonNeedsToRun = null;
             var wasFinished = IsFinished(context);
             var needsToRun = !wasFinished;
+            var isRefreshOnly = false;
             if (wasFinished)
             {
                 if (HasChangedSinceLastRun(context, out reasonNeedsToRun))
@@ -146,10 +148,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 else if (this.CanBeUpdated)
                 {
                     needsToRun = true;
+                    isRefreshOnly = true;
                     reasonNeedsToRun = "worker is updatable";
                     node.MarkAsRefreshOnly();
                 }
             }
+
+            // (only a refresh, ex. an output written again: quick, the scene doesn't stop for it)
+            if (needsToRun && !isRefreshOnly)
+                PauseBeforeWork(context);
 
             // A value of its configuration still to set (a hint of the installation, ex. "[TOREPLACE-WITH-PathToPurfview]\..."), when
             // the step has to run (a step already done doesn't need it): blocked, the user is asked to set it ('needs you')
@@ -205,6 +212,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             }
             return false;
         }
+
+        /// <summary>
+        /// The safe point between two steps ('Close', 'Pause all', 'Pause scene'), just before a step that has something to do (a step already
+        /// done doesn't stop the scene): the scene waits here, on the line of this step (the page shows the step it's paused before).
+        /// </summary>
+        private static void PauseBeforeWork(SubtitleGeneratorContext context) => context.PauseIfClosing();
 
         /// <summary>The work of the step, with what it tells at the end (finished, stopped, an error...): on the scene, or in the background.</summary>
         private void DoWorkAndReport(SubtitleGeneratorContext context, ITaskNode node)

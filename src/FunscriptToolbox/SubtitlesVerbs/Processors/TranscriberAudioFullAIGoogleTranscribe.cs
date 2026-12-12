@@ -846,10 +846,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                 while (true)
                 {
                     // (not after an error or a 'Stop after this request': the ones running end, the others are not sent)
-                    while (error == null && !isStopAfterRequested && running.Count < this.MaxParallelRequests && nextIndex < toSend.Count)
+                    // ("Spending $ allowed" unchecked meanwhile (or a pause): no new one; once the ones running are done, it waits below)
+                    while (error == null && !isStopAfterRequested && running.Count < this.MaxParallelRequests && nextIndex < toSend.Count
+                        && (running.Count == 0 || context.Output.GetPauseAtSafePointReason(context.SceneNodeId, beforePaidRequest: !this.Engine.IsFree) == null))
                     {
                         if (running.Count == 0)
-                            context.PauseIfClosing();
+                            context.PauseIfClosing(this.Engine);
                         // (the audio of the request: made when it's sent, not all of them in advance)
                         var todo = toSend[nextIndex++];
                         var request = PrepareRequest(todo);

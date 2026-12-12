@@ -452,6 +452,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     var ok = r_output.SetLockPausedByUser(Uri.UnescapeDataString(path.Substring("/api/lockpause/".Length)), context.Request.QueryString["paused"] == "1");
                     WriteResponse(context, ok ? 200 : 404, "text/plain", ok ? "OK" : "Unknown lock, or one that can't be paused.");
                 }
+                else if (method == "POST" && path == "/api/spending")
+                {
+                    // "Spending $ allowed" unchecked / checked: /api/spending?paused=1|0 (saved, see WebUiOutput.SpendingStateFile)
+                    r_output.SetSpendingPaused(context.Request.QueryString["paused"] == "1");
+                    WriteResponse(context, 200, "text/plain", "OK");
+                }
                 else if (method == "POST" && (path == "/api/pause" || path == "/api/resume"))
                 {
                     // 'Pause all' / 'Resume all': the scenes pause at their next safe point, the application stays open
@@ -788,6 +794,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     Array.Copy(pcm, start, bytes, header.Length, length);
                     context.Response.Headers["Cache-Control"] = "max-age=60";
                     WriteBytes(context, 200, "audio/wav", bytes);
+                }
+                else if (method == "GET" && what == "trainingimage.jpg")
+                {
+                    // (the screenshot of a reference node, ex. VisualTraining: as the AI gets it)
+                    var image = editor.GetTrainingImage(q["meta"], Seconds("s"), Seconds("e"));
+                    context.Response.Headers["Cache-Control"] = "no-store";
+                    WriteBytes(context, 200, "image/jpeg", image);
                 }
                 else if (method == "GET" && what == "video")
                 {

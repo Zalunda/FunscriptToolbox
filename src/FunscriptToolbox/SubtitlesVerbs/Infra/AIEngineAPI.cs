@@ -72,6 +72,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         [JsonProperty(Order = 19)]
         public bool UseLocalResourceLock { get; set; } = false;
 
+        /// <summary>(see AIEngine.IsFree) An engine on this computer (UseLocalResourceLock), like the 'Stop' of its requests without warning.</summary>
+        internal override bool IsFree => this.UseLocalResourceLock;
+
         protected IDisposable AcquireLocalResourceLockIfNeeded(SubtitleGeneratorContext context)
         {
             return this.UseLocalResourceLock

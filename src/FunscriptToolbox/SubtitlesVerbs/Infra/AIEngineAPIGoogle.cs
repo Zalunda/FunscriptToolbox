@@ -83,6 +83,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
         protected override double CostSaving => UseBatchMode ? UseBatchModeSaving : 1.0;
         public override string EngineIdentifier => base.EngineIdentifier + (UseBatchMode ? "+Batch" : "+Stream");
+        internal override bool CanSendSeveralRequests => this.UseBatchMode;
 
         public override AIResponse[] Execute(
             SubtitleGeneratorContext context,

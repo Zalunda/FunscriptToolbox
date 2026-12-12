@@ -93,16 +93,8 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 // (saved in the same format until the configuration says otherwise, see SetCompression)
                 content.IsCompressed = IsCompressedFile(fullpath);
 
-                // (one list now: an id can't be used twice, ex. a transcription and a translation with the same id in a 2.x file)
-                var duplicates = content.Tracks.GroupBy(t => t.Id).Where(g => g.Count() > 1).Select(g => g.Key).ToArray();
-                if (duplicates.Length > 0)
-                {
-                    throw new Exception(
-                        $"File '{Path.GetFileName(fullpath)}': these ids are used by more than one track: {string.Join(", ", duplicates.Select(d => $"'{d}'"))} " +
-                        "(ex. a transcription and a translation with the same id, before 3.3). Rename one of them in the file (ex. '<id>-OLD').");
-                }
-
                 // (read in the current format, ex. the 2 lists of a 2.x file merged in 'Tracks': saved in the current format)
+                content.WasMadeBy32OrBefore = content.FormatVersion?.StartsWith("2.", StringComparison.Ordinal) == true;
                 content.UpdateFormatVersion();
                 return content;
             }
@@ -191,6 +183,13 @@ namespace FunscriptToolbox.SubtitlesVerbs
         [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
         public bool IsOnHold { get; set; }
 
+        /// <summary>
+        /// Read from a 2.x file (last saved by 3.2 or before; 3.0 came with 4.0.0): loaded for the first time by this version. Not saved
+        /// (the file is saved in the current format).
+        /// </summary>
+        [JsonIgnore]
+        public bool WasMadeBy32OrBefore { get; private set; }
+
         public TimelineMap TimelineMap { get; set; }
         public List<AudioExtraction> AudioExtractions { get; set; }
 
@@ -203,7 +202,55 @@ namespace FunscriptToolbox.SubtitlesVerbs
 
         /// <summary>(read only, see LegacyTranscriptions)</summary>
         [JsonProperty("Translations")]
-        private List<Track> LegacyTranslations { set => this.Tracks.AddRange(value ?? new List<Track>()); }
+        private List<Track> LegacyTranslations
+        {
+            set
+            {
+                this.Tracks.AddRange(value ?? new List<Track>());
+                r_legacyTranslations.AddRange(value ?? new List<Track>());
+            }
+        }
+
+        /// <summary>(the tracks read from 'Translations' of a 2.x file: only to say where a duplicate id comes from, see ThrowIfAmbiguousIds)</summary>
+        private readonly List<Track> r_legacyTranslations = new List<Track>();
+
+        /// <summary>
+        /// One list now: two tracks with the same id (ex. a transcription and a translation with the same id in a 2.x file, or a track
+        /// renamed '&lt;id&gt;-OLD' twice) are ambiguous only for a step of the configuration that makes or reads that id (enabled or not):
+        /// stopped then (the first one would be taken, maybe the wrong one). The others are kept as they are (nothing uses them; a
+        /// lookup takes the first one, like before).
+        /// </summary>
+        public void ThrowIfAmbiguousIds(IEnumerable<SubtitleWorker> workers)
+        {
+            var usedIds = new HashSet<string>(
+                workers.SelectMany(w => w.GetDataFlow().Outputs.Concat(w.GetDataFlow().Inputs))
+                    .Where(d => d.Id != null && (d.Kind == DataKind.Track || d.Kind == DataKind.Sources))
+                    .SelectMany(d => d.Id.Split(',').Select(id => id.Trim())),
+                StringComparer.Ordinal);
+            var ambiguous = this.Tracks
+                .GroupBy(t => t.Id, StringComparer.Ordinal)
+                .Where(g => g.Count() > 1 && usedIds.Contains(g.Key))
+                .Select(g =>
+                {
+                    var nbTranslations = g.Count(t => r_legacyTranslations.Any(x => ReferenceEquals(x, t)));
+                    var nbTranscriptions = g.Count() - nbTranslations;
+                    var what = r_legacyTranslations.Count == 0 && nbTranslations == 0
+                        ? $"{g.Count()} tracks"
+                        : string.Join(" and ", new[]
+                            {
+                                nbTranscriptions == 0 ? null : nbTranscriptions == 1 ? "a transcription" : $"{nbTranscriptions} transcriptions",
+                                nbTranslations == 0 ? null : nbTranslations == 1 ? "a translation" : $"{nbTranslations} translations"
+                            }.Where(s => s != null));
+                    return $"'{g.Key}' ({what})";
+                })
+                .ToArray();
+            if (ambiguous.Length > 0)
+            {
+                throw new Exception(
+                    $"File '{Path.GetFileName(this.OriginalFilePath)}': these ids, used by a step of the configuration, are given to more than one track: " +
+                    $"{string.Join(", ", ambiguous)}. Rename the ones not to use in the file (ex. '<id>-OLD', a different name for each).");
+            }
+        }
 
         public VirtualSubtitleFile CreateVirtualSubtitleFile()
         {

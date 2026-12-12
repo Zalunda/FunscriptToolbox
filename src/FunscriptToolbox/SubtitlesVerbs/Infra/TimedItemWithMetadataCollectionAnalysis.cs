@@ -56,12 +56,32 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 return found;
             }
 
+            // (enumerated once: it's read for each block)
+            var timingList = timings as IReadOnlyList<ITiming> ?? timings.ToArray();
+
+            // An item with exactly the times of a timing is that line (ex. the timings and the text from the same step, like the review of
+            // the preparer): it goes only to it, never spread on the timings around it. Otherwise a very long item (ex. a line of 16 minutes
+            // from the transcriber) gave its text, its [REVIEW:...] lines and its traces to every short line it covers.
+            var timingBySpan = new Dictionary<(TimeSpan, TimeSpan), ITiming>();
+            foreach (var timing in timingList)
+            {
+                timingBySpan.TryAdd((timing.StartTime, timing.EndTime), timing);
+            }
+
             foreach (var item in container.GetItems())
             {
+                var itemText = (container.MetadataAlwaysProduced == null ? null : item.Metadata.Get(container.MetadataAlwaysProduced)) ?? new string('.', 15);
+                if (timingBySpan.TryGetValue((item.StartTime, item.EndTime), out var sameTiming))
+                {
+                    var sameMatch = GetOrAddMatch(item, sameTiming);
+                    sameMatch.Blocks.AddRange(SplitEvenly(item, itemText));
+                    continue;
+                }
+
                 bool lastBlockWasException = false;
 
                 // (the text of the item spread evenly over its duration: the items don't keep the times of their words)
-                foreach (var block in SplitEvenly(item, (container.MetadataAlwaysProduced == null ? null : item.Metadata.Get(container.MetadataAlwaysProduced)) ?? new string('.', 15)))
+                foreach (var block in SplitEvenly(item, itemText))
                 {
                     // Check if this is a special case that should follow previous block
                     bool isSpecialCase = block.Text.EndsWith("...") ||

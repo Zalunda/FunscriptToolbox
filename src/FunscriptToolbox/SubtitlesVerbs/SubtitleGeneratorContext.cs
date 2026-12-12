@@ -130,22 +130,33 @@ namespace FunscriptToolbox.SubtitlesVerbs
         /// <summary>The node of the scene in the web UI: for 'Pause scene'.</summary>
         public int? SceneNodeId { get; set; }
 
-        internal void PauseIfClosing()
+        /// <summary>Put on hold at its load because it was made by an older version: the hold is removed if no step had something to do.</summary>
+        internal bool ReleaseHoldIfNothingDone { get; set; }
+
+        /// <summary>The scene of this context waited at a safe point (paused) at least once.</summary>
+        internal bool HasWaitedAtSafePoint { get; private set; }
+
+        /// <param name="engineOfNextRequest">Given just before an AI request is sent: a paid one (see AIEngine.IsFree) also waits while the
+        /// user hasn't checked "Spending $ allowed".</param>
+        internal void PauseIfClosing(AIEngine engineOfNextRequest = null)
         {
+            var beforePaidRequest = engineOfNextRequest != null && !engineOfNextRequest.IsFree;
+
             // (a step running in the background: its own safe point, see BackgroundRun)
             if (rs_currentBackgroundRun.Value is BackgroundRun run)
             {
-                PauseBackgroundAtSafePoint(run);
+                PauseBackgroundAtSafePoint(run, beforePaidRequest);
                 return;
             }
 
             // ('Redo this step' while the scene runs or is on hold: it ends here, at a safe point, to be started again)
             ThrowIfRestartRequested();
             SaveIfRequestedByBackground();
-            var reason = this.Output.GetPauseAtSafePointReason(this.SceneNodeId);
+            var reason = this.Output.GetPauseAtSafePointReason(this.SceneNodeId, beforePaidRequest);
             if (reason == null)
                 return;
 
+            this.HasWaitedAtSafePoint = true;
             var node = TaskScope.Current;
             node.SetState(TaskState.WaitingForLock, reason);
             // (the scene is counted as paused for 'Close' once its steps in the background are at a safe point too, ex. between two
@@ -154,7 +165,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
             try
             {
                 string currentReason;
-                while ((currentReason = this.Output.GetPauseAtSafePointReason(this.SceneNodeId)) != null)
+                while ((currentReason = this.Output.GetPauseAtSafePointReason(this.SceneNodeId, beforePaidRequest)) != null)
                 {
                     ThrowIfRestartRequested();
                     SaveIfRequestedByBackground();
@@ -350,20 +361,20 @@ namespace FunscriptToolbox.SubtitlesVerbs
         }
 
         /// <summary>A safe point of a step in the background: paused there like the scene ('Pause scene', 'Close'...), not counted on its own for 'Close'.</summary>
-        private void PauseBackgroundAtSafePoint(BackgroundRun run)
+        private void PauseBackgroundAtSafePoint(BackgroundRun run, bool beforePaidRequest)
         {
             // (the scene ended: OperationCanceledException; a 'Reload': SceneRestartException, see SubtitleWorker)
             if (run.IsCancelRequested)
                 throw new OperationCanceledException("The scene ends: the step in the background is stopped.");
             ThrowIfRestartRequested();
-            var reason = this.Output.GetPauseAtSafePointReason(this.SceneNodeId);
+            var reason = this.Output.GetPauseAtSafePointReason(this.SceneNodeId, beforePaidRequest);
             if (reason == null)
                 return;
             run.IsAtSafePoint = true;
             try
             {
                 string shown = null;
-                while ((reason = this.Output.GetPauseAtSafePointReason(this.SceneNodeId)) != null)
+                while ((reason = this.Output.GetPauseAtSafePointReason(this.SceneNodeId, beforePaidRequest)) != null)
                 {
                     if (run.IsCancelRequested)
                         throw new OperationCanceledException("The scene ends: the step in the background is stopped.");

@@ -27,7 +27,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         public BinaryDataExtractor[] BinaryDataExtractors { get; set; }
 
         [ConfigDoc("How many requests are prepared and sent together (ex. in one batch of the provider). More than 1 needs NbContextItems = 0 / null " +
-            "(a request can't have the answers of the one before it as context).")]
+            "(a request can't have the answers of the one before it as context), and an engine that sends a batch (Google with UseBatchMode; another engine: " +
+            "one at a time).")]
         [JsonProperty(Order = 9)]
         public int MaximumRequestsInBatch { get; set; } = 1;
 

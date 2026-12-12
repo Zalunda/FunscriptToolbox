@@ -38,8 +38,7 @@
     },
     {
       "Id": "review-choice",
-      "Enabled": true,
-      "Selected": "editor"
+      "Enabled": true
     },
     {
       "Id": "video-decoder-choice",

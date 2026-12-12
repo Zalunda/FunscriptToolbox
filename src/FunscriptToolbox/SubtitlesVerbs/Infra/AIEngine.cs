@@ -29,6 +29,18 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             AIRequest[] requests);
 
         /// <summary>
+        /// Several requests can be sent in one call of Execute (a batch, ex. Google with UseBatchMode). false: one request by call (several:
+        /// NotSupportedException), ex. a step that groups its requests sends them one by one instead (see TranscriberAudioFullAI).
+        /// </summary>
+        internal virtual bool CanSendSeveralRequests => false;
+
+        /// <summary>
+        /// Its requests cost nothing (an engine on this computer): sent even when "Spending $ allowed" is unchecked (see
+        /// SubtitleGeneratorContext.PauseIfClosing). false: a paid request, it waits until the user allows them.
+        /// </summary>
+        internal virtual bool IsFree => false;
+
+        /// <summary>
         /// Called by a step at the start of its work, before it prepares its requests (screenshots, audio clips...): NeedsUserException
         /// when it already knows that no request can be sent (ex. no API key), so the user is asked first; once answered, the step starts
         /// again without having prepared anything for nothing. The same checks are done again when a request is sent (see Execute).

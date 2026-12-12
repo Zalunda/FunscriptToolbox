@@ -88,7 +88,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
         [JsonProperty(Order = 2)]
         public bool CompressWorkInProgressFile { get; set; } = false;
 
-        [ConfigDoc("Regular expressions on the path of the video / .vseq, relative to the folder of the main configuration (ex. 'ManualHQWorkflow-G4\\3DSVR-1072\\3DSVR-1072- - ....vseq'). " +
+        [ConfigDoc("Regular expressions on the path of the video / .vseq, relative to the folder of the main configuration (ex. 'ManualHQWorkflow-G4\\3DSVR-1072\\3DSVR-1072- - ....vseq'), always with '\\' (also on Linux / macOS / Docker). " +
             "Their named groups '(?<Name>...)' become metadata of the scene, used by SceneDisplayName and GlobalShared.ScenePriorities.\n" +
             "All the patterns are tried, in order: for each metadata, the first pattern that finds it wins (the next ones are fallbacks). 'FileName' (the name without extension) always exists.",
             Advice = "In the file, '\\' must be doubled ('\\\\'). Test a new pattern on a few scenes: the web UI shows the file name (with an error) when a required metadata is not found.")]

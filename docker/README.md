@@ -109,3 +109,36 @@ From the root of the repository:
 ```
 docker build -f docker/Dockerfile -t funscripttoolbox .
 ```
+
+## Test a build on another machine
+
+To try a version that is not released yet on another machine (ex. a server), without GitHub: build the image here, save it in the
+folder of `docker-compose.yml` on that machine (ex. a shared drive), and load it there.
+
+1. Here, from the root of the repository (the working copy, uncommitted changes included):
+
+   ```
+   powershell -NoProfile -ExecutionPolicy Bypass -File docker\build-test-image.ps1 -Destination "<the folder of docker-compose.yml>"
+   ```
+
+   It builds the image `funscripttoolbox:local` (its version: `git describe --tags --long`, ex. `4.0.1-1-g0c4f069`, shown next to
+   the title of the web page; never just `4.0.1`, even on the commit of a release) and writes `funscripttoolbox-local.tar.gz` in that folder (the previous one is replaced only at the end).
+
+2. On the other machine, next to `docker-compose.yml`, a file `docker-compose.local.yml` that uses that image instead of the one of
+   GitHub:
+
+   ```yaml
+   services:
+     funscripttoolbox:
+       image: funscripttoolbox:local
+       pull_policy: never
+   ```
+
+3. Then, in that folder:
+
+   ```
+   docker load -i funscripttoolbox-local.tar.gz
+   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
+   ```
+
+To go back to the release: delete `funscripttoolbox-local.tar.gz`, then `docker compose up -d --pull always`.

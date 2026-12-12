@@ -50,6 +50,26 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             throw context.CreateNeedsAnyPrivateConfig(enabled.Select(e => e.APIKeyName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
         }
 
+        /// <summary>(see AIEngine.CanSendSeveralRequests) Only when all its enabled engines can: the requests can go to any of them.</summary>
+        internal override bool CanSendSeveralRequests
+        {
+            get
+            {
+                var enabled = (Engines ?? new List<AIEngineAPI>()).Where(e => e != null && e.Enabled).ToArray();
+                return enabled.Length > 0 && enabled.All(e => e.CanSendSeveralRequests);
+            }
+        }
+
+        /// <summary>(see AIEngine.IsFree) Only when all its enabled engines are free: a request can go to any of them.</summary>
+        internal override bool IsFree
+        {
+            get
+            {
+                var enabled = (Engines ?? new List<AIEngineAPI>()).Where(e => e != null && e.Enabled).ToArray();
+                return enabled.Length > 0 && enabled.All(e => e.IsFree);
+            }
+        }
+
         public override AIResponse[] Execute(
             SubtitleGeneratorContext context,
             AIRequest[] requests)

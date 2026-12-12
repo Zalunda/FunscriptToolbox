@@ -17,11 +17,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
     /// (its metadata, ex. {Note:...}, are always used; its timings only until the next steps use them, then they are frozen).
     /// - First run: the subtitles to review are created in the .wipsubtitles (job state): from the file when it already exists (imported once,
     ///   with what was validated in the editor: ex. a review started with the file), otherwise from Metadatas / TextSources, like OutputSrt.
-    /// - Then the worker is blocked until the user clicks 'Review done' in the editor (what the user does is saved in the job state).
+    /// - Then the worker is blocked until the user clicks 'My review is done' in the editor (what the user does is saved in the job state).
     /// - Then the file is written (without the line that blocks its import, ex. '[USER-REVISION-NEEDED]'), and the transcription is finished.
     /// </summary>
     [ConfigDoc("The review of the file you revise (ex. '.manual-input.srt') in the Review editor of the web UI, instead of editing the file by hand: passes 'Timing', 'Review warnings' and 'Speakers'. " +
-        "When you click 'Review done', the file is written (then imported by the next step).")]
+        "When you click 'My review is done', the file is written (then imported by the next step).")]
     public class TransformReview : Transform
     {
         /// <summary>The start of the line written in the first subtitle of the file: how long the review took.</summary>
@@ -53,6 +53,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             public string Name { get; set; }
             public string Alias { get; set; }
             public string Image { get; set; }
+            /// <summary>The AI doesn't need to recognize this speaker (ex. a waiter): no VisualTraining / AudioTraining asked for it in the
+            /// editor (not written when false).</summary>
+            [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+            public bool NoIdentification { get; set; }
         }
 
         /// <summary>A speaker saved as a name only (before the aliases): read as a speaker without alias.</summary>
@@ -68,7 +72,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     return new ReviewSpeaker { Name = (string)token };
                 if (token.Type != Newtonsoft.Json.Linq.JTokenType.Object)
                     return null;
-                return new ReviewSpeaker { Name = (string)token["Name"], Alias = (string)token["Alias"], Image = (string)token["Image"] };
+                return new ReviewSpeaker { Name = (string)token["Name"], Alias = (string)token["Alias"], Image = (string)token["Image"], NoIdentification = (bool?)token["NoIdentification"] ?? false };
             }
 
             public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer) => throw new NotSupportedException();
@@ -79,7 +83,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             /// <summary>Where the subtitles to review came from (shown in the editor).</summary>
             public string Origin { get; set; }
             public List<ReviewItem> Items { get; set; } = new List<ReviewItem>();
-            /// <summary>The user clicked 'Review done': the file is written (by the next run of the worker).</summary>
+            /// <summary>The user clicked 'My review is done': the file is written (by the next run of the worker).</summary>
             public bool IsDone { get; set; }
             /// <summary>Incremented at each save of the subtitles (a page that saves an older version is refused).</summary>
             public int Version { get; set; }
@@ -126,7 +130,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             "The other properties (ex. GrabOnScreenText, VisualTraining) are added in the Properties tab of the Review editor. null: nothing added.")]
         [JsonProperty(Order = 24)]
         public string AddToFirstSubtitle { get; set; }
-        [ConfigDoc("false: no review, the file is written right away ('fully automatic'). true: the scene waits until you click 'Review done' in the Review editor (button 'Review' of the scene).")]
+        [ConfigDoc("false: no review, the file is written right away ('fully automatic'). true: the scene waits until you click 'My review is done' in the Review editor (button 'Review' of the scene).")]
         [JsonProperty(Order = 25)]
         public bool ReviewNeeded { get; set; } = true;
         [ConfigDoc("When the file already exists the first time, the review starts from it (ex. a review started by editing the file by hand).")]
@@ -194,7 +198,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         /// <summary>What the web UI offers to the user while the review is not done (see ITaskNode.SetUserAction).</summary>
         private string UserAction => $"timing:{this.Id}";
 
-        private string WaitingReason => $"waiting for the review of '{this.FileSuffix}' in the Review editor of the web UI (button 'Review' of the scene), then 'Review done'";
+        private string WaitingReason => $"waiting for the review of '{this.FileSuffix}' in the Review editor of the web UI (button 'Review' of the scene), then 'My review is done'";
 
         protected override bool IsPrerequisitesMet(SubtitleGeneratorContext context, out string reason)
         {
@@ -212,7 +216,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             if (jobState != null)
             {
                 reason = this.WaitingReason;
-                context.AddUserTodo($"Review '{this.FileSuffix}' in the Review editor, then click 'Review done'.");
+                context.AddUserTodo($"Review '{this.FileSuffix}' in the Review editor, then click 'My review is done'.");
                 // (the scene is shown as 'needs you' in the web UI, with a button to open the review)
                 TaskScope.Current.SetUserAction(this.UserAction);
                 return false;
@@ -252,11 +256,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
 
                 if (!jobState.IsDone)
                 {
-                    // (the scene stops here: the user reviews in the web UI, then 'Review done' rescans the scene)
+                    // (the scene stops here: the user reviews in the web UI, then 'My review is done' rescans the scene)
                     TaskScope.Current.SetUserAction(this.UserAction);
                     TaskScope.Current.SetState(TaskState.Blocked, this.WaitingReason);
                     context.AddBlockedWorker(TypeAndId);
-                    context.AddUserTodo($"Review '{this.FileSuffix}' in the Review editor, then click 'Review done'.");
+                    context.AddUserTodo($"Review '{this.FileSuffix}' in the Review editor, then click 'My review is done'.");
                     return;
                 }
             }

@@ -690,7 +690,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         AddToFirstSubtitle = "[USER-REVISION-NEEDED] <= remove this line when revision is done (other metadata that can be added: GrabOnScreenText, VisualTraining)\n{OngoingContext:The scene takes place in...}\n{OngoingSpeakers:Woman}"
                     },
                     // The review of the manual-input file in the Review editor of the web UI (button 'Review' of the scene), instead of editing
-                    // the file by hand (replaces 'annotated-timings-proposal-srt'). Kept in the .wipsubtitles; when the user clicks 'Review done',
+                    // the file by hand (replaces 'annotated-timings-proposal-srt'). Kept in the .wipsubtitles; when the user clicks 'My review is done',
                     // the file is written (then imported by 'annotated-timings'). ReviewNeeded = false: the file is written right away (no review).
                     new TransformReview()
                     {
@@ -732,7 +732,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             {
                                 Id = "editor",
                                 DisplayName = "In the application (Review editor)",
-                                Details = "The 'Review' button of the scene: the subtitles with the audio and the video. The file is written when you click 'Review done'.",
+                                Details = "The 'Review' button of the scene: the subtitles with the audio and the video. The file is written when you click 'My review is done'.",
                                 Step = "annotated-timings-review-in-editor"
                             },
                             new ChoiceOption

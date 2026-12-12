@@ -114,8 +114,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// </summary>
         string PauseAtSafePointReason { get; }
 
-        /// <summary>The same, for a scene (sceneNodeId: the node of the scene): also when this scene is paused by the user ('Pause scene').</summary>
-        string GetPauseAtSafePointReason(int? sceneNodeId);
+        /// <summary>
+        /// The same, for a scene (sceneNodeId: the node of the scene): also when this scene is paused by the user ('Pause scene').
+        /// beforePaidRequest: the safe point is just before a paid AI request is sent: also when "Spending $ allowed" is unchecked.
+        /// </summary>
+        string GetPauseAtSafePointReason(int? sceneNodeId, bool beforePaidRequest = false);
 
         /// <summary>
         /// Why the work of a scene that costs nothing (ffmpeg, Whisper, the preparation of a request) must pause where it is, right away
