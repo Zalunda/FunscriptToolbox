@@ -384,6 +384,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     var (chunk, _) = batch[i];
                     var response = responses[i];
                     AddChunkInfoToCost(response, chunk.Timing);
+                    // (an answer in text, without JSON (ex. "I'm unable to assist with..."): a refusal, see AIRefusal.GetTextRefusal)
+                    response.RefusalReason ??= AIRefusal.GetTextRefusal(response.AssistantMessage);
+                    if (response.RefusalReason != null && i > 0)
+                    {
+                        // (refused for its content, see AIRefusal: the chunks of the batch before it are kept, 'Continue' starts at this one)
+                        jobState.NextStartTime = chunk.Start;
+                        jobState.KeepFrom = keepFrom;
+                        context.WIP.Save();
+                    }
                     var chunkItems = context.RunStep(
                         $"Read the response of {GetChunkName(index + i + 1, chunk.Timing, fullPcmAudio.EndTime)}",
                         _ => HandleResponse(context, transcription, response, chunk.Start, chunk.End));
@@ -513,6 +522,18 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             transcription.Costs.Add(response.Cost);
             transcription.Costs.AddRange(response.AdditionalCosts);
 
+            // (refused by the AI provider for its content: no answer, not a JSON error to fix (was 'AI JSON parsing error'), see AIRefusal)
+            response.RefusalReason ??= AIRefusal.GetTextRefusal(response.AssistantMessage);
+            if (response.RefusalReason != null)
+            {
+                // (the scene on hold: a restart doesn't send the same request again by itself (paid, refused again))
+                context.HoldSceneAfterStep(AIRefusal.HoldReason(new[] { response }));
+                if (response.RefusalReason == AIRefusal.AnsweredWithoutJson)
+                    context.WriteError($"The AI wrote: \"{response.AssistantMessage.Trim()}\"");
+                throw new Exception(AIRefusal.ErrorMessage(new[] { response },
+                    "'Resume scene' sends it again (sometimes accepted the second time; otherwise, a shorter MaxChunkDuration changes what is sent together)."));
+            }
+
             static string GetSegmentInformation(JToken segment)
             {
                 var lineInfo = (IJsonLineInfo)segment;
@@ -629,6 +650,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                             continue; // Restart the loop with the user's manual fix
                         }
                         // If they cancel, let it fall through
+                        // ('Cancel / Fail': the scene on hold, a restart doesn't send the chunk again by itself; 'Resume scene' sends it again)
+                        context.HoldSceneAfterStep($"Answer to fix ('{GetId()}')");
                     }
 
                     throw;

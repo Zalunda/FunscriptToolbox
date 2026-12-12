@@ -127,6 +127,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
                         lastResponsesReceived = responses;
                         var capturedExceptions = new List<AIResponseException>();
+                        // (refused for their content: no answer to read, see AIRefusal; the others of a batch are read)
+                        var refused = new List<AIResponse>();
 
                         using (var parseNode = r_context.BeginStep(responses.Length == 1 ? "Read the response" : $"Read the {responses.Length} responses"))
                         {
@@ -136,7 +138,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                                 r_workingOnContainer.Costs.Add(response.Cost);
                                 r_workingOnContainer.Costs.AddRange(response.AdditionalCosts);
 
-                                if (response.AssistantMessage != null)
+                                // (an answer in text, without JSON (ex. "I'm unable to assist with..."): a refusal, nothing to fix in it)
+                                response.RefusalReason ??= AIRefusal.GetTextRefusal(response.AssistantMessage);
+                                if (response.RefusalReason != null)
+                                {
+                                    refused.Add(response);
+                                }
+                                else if (response.AssistantMessage != null)
                                 {
                                     try
                                     {
@@ -166,10 +174,65 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                         {
                             throw capturedExceptions[0];
                         }
+
+                        if (refused.Count > 0)
+                        {
+                            // (a warning, not an error: an error marks the scene 'failed' even when 'Send it again' is accepted; 'Stop' ends
+                            //  the step with an error, see below)
+                            foreach (var response in refused)
+                                r_context.WriteInfo($"{AIRefusal.Describe(response.Request)}: refused by the AI provider for its content ({response.RefusalReason})." +
+                                    (response.RefusalReason == AIRefusal.AnsweredWithoutJson ? $" It wrote: \"{response.AssistantMessage.Trim()}\"" : ""), ConsoleColor.Yellow);
+                            var skipHint = AIRefusal.SkipHint(requestsGenerator.GetSkipTags(), binaryDataExtractors?.GetImageSkipTags());
+                            // (half of the largest refused request; a request of one line: no smaller one)
+                            var largestRefused = refused.Max(r => r.Request.ItemsIncluded?.Length ?? 0);
+                            int? smallerSize = largestRefused > 1 ? largestRefused / 2 : (int?)null;
+                            string addedText = null;
+                            var choice = r_promptUserOnError
+                                ? AIRefusal.Ask(r_context, refused, RefusalWhereToChange, skipHint, smallerSize, out addedText)
+                                : AIRefusal.Choice.Stop;
+                            // (a text typed in the prompt: added at the end of the next requests of the refused lines, see AddTextForNodes)
+                            if (addedText != null && (choice == AIRefusal.Choice.SendAgain || choice == AIRefusal.Choice.SendSmaller))
+                            {
+                                requestsGenerator.AddTextForNodes(
+                                    addedText,
+                                    refused.SelectMany(r => r.Request.ItemsIncluded ?? Array.Empty<TimedItemWithMetadata>()));
+                                r_context.WriteInfo($"Your text is added at the end of the request, until the lines of the refused request are done: \"{addedText}\"");
+                            }
+                            if (choice == AIRefusal.Choice.SendSmaller && smallerSize.HasValue)
+                            {
+                                requestsGenerator.ReduceBatchSize(
+                                    smallerSize.Value,
+                                    refused.SelectMany(r => r.Request.ItemsIncluded ?? Array.Empty<TimedItemWithMetadata>()));
+                                r_context.WriteInfo($"Smaller requests ({smallerSize.Value} line(s) at most) until the lines of the refused request are done.");
+                                lastResponsesReceived = null;
+                                continue;
+                            }
+                            if (choice == AIRefusal.Choice.SendAgain)
+                            {
+                                // (the items still to do, asked again: not 'the last execution only returned 0 items', see CreateNextRequests)
+                                lastResponsesReceived = null;
+                                continue;
+                            }
+                            if (choice == AIRefusal.Choice.StartSceneAgain && r_context.SceneNodeId is int sceneNodeId)
+                            {
+                                // (the scene starts again (like '↻ Reload'): the .manual-input.srt read again, the request made again with the change)
+                                r_context.Output.RequestReload(sceneNodeId);
+                                throw new UserStoppedWorkerException("The AI refused a request: the scene starts again, with your change.");
+                            }
+                            // ('Stop': the scene on hold, a restart doesn't send the same request again by itself (paid, refused again))
+                            r_context.HoldSceneAfterStep(AIRefusal.HoldReason(refused));
+                            throw new Exception(AIRefusal.ErrorMessage(refused,
+                                $"{RefusalWhereToChange}{(skipHint == null ? "" : "\n" + skipHint)}\nThen 'Resume scene'."));
+                        }
                     }
                 } while (requests != null && requests.Length > 0);
             }
         }
+
+        /// <summary>Where the context of a request refused for its content can be changed (see AIRefusal).</summary>
+        private const string RefusalWhereToChange =
+            "To change the context: the {OngoingContext:...} in effect for these lines (on the first one, or on a line before it), in the file the " +
+            "timings come from, ex. '<scene>.manual-input.srt' (written by 'My review is done', read again when the scene starts again).";
 
         private void SaveErrorAndCreateTodo(AIResponseException ex)
         {
@@ -382,6 +445,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                             textToParse = userFixedText;
                             continue; // Retry loop with the newly typed text
                         }
+                        // ('Cancel / Fail': the scene on hold, a restart doesn't ask again (or send again) by itself; 'Resume scene': the
+                        //  answer partly fixed, kept in its TODO file, asked again; an answer that can't be read at all (TODO_E): the request
+                        //  sent again, see HandlePreviousFiles)
+                        r_context.HoldSceneAfterStep($"Answer to fix ('{r_workingOnContainer.Id}')");
                     }
 
                     // If user canceled UI, or UI is disabled, throw normally

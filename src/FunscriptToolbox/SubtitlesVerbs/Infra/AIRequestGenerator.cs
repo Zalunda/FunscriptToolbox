@@ -21,6 +21,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
         private readonly DateTime r_processStartTime;
 
+        // ('Send a smaller request', after a request refused for its content, see AIRefusal: at most this many nodes by request, until the
+        //  nodes of the refused request are done)
+        private int? m_reducedBatchSize;
+        private HashSet<TimeSpan> m_reducedForStartTimes;
+        // ('Send again with my text at the end', after a refused request, see AddTextForNodes: the text, and the nodes it's added for)
+        private string m_addedText;
+        private HashSet<TimeSpan> m_addedTextForStartTimes;
+
         public AIRequestGenerator(
             TimedItemWithMetadata[] referenceTimings,
             TimedItemWithMetadataCollection workingOnContainer,
@@ -82,6 +90,35 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             return (allItems.ToArray(), itemsToDo.ToArray(), itemsAlreadyDone.ToArray(), itemsForTraining.ToArray());
         }
 
+        /// <summary>
+        /// 'Send a smaller request' (see AIRefusal): the next requests have at most maxNodes nodes, until all the nodes given are done
+        /// (then the normal BatchSize again). Asked again (the smaller one refused too): the new size, for these nodes too.
+        /// </summary>
+        internal void ReduceBatchSize(int maxNodes, IEnumerable<ITiming> nodes)
+        {
+            m_reducedBatchSize = Math.Max(1, maxNodes);
+            m_reducedForStartTimes ??= new HashSet<TimeSpan>();
+            foreach (var node in nodes)
+                m_reducedForStartTimes.Add(node.StartTime);
+        }
+
+        /// <summary>
+        /// 'Send again with my text at the end' (see AIRefusal): the text is added at the end of the next requests that include one of the
+        /// nodes given, until they are all done. Not saved: a new run of the step sends its requests as configured. Asked again: the new text.
+        /// </summary>
+        internal void AddTextForNodes(string text, IEnumerable<ITiming> nodes)
+        {
+            m_addedText = text;
+            m_addedTextForStartTimes = new HashSet<TimeSpan>(nodes.Select(n => n.StartTime));
+        }
+
+        /// <summary>
+        /// The tags that keep a node out of the requests of this step: the '!Name' rules of MetadataNeeded (ex. "SkipAnalysis"), for the
+        /// user (ex. in the prompt of a refused request). Empty: none.
+        /// </summary>
+        internal string[] GetSkipTags()
+            => r_metadataNeededRules.Where(r => r.StartsWith("!") && r.IndexOf('|') < 0 && r.Length > 1).Select(r => r.Substring(1)).ToArray();
+
         internal ITiming[] GetTimings()
         {
             var (allItems, _, _, _) = this.AnalyzeItemsState();
@@ -104,6 +141,19 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
             if (itemsToDo.Length == 0)
                 return Array.Empty<AIRequest>();
+
+            // ('Send a smaller request': back to the normal size once the nodes of the refused request are done)
+            if (m_reducedForStartTimes != null && !itemsToDo.Any(i => m_reducedForStartTimes.Contains(i.StartTime)))
+            {
+                m_reducedBatchSize = null;
+                m_reducedForStartTimes = null;
+            }
+            // ('Send again with my text at the end': not added anymore once the nodes of the refused request are done)
+            if (m_addedTextForStartTimes != null && !itemsToDo.Any(i => m_addedTextForStartTimes.Contains(i.StartTime)))
+            {
+                m_addedText = null;
+                m_addedTextForStartTimes = null;
+            }
 
             // Check that every individual request in the previous execution met NbItemsMinimumReceivedToContinue
             // Check that the aggregated responses from the previous execution met the minimum required items
@@ -204,7 +254,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
                 userParts.AddRange(binaryDataExtractors?.GetTrainingContentList() ?? Array.Empty<AIRequestPart>());
 
-                var optimalBatchSize = r_options.BatchSize;
+                var optimalBatchSize = m_reducedBatchSize.HasValue ? Math.Min(r_options.BatchSize, m_reducedBatchSize.Value) : r_options.BatchSize;
 
                 // 1. Try to find an optimal split point by looking BACKWARD (shrinking the batch)
                 if (remainingToDo.Length > optimalBatchSize && r_options.BatchSplitWindows > 0)
@@ -381,6 +431,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 if (r_options.TextAfterAnalysis != null)
                 {
                     userParts.AddText(AIRequestSection.PrimaryNodes, r_options.TextAfterAnalysis);
+                }
+
+                // (the text the user added after a refusal, at the very end: only in a request with one of the refused nodes)
+                if (m_addedText != null && itemsInBatch.Any(i => m_addedTextForStartTimes.Contains(i.StartTime)))
+                {
+                    userParts.AddText(AIRequestSection.PrimaryNodes, "\n" + m_addedText);
                 }
 
                 int startItemNumber = itemsAlreadyDone.Length + scheduledInThisPass.Count - itemsInBatch.Count + 1;

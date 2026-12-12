@@ -75,8 +75,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         /// <summary>(see AIEngine.IsFree) An engine on this computer (UseLocalResourceLock), like the 'Stop' of its requests without warning.</summary>
         internal override bool IsFree => this.UseLocalResourceLock;
 
+        /// <remarks>Called by each engine at the start of its requests (Execute, Transcribe): also where the request shows its engine.</remarks>
         protected IDisposable AcquireLocalResourceLockIfNeeded(SubtitleGeneratorContext context)
         {
+            ShowOnRequestNode();
             return this.UseLocalResourceLock
                 ? context.UseLocalResource($"AI engine '{EngineIdentifier}'")
                 : null; // 'using' accepts null
@@ -99,6 +101,24 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
         /// <summary>BaseAddress, ending with '/' (the relative paths of the requests are added to it).</summary>
         protected Uri BaseUri => new Uri(this.BaseAddress.EndsWith("/") ? this.BaseAddress : this.BaseAddress + "/");
+
+        /// <summary>
+        /// The line of the request in the web UI shows the engine that sends it (see ITaskNode.SetEngine): its model and its provider, ex.
+        /// "gemini-4-neon · Google API (batch)", "GPT-5 · Poe" (in a collection: the engine actually used, not the first one).
+        /// </summary>
+        private void ShowOnRequestNode()
+        {
+            var host = Uri.TryCreate(this.BaseAddress ?? "", UriKind.Absolute, out var uri) ? uri.Host.ToLowerInvariant() : "";
+            var provider =
+                host.EndsWith("googleapis.com") ? "Google API"
+                : host.EndsWith("poe.com") ? "Poe"
+                : host.EndsWith("anthropic.com") ? "Anthropic"
+                : host.EndsWith("openai.com") ? "OpenAI"
+                : this.UseLocalResourceLock || host == "localhost" || host == "127.0.0.1" ? "local"
+                : host;
+            var mode = this.EngineIdentifier.EndsWith("+Batch", StringComparison.Ordinal) ? " (batch)" : "";
+            TaskScope.Current?.SetEngine($"{this.Model} · {provider}{mode}");
+        }
 
         [JsonIgnore]
         public string EngineIdentifierWithoutModel => $"{BaseAddress}|{APIKeyName}";

@@ -118,6 +118,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// </summary>
         void SetStopNowWarning(string warning);
 
+        /// <summary>
+        /// The AI engine that sends this request, shown on its line (ex. "gemini-4-neon · Google API (batch)"): its model and its provider
+        /// (in a collection: the engine actually used). See AIEngineAPI.ShowOnRequestNode.
+        /// </summary>
+        void SetEngine(string text);
+
         /// <summary>True once for each 'Stop now' request made by the user on this node or one of its ancestors.</summary>
         bool ConsumeCancelRequest();
 
@@ -188,6 +194,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         public bool IsSkipRequested => false;
         public void ConvertToStopAfter(string reason) { }
         public void SetStopNowWarning(string warning) { }
+        public void SetEngine(string text) { }
         public bool ConsumeCancelRequest() => false;
         public void Fail(string message) { }
         public void MarkAsRefreshOnly() { }

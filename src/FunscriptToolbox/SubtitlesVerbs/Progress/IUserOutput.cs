@@ -9,6 +9,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         public string Message { get; set; }
         /// <summary>When not null, the user can edit this text before answering.</summary>
         public string EditableText { get; set; }
+        /// <summary>
+        /// When not null (and no EditableText): a small text field under the message, with this label, empty, that the user can fill in
+        /// before answering (ex. a text to add to a request). Its text comes back in UserAnswer.Text.
+        /// </summary>
+        public string TextFieldLabel { get; set; }
         public string[] Choices { get; set; }
     }
 
@@ -135,8 +140,20 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// <summary>The scene must end at its next safe point, to be started again ('Redo this step' while it runs or is on hold).</summary>
         bool IsSceneRestartRequested(int sceneNodeId);
 
-        /// <summary>'Pause scene' / 'Resume scene' (ex. a scene loaded on hold: paused again). False: unknown scene.</summary>
-        bool SetScenePaused(int sceneNodeId, bool isPaused);
+        /// <summary>
+        /// 'Pause scene' / 'Resume scene' (ex. a scene loaded on hold: paused again). reason: why it's on hold, shown in the page (ex. "Stopped by you",
+        /// "Paused before ... (PauseOnFirstExecution)"); null: the reason it already has (none: shown as 'on hold' only). False: unknown scene.
+        /// </summary>
+        bool SetScenePaused(int sceneNodeId, bool isPaused, string reason = null);
+
+        /// <summary>Why the scene is on hold (see SetScenePaused), or null (not on hold, or no reason known).</summary>
+        string GetSceneHoldReason(int sceneNodeId);
+
+        /// <summary>
+        /// '↻ Reload' of a scene (rootNodeId: the node of the scene), also asked by a step (ex. a request refused by the AI, after the user
+        /// changed its context): it ends at its next safe point, then starts again with its files read again. False: unknown scene, or closing.
+        /// </summary>
+        bool RequestReload(int rootNodeId);
 
         /// <summary>Counts a scene paused at a safe point while closing (dispose when it continues). Null when not supported.</summary>
         IDisposable EnterPauseForClose();

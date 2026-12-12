@@ -491,8 +491,7 @@ _______________________________________="
     },
     {
       "Id": "audio-transcription-choice",
-      "Enabled": true,
-      "Suggested": "ai"
+      "Enabled": true
     },
     {
       "Id": "quick-translation-of-ai-using-google",

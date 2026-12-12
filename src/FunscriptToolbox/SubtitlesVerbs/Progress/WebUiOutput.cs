@@ -267,23 +267,51 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
 
         /// <summary>The scenes paused by the user ('Pause scene'), by their name: still paused when they are started again (Rescan, Retry).</summary>
         private readonly HashSet<string> r_pausedScenes = new HashSet<string>();
+        /// <summary>Why each scene of r_pausedScenes is on hold (by its name; none: no reason known, ex. a .wipsubtitles saved by an older version).</summary>
+        private readonly Dictionary<string, string> r_holdReasons = new Dictionary<string, string>();
+
+        /// <summary>The reason of a hold asked from the page ('Pause scene', 'Pause after this request', '⏸ Pause' of a free work).</summary>
+        public const string PausedByUserReason = "Paused by you";
+        /// <summary>The reason of a hold when the user stops the main work of a scene: it stays stopped (also after a Rescan or a restart).</summary>
+        public const string StoppedByUserReason = "Stopped by you";
 
         /// <summary>
-        /// 'Pause scene' / 'Resume scene' (rootNodeId: the node of the scene). False: unknown scene.
+        /// 'Pause scene' / 'Resume scene' (rootNodeId: the node of the scene). False: unknown scene. reason: see IUserOutput.SetScenePaused.
         /// The change is also queued for the main thread, which saves it in the .wipsubtitles of the scene (see <see cref="ConsumeScenePauseChange"/>).
         /// </summary>
-        public bool SetScenePaused(int rootNodeId, bool isPaused)
+        public bool SetScenePaused(int rootNodeId, bool isPaused, string reason = null)
         {
             lock (this.Gate)
             {
                 if (!m_nodesById.TryGetValue(rootNodeId, out var node) || node.Parent != null)
                     return false;
-                if (isPaused) r_pausedScenes.Add(node.Name); else r_pausedScenes.Remove(node.Name);
+                if (isPaused)
+                {
+                    r_pausedScenes.Add(node.Name);
+                    if (reason != null)
+                        r_holdReasons[node.Name] = reason;
+                    r_holdReasons.TryGetValue(node.Name, out reason);
+                }
+                else
+                {
+                    r_pausedScenes.Remove(node.Name);
+                    r_holdReasons.Remove(node.Name);
+                    reason = null;
+                }
                 Touch();
             }
-            r_scenePauseChanges.Enqueue((rootNodeId, isPaused));
+            r_scenePauseChanges.Enqueue((rootNodeId, isPaused, reason));
             r_requestReceived.Set();
             return true;
+        }
+
+        public string GetSceneHoldReason(int rootNodeId)
+        {
+            lock (this.Gate)
+            {
+                return m_nodesById.TryGetValue(rootNodeId, out var node) && r_pausedScenes.Contains(node.Name)
+                    && r_holdReasons.TryGetValue(node.Name, out var reason) ? reason : null;
+            }
         }
 
         public bool IsSceneRemoved(int sceneNodeId)
@@ -323,12 +351,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             }
         }
 
-        private readonly System.Collections.Concurrent.ConcurrentQueue<(int RootNodeId, bool IsPaused)> r_scenePauseChanges
-            = new System.Collections.Concurrent.ConcurrentQueue<(int, bool)>();
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(int RootNodeId, bool IsPaused, string Reason)> r_scenePauseChanges
+            = new System.Collections.Concurrent.ConcurrentQueue<(int, bool, string)>();
 
         /// <summary>The next 'Pause scene' / 'Resume scene' to save in the .wipsubtitles of the scene (done by the main thread), or null.</summary>
-        public (int RootNodeId, bool IsPaused)? ConsumeScenePauseChange()
-            => r_scenePauseChanges.TryDequeue(out var change) ? change : ((int, bool)?)null;
+        public (int RootNodeId, bool IsPaused, string Reason)? ConsumeScenePauseChange()
+            => r_scenePauseChanges.TryDequeue(out var change) ? change : ((int, bool, string)?)null;
 
         public string GetFreeWorkPauseReason(int? sceneNodeId)
         {
@@ -356,7 +384,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     if (r_removedSceneIds.Contains(sceneNodeId.Value))
                         return "removed from the list: not on disk anymore at this place (moved or deleted)";
                     if (m_nodesById.TryGetValue(sceneNodeId.Value, out var node) && r_pausedScenes.Contains(node.Name))
-                        return "on hold ('Pause scene', or a scene made by an older version), saved in its .wipsubtitles: click on 'Resume scene' to continue";
+                        return $"on hold ({(r_holdReasons.TryGetValue(node.Name, out var holdReason) ? holdReason : "'Pause scene'")}): 'Resume scene' continues";
                 }
                 return beforePaidRequest && IsSpendingPaused ? SpendingPausedReason : null;
             }
@@ -536,7 +564,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             return true;
         }
 
-        internal bool RequestReload(int rootNodeId)
+        public bool RequestReload(int rootNodeId)
         {
             lock (this.Gate)
             {
@@ -653,6 +681,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     return;
                 r_removedSceneIds.Add(old.Id);
                 r_pausedScenes.Remove(old.Name);
+                r_holdReasons.Remove(old.Name);
                 foreach (var forgotten in old.GetSelfAndDescendants())
                 {
                     m_nodesById.Remove(forgotten.Id);
@@ -771,7 +800,20 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 if (!m_nodesById.TryGetValue(nodeId, out var node)) return false;
                 switch (mode)
                 {
-                    case "now": node.RequestCancelInternal(); return true;
+                    case "now":
+                        node.RequestCancelInternal();
+                        // (the main work of a scene stopped: the scene ends after this step and stays stopped, on hold, also after a Rescan
+                        //  or a restart, until 'Resume scene'; a work in the background: only it, it has its own '⏸ Pause')
+                        var root = node;
+                        var isBackground = false;
+                        while (root.Parent != null)
+                        {
+                            isBackground |= root.IsBackground;
+                            root = root.Parent;
+                        }
+                        if (!isBackground && root != node && root.Kind == "Sequence")
+                            SetScenePaused(root.Id, true, StoppedByUserReason);
+                        return true;
                     case "skip": return node.RequestSkipInternal();
                     default: return false;
                 }
@@ -800,6 +842,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     // ("Spending $ allowed" unchecked: the paid AI requests wait, see SpendingPausedReason)
                     spendingPaused = IsSpendingPaused,
                     pausedScenes = r_pausedScenes.ToArray(),
+                    // (why each one is on hold: shown on its line and in 'Next step'; none: no reason known)
+                    // (a list, not a dictionary: the keys of a dictionary would be camel-cased like the property names)
+                    holdReasons = r_pausedScenes.Where(r_holdReasons.ContainsKey).Select(n => new { name = n, reason = r_holdReasons[n] }).ToArray(),
                     // (the scenes whose 'Reload' waits for their next safe point, ex. the response of an AI request: '↻ reload pending')
                     reloadPending = r_restartSceneIds.ToArray(),
                     rescanning = IsRescanning,
@@ -821,6 +866,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                         title = p.Prompt.Title,
                         message = p.Prompt.Message,
                         editableText = p.Prompt.EditableText,
+                        textFieldLabel = p.Prompt.TextFieldLabel,
                         choices = p.Prompt.Choices
                     }).ToArray(),
                     locks = this.Locks.All.Select(l =>
@@ -1262,6 +1308,19 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 }
             }
 
+            /// <summary>(see ITaskNode.SetEngine) The model and the provider of an AI request, shown on its line.</summary>
+            public string Engine { get; private set; }
+
+            public void SetEngine(string text)
+            {
+                lock (r_owner.Gate)
+                {
+                    if (Engine == text) return;
+                    Engine = text;
+                    r_owner.Touch();
+                }
+            }
+
             public bool ConsumeCancelRequest()
             {
                 lock (r_owner.Gate)
@@ -1467,6 +1526,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     skipHint = SkipHint,
                     skipRequested = m_skipRequested,
                     stopWarning = StopNowWarning,
+                    engine = Engine,
                     background = IsBackground,
                     progressDone = (m_progressTotal != null || m_progressDone > 0) ? m_progressDone : (long?)null,
                     progressTotal = m_progressTotal,

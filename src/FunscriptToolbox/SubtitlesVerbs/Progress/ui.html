@@ -383,6 +383,8 @@
   .promptbar .pbt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
   .pkdlg .pkbox.prompt { width: min(1100px, 96vw); max-height: 92vh; overflow: auto; margin: 0; }
   .pkdlg .pkbox.prompt pre.pmsg { max-height: 30vh; overflow: auto; }
+  .pkdlg .pkbox.prompt .ptfl { display: block; margin: 8px 0; font-size: 12px; color: var(--muted); }
+  .pkdlg .pkbox.prompt .ptf { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 6px; resize: vertical; }
 
   /* ---- Scene board (scenes grouped by state) ---- */
   #board { flex: none; max-height: 48vh; overflow: auto; padding: 6px 16px 2px; border-bottom: 1px solid var(--border); background: var(--panel); }
@@ -443,6 +445,7 @@
   .tl .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 60px; max-width: 50%; }
   .tl.bgl .lbl { font-style: italic; color: var(--muted); }
   .tl .st { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+  .tl .eng { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; max-width: 30%; }
   .tag { font-size: 10px; border-radius: 4px; padding: 0 4px; flex: none; border: 1px dashed var(--wait); color: var(--wait); }
   .tag.stopping { border-color: var(--warn); color: var(--warn); }
 
@@ -508,6 +511,10 @@
   body.dragging { user-select: none; }
   @media (max-width: 900px) { .split-v { display: none; } }
   #detailHead .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  /* (a scene on hold: a bar under its name, why and its 'Resume' button: hard to miss) */
+  #detailHead .holdbar { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 7px 10px; border: 1px solid var(--wait); border-left-width: 5px; border-radius: 6px; background: color-mix(in srgb, var(--wait) 14%, transparent); }
+  #detailHead .holdbar .what { font-weight: 600; }
+  #detailHead .holdbar .why { flex: 1; }
   #tabs { display: flex; gap: 2px; padding: 8px 12px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
   .tab { padding: 4px 10px; border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; cursor: pointer; color: var(--muted); font-size: 13px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tab.active { color: var(--text); border-color: var(--border); background: var(--code-bg); }
@@ -588,6 +595,11 @@
   .pkdlg ul.donelist { margin: 4px 0; padding-left: 18px; }
   .pkdlg ul.donelist li { margin: 3px 0; }
   #te .te-vwarn { font-size: 11px; color: var(--warn); border: 1px solid var(--warn); border-radius: 4px; padding: 0 6px; cursor: help; white-space: nowrap; }
+  /* (the text of the subtitle under the cursor, over the video: 'CC', settings.subtitleOnVideo) */
+  #te .te-media .te-cap { position: absolute; left: 50%; transform: translateX(-50%); bottom: 30px; max-width: 90%; text-align: center; white-space: pre-line; font-size: 18px; line-height: 1.3; color: #fff; background: rgba(0,0,0,.6); padding: 2px 10px; border-radius: 4px; pointer-events: none; z-index: 1; }
+  #te .te-media .te-captoggle { position: absolute; left: 8px; top: 6px; z-index: 2; background: rgba(0,0,0,.55); color: #fff; border-color: rgba(255,255,255,.4); opacity: .5; }
+  #te .te-media .te-captoggle.on { opacity: 1; }
+  #te .te-media.audioonly .te-cap, #te .te-media.audioonly .te-captoggle { display: none !important; }
   #te .te-media .te-zoomreset { position: absolute; right: 8px; top: 6px; z-index: 2; background: rgba(0,0,0,.55); color: #fff; border-color: rgba(255,255,255,.4); }
   #te .te-media .te-novideo { color: #9aa3b5; font-size: 12px; text-align: center; padding: 16px; }
   #te .te-clock { position: absolute; left: 8px; bottom: 6px; font: 12px Consolas, "Cascadia Mono", monospace; color: #fff; background: rgba(0,0,0,.55); padding: 1px 6px; border-radius: 4px; }
@@ -873,7 +885,7 @@
   <!-- (with the guide: what to do now, see renderNextBar) -->
   <div class="te-mid" id="teMid">
     <div class="te-left">
-      <div class="te-media"><video id="teVideo" playsinline preload="auto"></video><audio id="teAudioEl" preload="auto"></audio><div id="teNoVideo" class="te-novideo" style="display:none"></div><span class="te-clock" id="teClock"></span><button class="mini te-zoomreset" id="teZoomReset" style="display:none" title="The video is zoomed (wheel: zoom, drag: move). Click (or double click on the video): the whole video again"></button></div>
+      <div class="te-media"><video id="teVideo" playsinline preload="auto"></video><audio id="teAudioEl" preload="auto"></audio><div id="teNoVideo" class="te-novideo" style="display:none"></div><span class="te-clock" id="teClock"></span><div class="te-cap" id="teCap" style="display:none"></div><button class="mini te-captoggle" id="teCapToggle" title="The text of the subtitle under the cursor, over the video (its VoiceText when it has one)">CC</button><button class="mini te-zoomreset" id="teZoomReset" style="display:none" title="The video is zoomed (wheel: zoom, drag: move). Click (or double click on the video): the whole video again"></button></div>
       <div class="te-tools" id="teTools" style="display:none"></div>
       <div class="te-spkpop" id="teSpkPop" style="display:none"></div>
       <div class="te-hsplit" id="teTabSplit" title="Drag: the height of the tab"></div>
@@ -922,7 +934,7 @@
     needs: "A prompt, a dialog or a review (Review editor) is waiting for you",
     running: "Working right now",
     waiting: "Waiting for a shared resource (lock), or not started yet",
-    onhold: "Paused by you ('Pause scene'), or a scene made by an older version (opened for the first time by this one): saved in its .wipsubtitles, still paused after a restart, until 'Resume scene'",
+    onhold: "Paused or stopped by you, a request refused by the AI (you chose 'Stop'), paused before a step (PauseOnFirstExecution), or a scene made by an older version (opened for the first time by this one): saved in its .wipsubtitles, still on hold after a Rescan or a restart, until 'Resume scene'",
     blocked: "Done for now, but a worker can't run yet (something it needs is missing)",
     stopped: "Stopped by you",
     failed: "Ended with an error",
@@ -964,8 +976,24 @@
     document.querySelectorAll(".el[data-s]").forEach(function (el) { el.textContent = fmtDur(t - parseInt(el.getAttribute("data-s"), 10)); });
   }
 
+  // (the mouse held down on something (ex. 'Stop now!'): the element of a list that contains it is not rewritten until the mouse is released.
+  //  Otherwise, the state read meanwhile (every ~0.7 s, ex. the progress of a running scene) replaced the button between the press and the
+  //  release, and the browser dropped the click: 'Stop now' needed a second click. Released: drawn again, if something was put off)
+  var pressedEl = null, syncPutOff = false;
+  document.addEventListener("pointerdown", function (e) { pressedEl = e.target; }, true);
+  function releasePress() {
+    pressedEl = null;
+    if (!syncPutOff) return;
+    syncPutOff = false;
+    // (after the click: it's handled first, by the button that was pressed)
+    setTimeout(function () { if (state.byId) renderAll(); }, 0);
+  }
+  document.addEventListener("pointerup", releasePress, true);
+  document.addEventListener("pointercancel", releasePress, true);
+  // (the button released outside the window: no pointerup here)
+  window.addEventListener("blur", releasePress);
   // Keyed update of a list: the elements are reused, and only rewritten when their HTML changed
-  // (the page doesn't jump, the scroll / hover / selection of text are kept).
+  // (the page doesn't jump, the scroll / hover / selection of text are kept; not the one the mouse is held down in, see pressedEl).
   function sync(container, items) {
     var existing = {};
     Array.prototype.slice.call(container.children).forEach(function (el) {
@@ -979,7 +1007,10 @@
       var cls = it.cls || "";
       if (el.className !== cls) el.className = cls;
       if (it.title != null && el.title !== it.title) el.title = it.title;
-      if (el._html !== it.html) { el.innerHTML = it.html; el._html = it.html; }
+      if (el._html !== it.html) {
+        if (pressedEl && el.contains(pressedEl)) syncPutOff = true;
+        else { el.innerHTML = it.html; el._html = it.html; }
+      }
       var expected = prev ? prev.nextSibling : container.firstChild;
       if (el !== expected) container.insertBefore(el, expected);
       prev = el;
@@ -1044,6 +1075,12 @@
   // ---- State of a scene ----
   // 'Pause scene' (on hold: saved in its .wipsubtitles)
   function isHeld(r) { return (state.pausedScenes || []).indexOf(r.name) >= 0; }
+  // (why: see WebUiOutput.SetScenePaused; null: not on hold, or no reason known)
+  function holdReason(r) {
+    if (!isHeld(r)) return null;
+    var h = (state.holdReasons || []).filter(function (x) { return x.name === r.name; })[0];
+    return h ? h.reason : null;
+  }
   // ('↻ Reload' asked while it runs: started again at its next safe point, ex. once the response of its AI request is saved)
   function isReloadPending(r) { return (state.reloadPending || []).indexOf(r.id) >= 0; }
   // (its configuration files changed since it was started: not a state, it stays in its section, with ⚙ and '↻ Reload')
@@ -1176,11 +1213,14 @@
     var status = (leaf.state === "WaitingForLock" ? "" : (leaf.state !== "Running" && leaf.reason) || leaf.status || "");
     // (only the progress of the deepest task that has one: the line stays short)
     var chips = chain.filter(function (n) { return n.progressDone != null; }).slice(-1).map(pgChip).join("");
+    // (the engine that sends the AI request: its model and its provider, ex. 'gemini-4-neon · Google API (batch)'; in a collection, the one used)
+    var engNode = chain.filter(function (n) { return n.engine; }).slice(-1)[0];
+    var eng = engNode ? '<span class="eng" title="Sent with: ' + esc(engNode.engine) + '">' + esc(engNode.engine) + '</span>' : "";
     // (the progress and the locks first, in a column of fixed width: the names stay aligned)
     return '<div class="tl' + (isBg ? " bgl" : "") + '">' +
       // (the locks before the progress: a lock that appears doesn't move the progress chip, and the other way around)
       '<span class="lead">' + (isBg ? '<span class="tag" title="Runs in the background, beside the main work">bg</span>' : "") + lockPills(chain) + chips + '</span>' +
-      '<span class="lbl" title="' + esc(fullNames.join(" › ")) + '">' + esc(label) + '</span>' +
+      '<span class="lbl" title="' + esc(fullNames.join(" › ")) + '">' + esc(label) + '</span>' + eng +
       '<span class="st" title="' + esc(status) + '">' + esc(status) + '</span>' + stopButton(chain) +
       // (the step alone, without a sub-step: its time is already on the line of the scene)
       (!isBg && chain.length === 1 ? '<span class="el"></span>' :
@@ -1426,9 +1466,18 @@
     } else if (x.st === "blocked") {
       var blocked = kids(r).filter(function (k) { return k.kind === "Worker" && k.state === "Blocked"; })[0];
       if (blocked) extra = '<span class="tx" title="' + esc(blocked.name + ": " + (blocked.reason || "")) + '">' + esc(stepName(blocked)) + '</span>';
+    } else if (x.st === "onhold") {
+      // (why it's on hold: 'Paused by you', 'Stopped by you', 'Paused before ... (PauseOnFirstExecution)'...; none known: an older file)
+      var why = holdReason(r);
+      if (why) extra = '<span class="tx" title="' + esc(why) + '">' + esc(why) + '</span>';
+      if (!state.closing)
+        extra += '<button class="mini primary" data-scenepause="0" data-root="' + r.id + '" title="Not on hold anymore: it continues (a scene that is not running anymore, ex. stopped: started again, from where it stopped).">&#9654; Resume scene</button>';
     } else if (x.st === "failed") {
       var failed = kids(r).filter(function (k) { return k.state === "Failed"; })[0];
       if (failed) extra = '<span class="tx" title="' + esc(failed.name + (failed.reason ? ": " + failed.reason : "")) + '">' + esc(failed.name) + '</span>';
+      // (its 'Continue' on its line too (was only in its details): ex. a request refused by the AI, after its context was changed)
+      if (!state.closing)
+        extra += '<button class="mini primary" data-retry="' + r.id + '" title="Starts this scene again from where it stopped (its configuration and its files read again; what is done is kept).">&#9654; Continue</button>';
     }
     // (done: the subtitles made for you (RootNodeInfo.Results) are not listed on the scene: 'Next step' says them, '📂 Open folder' is
     //  in the details of the scene)
@@ -1645,7 +1694,7 @@
     }
     var failed = scenes.filter(function (x) { return x.st === "failed"; })[0];
     if (failed)
-      return { kind: "failed", target: null, html: '<b>' + esc(sceneName(failed.root)) + '</b> stopped on an error: see <b>What went wrong</b> (top), then <b>&#9654; Continue</b> in the details of the scene (click on it).' };
+      return { kind: "failed", target: '[data-retry="' + failed.root.id + '"]', html: '<b>' + esc(sceneName(failed.root)) + '</b> stopped on an error: see <b>What went wrong</b> (top), then click <b>&#9654; Continue</b> on it.' };
     // (a scene at its first paid AI request, while "Spending $ allowed" is unchecked: the user has to allow them)
     var spend = state.spendingPaused !== false ? scenesWaitingForSpending(scenes)[0] : null;
     if (spend) {
@@ -1657,6 +1706,19 @@
           'Check <b>Spending $ allowed</b> (top) to continue.'
       };
     }
+    // (a scene on hold: why, and the button that continues it. Paused before a step (PauseOnFirstExecution: only a line of its log said
+    //  it): first, it waits for a look; the other holds (paused, stopped, put aside by the user...): only when nothing else runs)
+    var heldStep = function (held) {
+      var heldWhy = holdReason(held.root);
+      return {
+        kind: "onhold", target: '[data-scenepause="0"][data-root="' + held.root.id + '"]',
+        html: '<b>' + esc(sceneName(held.root)) + '</b> is on hold' + (heldWhy ? ': ' + esc(heldWhy) : '') + '. ' +
+          'Click <b>&#9654; Resume scene</b> on it when you want it to continue.'
+      };
+    };
+    var helds = scenes.filter(function (x) { return x.st === "onhold"; });
+    var pausedBeforeStep = helds.filter(function (x) { return /PauseOnFirstExecution/.test(holdReason(x.root) || ""); })[0];
+    if (pausedBeforeStep) return heldStep(pausedBeforeStep);
     var running = scenes.filter(function (x) { return x.st === "running" || x.st === "waiting"; })[0];
     // (what the application does now, in words: the step that runs, its stage (see stagesLine))
     if (running) {
@@ -1667,6 +1729,7 @@
           (doing ? ' &mdash; ' + (doing.stage ? '<b>' + esc(doing.stage) + '</b>: ' : '') + esc(doing.text) : '') + '. This section will update when it needs you.'
       };
     }
+    if (helds.length) return heldStep(helds[0]);
     var ready = scenes.filter(function (x) { return x.root.results; })[0];
     if (ready)
       return {
@@ -1799,7 +1862,10 @@
       (p.message ? '<pre class="pmsg">' + esc(p.message) + '</pre>' : '') +
       (p.editableText != null
         ? '<div class="editor"><pre class="gutter"></pre><textarea spellcheck="false" wrap="off"></textarea></div><div class="caretpos"></div>'
-        : '') +
+        : p.textFieldLabel != null
+          // (a small text field to fill in, ex. a text to add to a request: what was typed is kept by 'Later')
+          ? '<label class="ptfl">' + esc(p.textFieldLabel) + '<textarea class="ptf" rows="3">' + esc(promptDrafts[p.id] || "") + '</textarea></label>'
+          : '') +
       '<div class="buttons"></div>';
     dlg.appendChild(div);
     document.body.appendChild(dlg);
@@ -1825,6 +1891,8 @@
     buttons.appendChild(later);
     if (p.editableText != null) {
       setupEditor(div, promptDrafts[p.id] != null ? Object.assign({}, p, { editableText: promptDrafts[p.id] }) : p);
+      div.querySelector("textarea").addEventListener("input", function (e) { promptDrafts[p.id] = e.target.value; });
+    } else if (p.textFieldLabel != null) {
       div.querySelector("textarea").addEventListener("input", function (e) { promptDrafts[p.id] = e.target.value; });
     }
   }
@@ -3773,7 +3841,7 @@
         load(+$("cfxFile").value, null);
       };
       $("cfxIgnore").onclick = function () {
-        same.forEach(function (r) { fetch("/api/scenepause/" + r.id + "?paused=1", { method: "POST" }); });
+        same.forEach(function (r) { fetch("/api/scenepause/" + r.id + "?paused=1&reason=" + encodeURIComponent("Configuration error ignored"), { method: "POST" }); });
         close();
       };
       $("cfxSave").onclick = function () {
@@ -4340,7 +4408,8 @@
     if (!n || !detail || detail.id !== selectedId) return;
     var r = rootOf(n);
     // 'Continue': only for a scene that is not running anymore (it's started again, its configuration is read again; what is done is kept)
-    var retry = r && r.kind !== "General" && terminal[r.state] && !state.closing
+    // (not on hold: it would only start again into its pause; 'Resume scene' starts it again)
+    var retry = r && r.kind !== "General" && terminal[r.state] && !isHeld(r) && !state.closing
       ? '<button class="mini" data-retry="' + r.id + '" title="Starts this scene again from where it stopped (its configuration read again).">&#9654; Continue</button>'
       : "";
     // 'Timing': the editor of the timings of the file the user revises (ex. '.manual-input.srt')
@@ -4349,10 +4418,13 @@
     // (also for a scene that waits for you or is blocked: put aside for later)
     var isPaused = r && isHeld(r);
     var rState = r ? sceneState(r) : null;
-    var pause = r && r.kind !== "General" && (isPaused || !terminal[r.state] || rState === "needs" || rState === "blocked")
-      ? (isPaused
-        ? '<button class="mini primary" data-scenepause="0" data-root="' + r.id + '" title="This scene continues (it\'s not on hold anymore). A scene that is not running anymore: Continue or Rescan starts it again.">&#9654; Resume scene</button>'
-        : '<button class="mini" data-scenepause="1" data-root="' + r.id + '" title="On hold: this scene pauses at its next safe point (between two steps / AI requests: what was received is saved). Saved in its .wipsubtitles: it stays paused when it\'s started again (Rescan, Continue, a restart of the application), until \'Resume scene\'.">&#9208; Pause scene</button>')
+    // (on hold: not in the row of the buttons, a bar of its own under the name, see holdBar)
+    var pause = r && r.kind !== "General" && !isPaused && (!terminal[r.state] || rState === "needs" || rState === "blocked")
+      ? '<button class="mini" data-scenepause="1" data-root="' + r.id + '" title="On hold: this scene pauses at its next safe point (between two steps / AI requests: what was received is saved). Saved in its .wipsubtitles: it stays paused when it\'s started again (Rescan, Continue, a restart of the application), until \'Resume scene\'.">&#9208; Pause scene</button>'
+      : "";
+    var holdBar = r && r.kind !== "General" && isPaused
+      ? '<div class="holdbar"><span class="what">&#9208; On hold</span><span class="why">' + esc(holdReason(r) || "Paused") + '</span>' +
+        '<button class="mini primary" data-scenepause="0" data-root="' + r.id + '" title="This scene continues (it\'s not on hold anymore). A scene that is not running anymore (ex. stopped): started again, from where it stopped. Until then, it stays on hold, even after a Rescan or a restart.">&#9654; Resume scene</button></div>'
       : "";
     // (the total cost of the AI of the scene: an estimate, the same as the 'Total' of its cost report)
     var cost = detail.sceneCost != null
@@ -4375,7 +4447,7 @@
     var pathParts = detail.path.split(" > ").slice(1);
     if (r && pathParts.length) pathParts[0] = taskDisplayName(r, pathParts[0]);
     var head = '<div class="hl"><div class="path" title="' + esc(detail.path) + '">' + esc(r && r !== n ? sceneName(r) + " > " + pathParts.join(" > ") : detail.path) + '</div>' + cost + openFolder + viewer + move + pause + retry + '</div><div class="sub">' + esc(n.state) +
-      (n.startedMs ? ' &middot; started ' + fmtClock(n.startedMs) + ' &middot; ' + elapsedText(n) : '') + (n.reason ? ' &middot; ' + esc(n.reason) : '') + '</div>';
+      (n.startedMs ? ' &middot; started ' + fmtClock(n.startedMs) + ' &middot; ' + elapsedText(n) : '') + (n.reason ? ' &middot; ' + esc(n.reason) : '') + '</div>' + holdBar;
     if ($("detailHead")._html !== head) { $("detailHead").innerHTML = head; $("detailHead")._html = head; }
     // (a scene: also its 'Flow', the graph of its workers and of the data between them)
     var isScene = n.parentId == null && n.kind !== "General";
@@ -4466,7 +4538,7 @@
       if (s.appVersion && appVer.textContent !== "v" + s.appVersion) { appVer.textContent = "v" + s.appVersion; appVer.title = "FunscriptToolbox " + s.appVersion; }
       if (s.closingForUpdate && window.fstTiming) window.fstTiming.saveBeforeUpdate();
       state.rescanning = s.rescanning; state.lastRescan = s.lastRescan; state.sceneReports = s.sceneReports; state.generalErrors = s.generalErrors;
-      state.pausedScenes = s.pausedScenes || []; state.newFolders = s.newFolders || [];
+      state.pausedScenes = s.pausedScenes || []; state.holdReasons = s.holdReasons || []; state.newFolders = s.newFolders || [];
       state.reloadPending = s.reloadPending || [];
       try {
         index(s.nodes, s.rootOrder);
@@ -4661,7 +4733,36 @@
     // (a choice of the user that changes the result, ex. 'No more title cards': confirm first)
     if (mode === "skip" && !confirm(e.target.textContent + "?\n\n" + (e.target.getAttribute("data-confirm") || ""))) return true;
     fetch("/api/cancel/" + cancelId + "?mode=" + encodeURIComponent(mode), { method: "POST" });
+    if (mode === "now") offerStopOthers(state.byId[cancelId]);
     return true;
+  }
+  /// 'Stop now' on a request that runs beside others of the same step (ex. Google Transcribe, MaxParallelRequests): this one stops right
+  /// away, no new one is sent, but the others still running would finish first (their answers kept, sometimes minutes): asked here.
+  function offerStopOthers(n) {
+    if (!n || n.parentId == null || !state.byId[n.parentId]) return;
+    var others = kids(state.byId[n.parentId]).filter(function (k) {
+      return k.id !== n.id && k.cancelHint && k.canPauseAfter && !terminal[k.state] && k.state !== "Pending" && !k.stopNowRequested;
+    });
+    if (!others.length) return;
+    var old = $("soDialog");
+    if (old) old.remove();
+    var dlg = document.createElement("div");
+    dlg.id = "soDialog"; dlg.className = "pkdlg";
+    dlg.innerHTML = '<div class="pkbox"><div class="pkt">Stop the other requests too?</div>' +
+      '<div class="pkr">' + others.length + ' other request(s) of this step are still running.</div>' +
+      '<div class="pkbtns"><button class="danger mini" id="soStop" title="' + esc((others[0].stopWarning || "A request already sent can still be billed, and its response is lost.") + " No new request is sent either way.") + '">Stop them too</button>' +
+      '<button class="mini" id="soLet" title="They finish first (their answers are kept), then the step stops. No new request is sent.">Let them finish</button></div></div>';
+    document.body.appendChild(dlg);
+    var onKey = function (e) { if (e.key === "Escape") close(); };
+    var close = function () { dlg.remove(); document.removeEventListener("keydown", onKey); };
+    document.addEventListener("keydown", onKey);
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) close(); });
+    $("soLet").onclick = close;
+    $("soStop").onclick = function () {
+      close();
+      others.forEach(function (k) { fetch("/api/cancel/" + k.id + "?mode=now", { method: "POST" }); });
+    };
+    $("soLet").focus();
   }
   // A lock of the top bar: paused / resumed by a click (ex. 'VID' while a video plays on this machine)
   $("caps").addEventListener("click", function (e) {
@@ -4681,6 +4782,13 @@
   });
   $("board").addEventListener("click", function (e) {
     if (onCancelClick(e)) return;
+    // ('▶ Continue' of a scene stopped on an error: started again from where it stopped)
+    var retryBtn = e.target.closest ? e.target.closest("[data-retry]") : null;
+    if (retryBtn) {
+      e.stopPropagation();
+      if (state.byId[retryBtn.getAttribute("data-retry")]) { retryBtn.disabled = true; fetch("/api/retry/" + retryBtn.getAttribute("data-retry"), { method: "POST" }); }
+      return;
+    }
     // '↻ Reload': started again with its new configuration (like Continue)
     var reload = e.target.closest ? e.target.closest("[data-reload]") : null;
     if (reload) {
@@ -5648,7 +5756,9 @@
     // (the video played with the loops: a checkbox of the panel / the Settings tab)
     auditionVideo: true,
     // (the original video: only its left half is shown, ex. the left eye of a VR video side by side)
-    originalLeftHalf: false };
+    originalLeftHalf: false,
+    // (the text of the subtitle under the cursor, over the video: 'CC' on the video, see updateVideoCaption)
+    subtitleOnVideo: true };
   try {
     var savedSettings = JSON.parse(loadPref("fstTimingSettings") || "{}");
     // (3000 was the default of 'fastBeforeMs' before: the new default is used)
@@ -7467,6 +7577,33 @@
   });
   $("teVideo").addEventListener("dblclick", function (e) { e.preventDefault(); resetVideoZoom(); });
   $("teZoomReset").addEventListener("click", function () { resetVideoZoom(); });
+  // The text of the subtitle under the cursor, over the video (ex. to read the Japanese over the picture, like in Subtitle Edit): its
+  // VoiceText when it has one (the text the next steps use, see the reviewed text of a workflow), otherwise its text
+  var VOICE_TEXT = "VoiceText", lastCaption = null;
+  function updateVideoCaption(t) {
+    var text = "";
+    if (settings.subtitleOnVideo && S && S.subs) {
+      for (var i = 0; i < S.subs.length; i++) {
+        var sub = S.subs[i];
+        if (sub.s > t) break;
+        if (sub.e > t) { var voice = getMeta(sub, VOICE_TEXT); text = voice ? voice : textOf(sub).join("\n"); break; }
+      }
+    }
+    if (text === lastCaption) return;
+    lastCaption = text;
+    var cap = $("teCap");
+    cap.textContent = text;
+    cap.style.display = text ? "" : "none";
+  }
+  function showCaptionToggle() { $("teCapToggle").classList.toggle("on", !!settings.subtitleOnVideo); }
+  showCaptionToggle();
+  $("teCapToggle").addEventListener("click", function () {
+    settings.subtitleOnVideo = !settings.subtitleOnVideo;
+    savePref("fstTimingSettings", JSON.stringify(settings));
+    showCaptionToggle();
+    lastCaption = null;
+    if (S) updateVideoCaption(curMs());
+  });
   window.addEventListener("resize", function () { if (vzoom.z > 1.001) applyVideoZoom(); });
   $("teVideoSel").onchange = function () {
     if (!S || !S.info) return;
@@ -10533,6 +10670,7 @@
     S.lastT = t;
     var clock = fmt(t) + " / " + fmt(S.durMs) + (S.fast ? "  ▶▶ ×" + (settings.fastRate / 100) : "");
     if (clock !== lastClock) { $("teClock").textContent = clock; lastClock = clock; }
+    updateVideoCaption(at != null ? at : t);
     if (playing) updatePlayingRow(t);
     validateWhilePlaying(playing, t);
     // (the selected row is the subtitle where the cursor is; not while an edge is played / moved)

@@ -25,6 +25,16 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         /// <summary>True when at least one (enabled) extractor is in the collection.</summary>
         public bool HasExtractors => r_extractors.Count > 0;
 
+        /// <summary>
+        /// The tags that send a node without its image (the MetadataForSkipping of the image extractors, ex. "SkipScreenshot"), with the name
+        /// of the image (ex. "Screenshot"): for the user (ex. in the prompt of a refused request).
+        /// </summary>
+        internal (string Tag, string DataName)[] GetImageSkipTags()
+            => r_extractors.Values
+                .Where(e => e.Extractor.DataType == BinaryDataType.Image && !string.IsNullOrWhiteSpace(e.Extractor.MetadataForSkipping))
+                .Select(e => (e.Extractor.MetadataForSkipping, e.Extractor.OutputFieldName))
+                .ToArray();
+
         internal BinaryDataType? GetDefaultDataType()
         {
             return r_extractors.Count == 1

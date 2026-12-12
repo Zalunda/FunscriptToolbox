@@ -935,6 +935,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         container.ChangeId(newId);
                         // (asked to be done again: not on hold anymore)
                         wip.IsOnHold = false;
+                        wip.HoldReason = null;
                         wip.Save();
                         webOutput.SetScenePaused(sceneId, false);
                         output.WriteInfo($"Redo: '{worker.TypeAndId}' of '{GetDisplayName(scene.Sequence)}': what it produced is kept as '{newId}' in the .wipsubtitles; the scene is started again.", null, false);
@@ -1115,19 +1116,27 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     // when it's loaded again (Retry, Rescan, a restart of the application). Also for a scene that is not running anymore.
                     for (var change = webOutput.ConsumeScenePauseChange(); change != null; change = webOutput.ConsumeScenePauseChange())
                     {
-                        var (pauseNodeId, isPaused) = change.Value;
+                        var (pauseNodeId, isPaused, holdReason) = change.Value;
                         var scene = scenes.FirstOrDefault(s => webOutput.GetNodeId(s.Node) == pauseNodeId);
                         var wip = scene?.Context.WIP;
-                        if (wip == null || wip.IsOnHold == isPaused)
+                        if (wip == null || (wip.IsOnHold == isPaused && wip.HoldReason == holdReason))
                             continue; // (its .wipsubtitles is not loaded yet: saved when it's loaded; or nothing to change)
+                        var wasOnHold = wip.IsOnHold;
                         try
                         {
                             wip.IsOnHold = isPaused;
+                            wip.HoldReason = isPaused ? holdReason : null;
                             wip.Save();
                         }
                         catch (Exception ex)
                         {
                             output.WriteError($"Can't save the 'on hold' state of '{GetDisplayName(scene.Sequence)}' in its .wipsubtitles: {ex.Message}");
+                        }
+                        // ('Resume scene' on a scene that is not running anymore, ex. stopped by the user: it continues, started again)
+                        if (wasOnHold && !isPaused && scene.Thread?.IsAlive != true && !webOutput.IsClosing)
+                        {
+                            output.WriteInfo($"Resume scene: '{GetDisplayName(scene.Sequence)}' is started again.", null, false);
+                            RetryScene(scene);
                         }
                     }
 
@@ -1561,6 +1570,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     if (wipsub.WasMadeBy32OrBefore && !wipsub.IsOnHold && context.SceneNodeId != null)
                     {
                         wipsub.IsOnHold = true;
+                        wipsub.HoldReason = "Made by 3.2 or before";
                         wipsub.Save();
                         context.ReleaseHoldIfNothingDone = true;
                         context.WriteInfo("Made by an older version (3.2 or before): on hold, it pauses before its first step that has something to do. 'Resume scene' continues.", ConsoleColor.Yellow);
@@ -1572,11 +1582,12 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     {
                         if (wipsub.IsOnHold)
                         {
-                            context.Output.SetScenePaused(sceneNodeId, true);
+                            context.Output.SetScenePaused(sceneNodeId, true, wipsub.HoldReason);
                         }
                         else if (context.Output.IsScenePaused(sceneNodeId))
                         {
                             wipsub.IsOnHold = true;
+                            wipsub.HoldReason = context.Output.GetSceneHoldReason(sceneNodeId);
                             wipsub.Save();
                         }
                     }
@@ -1630,6 +1641,14 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             context.WriteInfo($"The scene stops here until '{context.SceneStoppedForChoice}' is answered: it then starts again.", ConsoleColor.Yellow);
                             break;
                         }
+                        // (a step stopped by the user or refused by the AI, the scene on hold ('Stopped by you', 'Refused by the AI'): the
+                        //  next steps don't start (they would pause at once, then go on without it); 'Resume scene' starts the scene again,
+                        //  the step continues where it stopped)
+                        if (context.WasStoppedByUser && context.SceneNodeId is int stoppedSceneNodeId && context.Output.IsScenePaused(stoppedSceneNodeId))
+                        {
+                            context.WriteInfo($"The scene stops here ({context.Output.GetSceneHoldReason(stoppedSceneNodeId) ?? "on hold"}): 'Resume scene' starts it again.", ConsoleColor.Yellow);
+                            break;
+                        }
                     }
 
                     // (the steps still running in the background, ex. the video processing: the scene is running until they're done)
@@ -1641,6 +1660,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         && context.SceneNodeId is int heldSceneNodeId && context.Output.IsScenePaused(heldSceneNodeId))
                     {
                         context.WIP.IsOnHold = false;
+                        context.WIP.HoldReason = null;
                         context.SaveWip();
                         context.Output.SetScenePaused(heldSceneNodeId, false);
                         context.WriteInfo("No step had something to do: not on hold anymore.");

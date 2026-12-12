@@ -184,6 +184,22 @@ namespace FunscriptToolbox.SubtitlesVerbs
         public bool IsOnHold { get; set; }
 
         /// <summary>
+        /// Why it's on hold (see IsOnHold), shown in the web UI: ex. "Paused by you", "Stopped by you", "Paused before ... (PauseOnFirstExecution)".
+        /// null: not on hold, or no reason known (a file saved by an older version). (not written when null)
+        /// </summary>
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public string HoldReason { get; set; }
+
+        /// <summary>
+        /// The images already tested one by one after a request refused by Google (AIEngineAPIGoogle.ValidateImagesOnProbititedResponse),
+        /// by "&lt;model of the test&gt;:&lt;SHA-256 of the image&gt;": true = refused alone, false = accepted alone. A request sent again (Send it
+        /// again, Resume, a restart) leaves out the images refused before, and only tests the ones never tested (the same image, the same
+        /// model: the same answer). An image made differently (ex. another filter of the screenshots) is tested again. (not written when empty)
+        /// </summary>
+        public System.Collections.Concurrent.ConcurrentDictionary<string, bool> ImageTestVerdicts { get; set; } = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
+        public bool ShouldSerializeImageTestVerdicts() => this.ImageTestVerdicts?.Count > 0;
+
+        /// <summary>
         /// Read from a 2.x file (last saved by 3.2 or before; 3.0 came with 4.0.0): loaded for the first time by this version. Not saved
         /// (the file is saved in the current format).
         /// </summary>

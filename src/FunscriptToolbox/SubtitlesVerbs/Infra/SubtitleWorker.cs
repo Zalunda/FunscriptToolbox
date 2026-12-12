@@ -252,6 +252,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     // (not an error: the user asked for it, like a pause of the scene)
                     node.SetState(TaskState.Cancelled, "stopped by the user");
                     context.WriteInfo($"{TypeAndId} stopped by the user: what was already received is kept, it continues at the next run (Continue or Rescan).", ConsoleColor.Yellow);
+                    // (the main work: the scene ends after this step when the stop put it on hold, see VerbSubtitlesCreate)
+                    if (!context.IsInBackground)
+                        context.WasStoppedByUser = true;
                     context.WriteLog(ex.ToString());
                 }
                 catch (OperationCanceledException ex) when (context.BackgroundCancellation.IsCancellationRequested)

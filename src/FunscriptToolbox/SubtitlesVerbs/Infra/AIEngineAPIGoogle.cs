@@ -78,6 +78,54 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         /// <summary>The model of the tests of the images (ValidateImagesModel, or the Model of the engine when it's empty).</summary>
         private string ValidationModel => string.IsNullOrWhiteSpace(this.ValidateImagesModel) ? this.Model : this.ValidateImagesModel.Trim();
 
+        /// <summary>The key of an image in WorkInProgressSubtitles.ImageTestVerdicts: the model of the test and the SHA-256 of the image (null: no content).</summary>
+        private string GetImageVerdictKey(AIRequestPartImage part)
+            => part.Content == null ? null : $"{ValidationModel}:{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(part.Content))}";
+
+        /// <summary>What the test of this image answered before (true: refused alone, false: accepted alone), or null: never tested.</summary>
+        private bool? GetKnownImageVerdict(SubtitleGeneratorContext context, AIRequestPartImage part)
+        {
+            var key = GetImageVerdictKey(part);
+            return key != null && context.WIP.ImageTestVerdicts.TryGetValue(key, out var isRefused) ? isRefused : null;
+        }
+
+        private void RememberImageVerdict(SubtitleGeneratorContext context, AIRequestPartImage part, bool isRefused)
+        {
+            var key = GetImageVerdictKey(part);
+            if (key != null)
+                context.WIP.ImageTestVerdicts[key] = isRefused;
+        }
+
+        /// <summary>
+        /// The request without the images refused before (see WorkInProgressSubtitles.ImageTestVerdicts), replaced by 'IMAGE_UNAVAILABLE'
+        /// like after a test: they are not sent again (a request sent again after a refusal, ex. 'Send it again', 'Resume scene'). The same
+        /// request when there are none.
+        /// </summary>
+        private AIRequest LeaveOutImagesRefusedBefore(SubtitleGeneratorContext context, AIRequest request)
+        {
+            var refusedBefore = request.SystemParts.Concat(request.UserParts).OfType<AIRequestPartImage>()
+                .Where(p => GetKnownImageVerdict(context, p) == true)
+                .ToHashSet();
+            if (refusedBefore.Count == 0)
+                return request;
+            context.WriteInfo($"Request #{request.Number}: {refusedBefore.Count} image(s) refused before by Google (tested with '{ValidationModel}') left out: " +
+                string.Join(", ", refusedBefore.Select(p => $"'{p.FileName}' [{context.WIP.TimelineMap.ConvertToPartSpecificFileIndexAndTime(p.ExtractTime)}]")) + ".");
+            AIRequestPart LeaveOut(AIRequestPart part)
+                => part is AIRequestPartImage image && refusedBefore.Contains(image)
+                    ? new AIRequestPartText(part.Section, "IMAGE_UNAVAILABLE", part.AssociatedDataType)
+                    : part;
+            return new AIRequest(
+                request.ProcessStartTime,
+                request.Number,
+                request.TaskId,
+                request.ItemsIncluded,
+                request.SystemParts.Select(LeaveOut),
+                request.UserParts.Select(LeaveOut),
+                request.MetadataAlwaysProduced,
+                request.UpdateMessage,
+                request.StartOffset);
+        }
+
         /// <summary>The costs of the tests of the images (the same as before when the model is the one of the engine).</summary>
         private string ValidationEngineIdentifier => $"{EngineIdentifierWithoutModel}|{ValidationModel}{(UseBatchMode ? "+Batch" : "+Stream")}+ValidateImage";
 
@@ -100,6 +148,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
             }
 
             using var localResourceLock = AcquireLocalResourceLockIfNeeded(context);
+
+            // (the images refused before by a test, see ValidateImagesOnProbititedResponse: not sent again)
+            requests = requests.Select(r => LeaveOutImagesRefusedBefore(context, r)).ToArray();
 
             try
             {
@@ -515,6 +566,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                         this.EstimatedCostPerInputMillionTokens,
                         this.EstimatedCostPerOutputMillionTokens,
                         0, 0, 0, 0, 0));
+                    // (a sub-request refused for its content: not an error to fix, see AIRefusal)
+                    if (inlinedItem?.Error?.Message?.IndexOf(PROHIBITED_CONTENT, StringComparison.OrdinalIgnoreCase) >= 0)
+                        results[idx].RefusalReason = PROHIBITED_CONTENT;
                     continue;
                 }
 
@@ -596,7 +650,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                         .ToDictionary(item => item.Modality, item => item.TokenCount),
                     customInfos: customInfos);
 
-                results[idx] = new AIResponse(req, assistantMessageExtended, unfilteredResponseCost);
+                results[idx] = new AIResponse(req, assistantMessageExtended, unfilteredResponseCost)
+                {
+                    // (refused for its content: no answer to read, see AIRefusal)
+                    RefusalReason = AIRefusal.GetReason(
+                        finalResult.PromptFeedback?.BlockReason,
+                        (finalResult.Candidates ?? Array.Empty<GoogleCandidate>()).Select(c => c.FinishReason),
+                        candidates.ToString())
+                };
 
                 if (isFirstCall
                     && this.ValidateImagesOnProbititedResponse
@@ -629,17 +690,30 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         {
             var timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
             var imagesToValidate = new List<(int RequestListIndex, AIRequest Request, AIRequestPartImage Part, string Key)>();
+            var nbAcceptedBefore = 0;
             for (int i = 0; i < prohibitedRequests.Count; i++)
             {
                 var item = prohibitedRequests[i];
                 foreach (var part in item.Request.SystemParts.Concat(item.Request.UserParts).OfType<AIRequestPartImage>())
                 {
+                    // (accepted alone by a test before: not tested again, see ImageTestVerdicts)
+                    if (GetKnownImageVerdict(context, part) == false)
+                    {
+                        nbAcceptedBefore++;
+                        continue;
+                    }
                     imagesToValidate.Add((i, item.Request, part, $"validate-{timestamp}-{imagesToValidate.Count + 1}"));
                 }
             }
 
             var reqNumbers = string.Join(", ", prohibitedRequests.Select(p => $"#{p.Request.Number}"));
-            context.WriteInfo($"Received 'PromptFeedback.BlockReason: {PROHIBITED_CONTENT}' on request(s) {reqNumbers}, testing its {imagesToValidate.Count} image(s) one by one (in a batch, model '{ValidationModel}')...");
+            var acceptedBeforeText = nbAcceptedBefore == 0 ? "" : $" ({nbAcceptedBefore} other(s) accepted by a test before: not tested again)";
+            if (imagesToValidate.Count == 0)
+            {
+                context.WriteInfo($"Received 'PromptFeedback.BlockReason: {PROHIBITED_CONTENT}' on request(s) {reqNumbers}: its {nbAcceptedBefore} image(s) were all accepted by a test before, none to test: the response stays '{PROHIBITED_CONTENT}'.");
+                return;
+            }
+            context.WriteInfo($"Received 'PromptFeedback.BlockReason: {PROHIBITED_CONTENT}' on request(s) {reqNumbers}, testing its {imagesToValidate.Count} image(s) one by one (in a batch, model '{ValidationModel}'){acceptedBeforeText}...");
 
             var additionalCostsByRequest = prohibitedRequests.Select(_ => new List<Cost>()).ToArray();
             var prohibitedParts = new HashSet<AIRequestPartImage>();
@@ -716,14 +790,20 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                         customInfos: customInfos));
 
                 // (only the images refused, or that couldn't be tested, are written: not the ones accepted)
+                // (the answer remembered, see ImageTestVerdicts; an error or no answer: nothing remembered, tested again next time)
                 if (IsProhibitedResponse(inlinedItem))
                 {
                     prohibitedParts.Add(img.Part);
+                    RememberImageVerdict(context, img.Part, isRefused: true);
                     context.WriteInfo($"Tested image '{img.Part.FileName}' [{context.WIP.TimelineMap.ConvertToPartSpecificFileIndexAndTime(img.Part.ExtractTime)}] => {PROHIBITED_CONTENT} (removed from request)");
                 }
                 else if (inlinedItem?.Error != null)
                 {
                     context.WriteInfo($"Tested image '{img.Part.FileName}' [{context.WIP.TimelineMap.ConvertToPartSpecificFileIndexAndTime(img.Part.ExtractTime)}] => Error {inlinedItem.Error.Code}: {inlinedItem.Error.Message} (kept in request)");
+                }
+                else if (inlinedItem?.Response != null)
+                {
+                    RememberImageVerdict(context, img.Part, isRefused: false);
                 }
             }
         }
@@ -870,6 +950,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 var extraContent = new StringBuilder();
                 var currentLineBuffer = new StringBuilder();
                 string promptFeedbackBlockReason = null;
+                var finishReasons = new List<string>();
                 GoogleUsageMetadata googleUsageMetadata = null;
 
                 try
@@ -923,6 +1004,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                                 var candidate = googleEvent.GetFinishReason();
                                 if (candidate != null)
                                 {
+                                    finishReasons.Add(candidate.FinishReason);
                                     extraContent.AppendLine();
                                     extraContent.AppendLine($"FinishReason: {candidate.FinishReason}");
                                 }
@@ -998,7 +1080,19 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     && requestBodyAsJson.IndexOf("image/jpeg", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     var nbImages = request.SystemParts.Concat(request.UserParts).OfType<AIRequestPartImage>().Count();
-                    context.WriteInfo($"Received 'PromptFeedback.BlockReason: {promptFeedbackBlockReason}', testing its {nbImages} image(s) one by one (model '{ValidationModel}')...");
+                    // (accepted alone by a test before: not tested again, see ImageTestVerdicts)
+                    var nbAcceptedBefore = request.SystemParts.Concat(request.UserParts).OfType<AIRequestPartImage>().Count(p => GetKnownImageVerdict(context, p) == false);
+                    if (nbAcceptedBefore == nbImages)
+                    {
+                        context.WriteInfo($"Received 'PromptFeedback.BlockReason: {promptFeedbackBlockReason}': its {nbImages} image(s) were all accepted by a test before, none to test: the response stays '{PROHIBITED_CONTENT}'.");
+                        PauseIfEnabled(context, this.PauseBeforeSavingResponse);
+                        return new AIResponse(request, assistantMessageExtended, unfilteredResponseCost, additionalCostsForImageValidation)
+                        {
+                            RefusalReason = AIRefusal.GetReason(promptFeedbackBlockReason, finishReasons, candidates.ToString())
+                        };
+                    }
+                    context.WriteInfo($"Received 'PromptFeedback.BlockReason: {promptFeedbackBlockReason}', testing its {nbImages - nbAcceptedBefore} image(s) one by one (model '{ValidationModel}')" +
+                        (nbAcceptedBefore == 0 ? "" : $" ({nbAcceptedBefore} other(s) accepted by a test before: not tested again)") + "...");
                     var nbImagesRemoved = 0;
                     // (a step of the request: the request waits for it)
                     var filteredRequest = context.RunStep($"Test the {nbImages} images ({PROHIBITED_CONTENT})", stepNode =>
@@ -1034,7 +1128,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
                 PauseIfEnabled(context, this.PauseBeforeSavingResponse);
 
-                return new AIResponse(request, assistantMessageExtended, unfilteredResponseCost, additionalCostsForImageValidation);
+                return new AIResponse(request, assistantMessageExtended, unfilteredResponseCost, additionalCostsForImageValidation)
+                {
+                    // (refused for its content: no answer to read, see AIRefusal)
+                    RefusalReason = AIRefusal.GetReason(promptFeedbackBlockReason, finishReasons, candidates.ToString())
+                };
             }
             finally
             {
@@ -1046,6 +1144,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         {
             if (part is AIRequestPartImage partImage)
             {
+                // (accepted alone by a test before: not tested again, see ImageTestVerdicts; the ones refused before were left out already)
+                if (GetKnownImageVerdict(context, partImage) == false)
+                {
+                    TaskScope.Current.IncrementProgress();
+                    return part;
+                }
+
                 var watch = Stopwatch.StartNew();
 
                 var requestBodyAsJson = CreateValidateImageRequestBody(partImage).ToString(Formatting.Indented);
@@ -1092,10 +1197,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 if (responseAsJson.IndexOf(PROHIBITED_CONTENT, StringComparison.OrdinalIgnoreCase) < 0)
                 {
                     // (only the images refused are written: not the ones accepted)
+                    RememberImageVerdict(context, partImage, isRefused: false);
                     return part;
                 }
                 else
                 {
+                    RememberImageVerdict(context, partImage, isRefused: true);
                     nbImagesRemoved++;
                     context.WriteInfo($"Tested image '{partImage.FileName}' [{context.WIP.TimelineMap.ConvertToPartSpecificFileIndexAndTime(partImage.ExtractTime)}] => {PROHIBITED_CONTENT} (removed from request)");
                     return new AIRequestPartText(part.Section, "IMAGE_UNAVAILABLE", part.AssociatedDataType);

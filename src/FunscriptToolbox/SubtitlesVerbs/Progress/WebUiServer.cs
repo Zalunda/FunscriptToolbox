@@ -441,9 +441,16 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 }
                 else if (method == "POST" && path.StartsWith("/api/scenepause/"))
                 {
-                    // 'Pause scene' / 'Resume scene': /api/scenepause/<scene node id>?paused=1|0 (the scene pauses at its next safe point)
+                    // 'Pause scene' / 'Resume scene': /api/scenepause/<scene node id>?paused=1|0[&reason=...] (the scene pauses at its next safe
+                    // point; the reason shown, 'Paused by you' when the page gives none, ex. 'Ignore' of a configuration that can't be read)
+                    var paused = context.Request.QueryString["paused"] == "1";
+                    var reason = context.Request.QueryString["reason"];
+                    if (string.IsNullOrWhiteSpace(reason))
+                        reason = WebUiOutput.PausedByUserReason;
+                    else if (reason.Length > 120)
+                        reason = reason.Substring(0, 120);
                     var ok = int.TryParse(path.Substring("/api/scenepause/".Length), out var nodeId)
-                        && r_output.SetScenePaused(nodeId, context.Request.QueryString["paused"] == "1");
+                        && r_output.SetScenePaused(nodeId, paused, paused ? reason : null);
                     WriteResponse(context, ok ? 200 : 404, "text/plain", ok ? "OK" : "Unknown scene.");
                 }
                 else if (method == "POST" && path.StartsWith("/api/lockpause/"))

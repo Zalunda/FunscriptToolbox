@@ -201,6 +201,29 @@ namespace FunscriptToolbox.SubtitlesVerbs
         /// </summary>
         internal string SceneStoppedForChoice { get; private set; }
 
+        /// <summary>
+        /// A step of the main work ended in a way that a new run would only repeat (stopped by the user, its Stop button; a request refused
+        /// by the AI, see HoldSceneAfterStep): with the scene on hold, the next steps don't start.
+        /// </summary>
+        internal bool WasStoppedByUser { get; set; }
+
+        /// <summary>
+        /// The scene on hold (saved in the .wipsubtitles: a restart, a Rescan or a Reload doesn't start it again by itself) and, in the main
+        /// work, ended after this step. Ex. a request refused by the AI: started again, it would be sent (and paid) again for the same refusal.
+        /// 'Resume scene' starts it again.
+        /// </summary>
+        internal void HoldSceneAfterStep(string reason)
+        {
+            if (this.SceneNodeId is not int sceneNodeId)
+                return;
+            this.WIP.IsOnHold = true;
+            this.WIP.HoldReason = reason;
+            SaveWip();
+            this.Output.SetScenePaused(sceneNodeId, true, reason);
+            if (!IsInBackground)
+                this.WasStoppedByUser = true;
+        }
+
         internal void StopSceneForChoice(string choiceName) => this.SceneStoppedForChoice ??= choiceName;
 
         // ---- Steps running in the background (see SubtitleWorker.RunsInBackground) ----

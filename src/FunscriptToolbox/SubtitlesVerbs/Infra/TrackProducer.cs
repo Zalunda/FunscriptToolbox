@@ -85,9 +85,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                 {
                     context.WriteInfo($"Paused before {TypeAndId} (PauseOnFirstExecution): to look at the result of the steps before it. 'Resume scene' continues.", ConsoleColor.Yellow);
                     track.HasPausedOnFirstExecution = true;
+                    var holdReason = $"Paused before '{GetId()}' (PauseOnFirstExecution)";
                     context.WIP.IsOnHold = true;
+                    context.WIP.HoldReason = holdReason;
                     context.SaveWip();
-                    context.Output.SetScenePaused(sceneNodeId, true);
+                    context.Output.SetScenePaused(sceneNodeId, true, holdReason);
                     context.PauseIfClosing();
                 }
                 DoWorkInternal(context, track);

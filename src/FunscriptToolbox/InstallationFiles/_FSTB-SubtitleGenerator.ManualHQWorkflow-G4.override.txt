@@ -29,8 +29,7 @@
     },
     {
       "Id": "audio-transcription-choice",
-      "Enabled": true,
-      "Suggested": "ai"
+      "Enabled": true
     },
     {
       "Id": "annotated-timings-proposal",

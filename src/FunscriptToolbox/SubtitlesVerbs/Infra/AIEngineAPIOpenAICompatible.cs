@@ -231,15 +231,20 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                     this.EngineIdentifier,
                     request.SystemParts.Concat(request.UserParts).ToArray(),
                     watch.Elapsed,
-                    request.ItemsIncluded.Length,
+                    // (none: a request of the AI transcription, ex. a chunk of audio)
+                    request.ItemsIncluded?.Length ?? 1,
                     0,
                     this.EstimatedCostPerInputMillionTokens,
                     this.EstimatedCostPerOutputMillionTokens,
                     inputTokens: promptTokens,
                     outputThoughtsChars: 0,
                     outputThoughtsTokens: 0,
-                    outputCandidatesChars: assistantMessage.Length,
-                    outputCandidatesTokens: completionTokens));
+                    outputCandidatesChars: assistantMessage?.Length ?? 0,
+                    outputCandidatesTokens: completionTokens))
+            {
+                // (refused for its content, ex. 'content_filter': no answer to read, see AIRefusal)
+                RefusalReason = AIRefusal.GetReason(null, new[] { finish_reason }, assistantMessage)
+            };
         }
 
         private AIResponse ProcessStreamingResponse(
@@ -456,7 +461,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                         outputThoughtsChars: 0,
                         outputThoughtsTokens: 0,
                         outputCandidatesChars: fullContent.Length,
-                        outputCandidatesTokens: completionTokens));
+                        outputCandidatesTokens: completionTokens))
+                {
+                    // (refused for its content, ex. 'content_filter': no answer to read, see AIRefusal)
+                    RefusalReason = AIRefusal.GetReason(null, new[] { finish_reason }, fullContent.ToString())
+                };
             }
             finally
             {
