@@ -40,11 +40,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         /// <summary>
         /// (see AIEngine.ThrowIfNeedsUser) None of the enabled engines has its API key: the user is asked for them (at least one, in their
         /// order), like Execute does when none could run. One with its key is enough, even if it's skipped for a while (a quota used...):
-        /// Execute decides. No engine enabled: nothing here (Execute says it).
+        /// Execute decides. No engine enabled: nothing here (Execute says it). The lock of each enabled engine must exist (a configuration error).
         /// </summary>
         public override void ThrowIfNeedsUser(SubtitleGeneratorContext context)
         {
             var enabled = (Engines ?? new List<AIEngineAPI>()).Where(e => e != null && e.Enabled).ToArray();
+            foreach (var engine in enabled)
+                engine.GetLocalResourceLock(context);
             if (enabled.Length == 0 || enabled.Any(e => e.IsAPIKeyAvailableIfNeeded(context)))
                 return;
             throw context.CreateNeedsAnyPrivateConfig(enabled.Select(e => e.APIKeyName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());

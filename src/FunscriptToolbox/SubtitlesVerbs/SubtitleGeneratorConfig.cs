@@ -64,12 +64,19 @@ namespace FunscriptToolbox.SubtitlesVerbs
         [JsonProperty(Order = 1)]
         public Dictionary<string, int> MaxConcurrent { get; set; }
 
+        [ConfigDoc("Locks of your own, for the AI engines, with how many requests at the same time (all the scenes together): ex. { \"GPU2\": 1 } for an AI server " +
+            "on another computer, with its own GPU. An engine takes one with 'LocalResourceLock' (shown in the top bar of the web UI, like 'GPU').\n" +
+            "A name already used by the application (GPU, VID, AUD, PREP, ENC, USER) is an error.",
+            Advice = "A few letters (the top bar is small). 1, unless that GPU has the memory for two models.")]
+        [JsonProperty(Order = 2)]
+        public Dictionary<string, int> CustomLocks { get; set; }
+
         [ConfigDoc("Which scenes get the shared resources first (ffmpeg, GPU, preparation of the AI requests...), from their metadata (see Global.SceneMetadata).\n" +
             "The first rule that matches a scene gives its priority (the first rule = the highest); a scene that matches no rule comes after all of them. " +
             "Within the same priority: the order of the scenes in the list.\n" +
             "Only who is served first changes: all the scenes still run. (shown in the tooltip of a scene in the web UI; in GlobalShared: a scene can't give itself a higher priority with the configuration of its folder)",
             Advice = "Put first the workflows where you wait for the result (ex. the one you review next).")]
-        [JsonProperty(Order = 2)]
+        [JsonProperty(Order = 3)]
         public ScenePriorityRule[] ScenePriorities { get; set; }
     }
 
@@ -100,6 +107,12 @@ namespace FunscriptToolbox.SubtitlesVerbs
             "null: the file name. When a required metadata (not in an optional part) is not found for a scene, its file name is shown, with an error.")]
         [JsonProperty(Order = 4)]
         public string SceneDisplayName { get; set; }
+
+        [ConfigDoc("The web UI: a scene where nothing was done in this run (all its steps already done) is 'untouched' when its .wipsubtitles was last saved " +
+            "more than this number of days ago, otherwise 'finished'. 0: 'untouched' right away.",
+            Advice = "By workflow, ex. 0 in a folder of finished scenes. Read again when the configuration changes ('↻ Reload').")]
+        [JsonProperty(Order = 5)]
+        public int UntouchedAfterDays { get; set; } = 7;
     }
 
     /// <summary>A rule of <see cref="SubtitleGeneratorGlobalSharedSettings.ScenePriorities"/>.</summary>

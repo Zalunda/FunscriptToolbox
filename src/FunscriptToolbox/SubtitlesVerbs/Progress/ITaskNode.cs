@@ -99,8 +99,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
 
         /// <summary>
         /// Besides 'Stop' (the worker stops, it continues at the next run), the UI offers a button to skip the rest of what this node
-        /// does, as a choice of the user (ex. 'No more title cards': the work continues as if there was nothing more to find).
-        /// The code reads <see cref="IsSkipRequested"/>. Null label: not offered anymore.
+        /// does, as a choice of the user (ex. 'Skip the title cards': the step ends with what it has, the work continues without the rest).
+        /// The click also stops what it's doing right away, like 'Stop now' (a pending cancel request, see <see cref="ConsumeCancelRequest"/>):
+        /// the code reads <see cref="IsSkipRequested"/> to tell it from a Stop. The button is shown on the line of the task under it that
+        /// has the Stop button. Null label: not offered anymore.
         /// </summary>
         /// <param name="label">The text of the button.</param>
         /// <param name="hint">Its tooltip, also the confirmation asked before it's done.</param>
@@ -108,6 +110,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
 
         /// <summary>The user clicked on the button of <see cref="SetSkippable"/>.</summary>
         bool IsSkipRequested { get; }
+
+        /// <summary>
+        /// The node of a step that the user can skip once it's stopped or failed (ex. the video processing: done without the parts not
+        /// processed yet, see SubtitleWorker.SkipByUser): the page offers the button on the scene (POST /api/skipstep/&lt;scene&gt;?key=&lt;workerKey&gt;).
+        /// Kept when the node ends (unlike <see cref="SetSkippable"/>, offered while the node runs).
+        /// </summary>
+        /// <param name="workerKey">The key of the step in the graph of the scene (ex. "w3", see SceneFlowGraph.GetWorkers).</param>
+        void SetSkippableStep(string workerKey, string label, string hint);
 
         /// <summary>The code turns a 'Stop now' into a stop after this request (ex. the batch finished before it could be cancelled: its response is kept, then the worker stops).</summary>
         void ConvertToStopAfter(string reason);
@@ -192,6 +202,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         public bool IsStopAfterRequested => false;
         public void SetSkippable(string label, string hint) { }
         public bool IsSkipRequested => false;
+        public void SetSkippableStep(string workerKey, string label, string hint) { }
         public void ConvertToStopAfter(string reason) { }
         public void SetStopNowWarning(string warning) { }
         public void SetEngine(string text) { }

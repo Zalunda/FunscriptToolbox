@@ -43,9 +43,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
 
         /// <summary>
         /// When its .wipsubtitles was last saved, before this run (null: none yet). A scene where nothing was done in this run is
-        /// 'untouched' only when it's old (see the page), otherwise 'finished'.
+        /// 'untouched' only when it's old (see the page, UntouchedAfterDays), otherwise 'finished'.
         /// </summary>
         public DateTime? WorkLastSavedUtc { get; set; }
+
+        /// <summary>Global.UntouchedAfterDays of its configuration (null: its configuration can't be read, or the value is wrong: never 'untouched').</summary>
+        public int? UntouchedAfterDays { get; set; }
 
         /// <summary>The folder of the scene (its video / .vseq): 'Open folder' in the page (never sent to the page).</summary>
         public string Folder { get; set; }

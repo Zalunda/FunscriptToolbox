@@ -17,9 +17,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
 
         public bool IsAPIKeyAvailableIfNeeded(SubtitleGeneratorContext context) => (this.APIKeyName == null || !string.IsNullOrEmpty(context.GetPrivateConfig(this.APIKeyName)));
 
-        /// <summary>(the engine of the step: its API key is needed, see AIEngine.ThrowIfNeedsUser)</summary>
+        /// <summary>(the engine of the step: its API key is needed, see AIEngine.ThrowIfNeedsUser; its lock must exist, see GetLocalResourceLock)</summary>
         public override void ThrowIfNeedsUser(SubtitleGeneratorContext context)
         {
+            GetLocalResourceLock(context);
             if (!IsAPIKeyAvailableIfNeeded(context))
                 throw context.CreateNeedsAnyPrivateConfig(new[] { this.APIKeyName });
         }
@@ -67,30 +68,51 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         [JsonIgnore]
         protected virtual double CostSaving => 1.0;
 
-        [ConfigDoc("The engine uses the local machine (ex. a local AI server): one request at a time, all the scenes together (the 'GPU' lock, shared with Purfview whisper).",
-            Advice = "true for a local server; false for an online API.")]
+        [ConfigDoc("The engine is an AI server of your own (ex. LM Studio, on this computer or another one): free, and its requests take a lock, all the scenes " +
+            "together (one at a time by default). The lock: LocalResourceLock.",
+            Advice = "true for a server of your own; false for an online API.")]
         [JsonProperty(Order = 19)]
         public bool UseLocalResourceLock { get; set; } = false;
 
+        [ConfigDoc("With UseLocalResourceLock: the lock its requests take. Empty: 'GPU', the GPU of this computer (shared with Purfview whisper). " +
+            "Otherwise a lock of your own, from 'GlobalShared.CustomLocks' of the main configuration (ex. \"GPU2\": a server on another computer, with its own GPU: " +
+            "its requests don't wait for Whisper anymore).",
+            Advice = "Empty when the server runs on this computer. Another computer: a lock of GlobalShared.CustomLocks, its number = how many requests that GPU takes at the same time.")]
+        [JsonProperty(Order = 20)]
+        public string LocalResourceLock { get; set; }
+
         /// <summary>(see AIEngine.IsFree) An engine on this computer (UseLocalResourceLock), like the 'Stop' of its requests without warning.</summary>
         internal override bool IsFree => this.UseLocalResourceLock;
+
+        /// <summary>
+        /// The lock of its requests (UseLocalResourceLock, LocalResourceLock; null: none). A LocalResourceLock without UseLocalResourceLock, or
+        /// a lock that doesn't exist: a configuration error (see ThrowIfNeedsUser: checked before the step prepares its requests).
+        /// </summary>
+        internal ResourceLock GetLocalResourceLock(SubtitleGeneratorContext context)
+        {
+            if (!this.UseLocalResourceLock)
+            {
+                if (!string.IsNullOrWhiteSpace(this.LocalResourceLock))
+                    throw new Exception($"The AI engine '{EngineIdentifier}' has \"LocalResourceLock\": \"{this.LocalResourceLock}\" but not \"UseLocalResourceLock\": true (its requests would take no lock). Set both, or remove LocalResourceLock.");
+                return null;
+            }
+            return context.Locks.GetLockOfAIEngine(this.LocalResourceLock, $"'{EngineIdentifier}'");
+        }
 
         /// <remarks>Called by each engine at the start of its requests (Execute, Transcribe): also where the request shows its engine.</remarks>
         protected IDisposable AcquireLocalResourceLockIfNeeded(SubtitleGeneratorContext context)
         {
             ShowOnRequestNode();
-            return this.UseLocalResourceLock
-                ? context.UseLocalResource($"AI engine '{EngineIdentifier}'")
-                : null; // 'using' accepts null
+            return GetLocalResourceLock(context)?.Acquire($"AI engine '{EngineIdentifier}'"); // 'using' accepts null
         }
 
         [ConfigDoc("Debug: waits for a confirmation in the web UI before sending each request (the prompt is shown).",
             Advice = "Leave false, except to look at a request before paying for it.")]
-        [JsonProperty(Order = 20)]
+        [JsonProperty(Order = 21)]
         public bool PauseBeforeSendingRequest { get; set; } = false;
         [ConfigDoc("Debug: waits for a confirmation in the web UI before saving each answer.",
             Advice = "Leave false.")]
-        [JsonProperty(Order = 21)]
+        [JsonProperty(Order = 22)]
         public bool PauseBeforeSavingResponse { get; set; } = false;
 
         /// <summary>

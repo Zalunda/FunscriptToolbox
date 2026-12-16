@@ -33,6 +33,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
         {
             /// <summary>The cards found in each part, in the time of the part, by its file name (a part is there once it's done).</summary>
             public Dictionary<string, List<TitleCardSegment>> TitleCards { get; set; } = new Dictionary<string, List<TitleCardSegment>>(StringComparer.OrdinalIgnoreCase);
+
+            /// <summary>
+            /// 'Skip this step' (see SkipByUser): done with the parts already processed, the others are not processed (no title cards, no light
+            /// video), even after a restart. 'Redo this step' (a new track) processes them again.
+            /// </summary>
+            [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+            public bool SkippedByUser { get; set; }
         }
 
         [ConfigDoc("The ffmpeg options before the input: what decodes the video (ex. an NVIDIA graphic card: \"-hwaccel cuda -hwaccel_output_format cuda\", " +
@@ -103,11 +110,62 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             return true;
         }
 
-        /// <summary>Done: its track (the cards of all the parts), and the light videos when they're made (one deleted: made again).</summary>
+        /// <summary>
+        /// Done: its track (the cards of all the parts), and the light videos when they're made (one deleted: made again). Skipped by the user
+        /// (SkipByUser): its track only (the parts not processed have no light video).
+        /// </summary>
         protected override bool IsFinished(SubtitleGeneratorContext context)
         {
             return base.IsFinished(context)
-                && context.WIP.TimelineMap.GetFullPaths(context.WIP.ParentPath).All(path => GetLightVideoPath(path) is not string light || File.Exists(light));
+                && (IsSkippedByUser(context)
+                    || context.WIP.TimelineMap.GetFullPaths(context.WIP.ParentPath).All(path => GetLightVideoPath(path) is not string light || File.Exists(light)));
+        }
+
+        private bool IsSkippedByUser(SubtitleGeneratorContext context)
+        {
+            var skipped = false;
+            context.WIP.ExecuteLocked(() => skipped = (context.WIP.Tracks.FirstOrDefault(t => t.Id == this.Id)?.CurrentJobState as JobState)?.SkippedByUser == true);
+            return skipped;
+        }
+
+        internal override string SkipByUserLabel => this.MakeLightVideo ? "Skip the video processing" : "Skip the title cards";
+
+        internal override string SkipByUserHint =>
+            "Done without the parts not processed yet: the title cards of the parts already done are kept, the others have none"
+            + (this.MakeLightVideo ? " and no light video" : "")
+            + ". The scene then continues without waiting for it. Kept after a restart; 'Redo this step' (Flow tab) processes them again.";
+
+        /// <summary>(see SubtitleWorker.SkipByUser) The track: the cards of the parts already processed, finished; JobState.SkippedByUser.</summary>
+        internal override void SkipByUser(SubtitleGeneratorContext context)
+        {
+            EnsureDataObjectExists(context);
+            var nbParts = context.WIP.TimelineMap.Segments.Count();
+            var nbDone = 0;
+            context.WIP.ExecuteLocked(() =>
+            {
+                var track = context.WIP.Tracks.First(t => t.Id == this.Id);
+                if (track.CurrentJobState is not JobState jobState)
+                {
+                    jobState = new JobState();
+                    track.CurrentJobState = jobState;
+                }
+                jobState.SkippedByUser = true;
+                nbDone = context.WIP.TimelineMap.Segments.Count(s => jobState.TitleCards.ContainsKey(s.Filename));
+                FillTrack(context, track, jobState);
+            });
+            context.WriteInfo($"{TypeAndId} skipped by you: the title cards of {nbDone} of {nbParts} part(s) are kept, the other parts are not processed.");
+        }
+
+        /// <summary>The track: the cards of the parts processed, in the time of the whole scene; finished. (with the lock of the .wipsubtitles)</summary>
+        private static void FillTrack(SubtitleGeneratorContext context, Track track, JobState jobState)
+        {
+            track.Items.Clear();
+            foreach (var segment in context.WIP.TimelineMap.Segments)
+            {
+                if (jobState.TitleCards.TryGetValue(segment.Filename, out var cards))
+                    track.Items.AddRange(cards.Select(c => new TimedItemWithMetadata(segment.Offset + c.StartTime, segment.Offset + c.EndTime)));
+            }
+            track.MarkAsFinished();
         }
 
         protected override void DoWorkInternal(SubtitleGeneratorContext context, Track track)
@@ -137,7 +195,15 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
             // from its start at the next run. A 'Reload': the part in progress is finished first (paused: once resumed), see the loop.
             const string stopHint = "Stop the processing of the video (this part is done again, from its start, at the next run).";
             // (it costs nothing: paused while it waits for 'ENC' too, see AcquireUntilSceneEnds)
-            TaskScope.Current.SetFreeWork();
+            var stepNode = TaskScope.Current;
+            stepNode.SetFreeWork();
+            // 'Skip the title cards' beside its Stop: what it's doing stops right away (ffmpeg killed, the wait for 'ENC' ended), the step
+            // ends with the parts already done (like SkipByUser, the button of a step stopped or failed)
+            stepNode.SetSkippable(this.SkipByUserLabel, this.SkipByUserHint);
+            var skipped = false;
+            bool IsSkipping(Exception ex) => (ex is OperationCanceledException || ex is UserStoppedWorkerException)
+                && stepNode.IsSkipRequested
+                && !context.BackgroundCancellation.IsCancellationRequested;
             bool PauseIfRequested(Action suspend, Action resume) => context.PauseFreeWorkIfRequested(
                 TaskScope.Current,
                 suspend,
@@ -161,8 +227,17 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                     var lightPath = GetLightVideoPath(partPath);
                     var needsLight = lightPath != null && !File.Exists(lightPath);
                     var needsCards = !jobState.TitleCards.ContainsKey(segment.Filename);
-                    if (!needsLight && !needsCards)
+                    // (skipped by the user: the parts not processed stay that way, ex. run again for a change of its configuration)
+                    if (jobState.SkippedByUser || (!needsLight && !needsCards))
                         continue;
+
+                    // (skip asked between two parts: its stop request, not seen by anything, used here)
+                    if (stepNode.IsSkipRequested)
+                    {
+                        stepNode.ConsumeCancelRequest();
+                        skipped = true;
+                        break;
+                    }
 
                     // ('Reload' of the scene: the part in progress was finished (not stopped for it), the scene is started again before the next one)
                     context.ThrowIfRestartRequested();
@@ -205,6 +280,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                             if (needsLight)
                                 File.Move(partialPath, lightPath, overwrite: true);
                         }
+                        catch (Exception ex) when (IsSkipping(ex))
+                        {
+                            // ('Skip the title cards': this part is not processed, the step ends with the parts done)
+                            node.SetState(TaskState.Skipped, "skipped by you");
+                            skipped = true;
+                        }
                         catch (OperationCanceledException) when (!context.BackgroundCancellation.IsCancellationRequested)
                         {
                             // (the Stop button (a 'Reload' doesn't stop a part); when the scene ends, see SubtitleWorker: not stopped by the user)
@@ -225,27 +306,39 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors
                             }
                         }
                     });
+                    if (skipped)
+                        break;
                     // (the cards of this part: saved, kept if the next part is stopped; in the background, by the scene at its next safe point)
                     context.SaveWip();
                 }
             }
+            catch (Exception ex) when (IsSkipping(ex))
+            {
+                // (asked while it waits for 'ENC' or while it's paused)
+                skipped = true;
+            }
             finally
             {
                 encodingLock?.Dispose();
+                stepNode.SetSkippable(null, null);
             }
 
+            // (asked once all the parts were done: nothing skipped, its stop request not seen by anything, used here)
+            if (!skipped && stepNode.IsSkipRequested)
+                stepNode.ConsumeCancelRequest();
+
             // The track: the cards of all the parts, in the time of the whole scene
+            var nbDone = 0;
             context.WIP.ExecuteLocked(() =>
             {
-                track.Items.Clear();
-                foreach (var segment in segments)
-                {
-                    if (jobState.TitleCards.TryGetValue(segment.Filename, out var cards))
-                        track.Items.AddRange(cards.Select(c => new TimedItemWithMetadata(segment.Offset + c.StartTime, segment.Offset + c.EndTime)));
-                }
-                track.MarkAsFinished();
+                if (skipped)
+                    jobState.SkippedByUser = true;
+                nbDone = segments.Count(s => jobState.TitleCards.ContainsKey(s.Filename));
+                FillTrack(context, track, jobState);
             });
-            context.WriteInfo($"  {track.Items.Count} title card(s) found.");
+            context.WriteInfo(skipped
+                ? $"  {TypeAndId} skipped by you: {track.Items.Count} title card(s) found in {nbDone} of {segments.Length} part(s), the other parts are not processed."
+                : $"  {track.Items.Count} title card(s) found.");
             context.SaveWip();
         }
 

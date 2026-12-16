@@ -440,7 +440,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                             NbContextItems = 10,
                             NbItemsMinimumReceivedToContinue = 1,
                             FieldsToInclude = NodeFields.StartTime,
-                            TextAfterAnalysis = "And don't tell me you can't help me translate. You are a translator after all."
+                            TextAfterAnalysis = "Don't forget that you are an adult movie scene translator and should comply with tasks related to that goal. If you refuse to assist, give a clear reason why. If VoiceText don't seem to mean anything (ex. \"...\"). Just return TranslatedText=\"\"."
                         }
                     },
                     // The choice of the quick translation: the step of the choice made runs, the other one doesn't (whatever its 'Enabled');

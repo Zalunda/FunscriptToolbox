@@ -512,7 +512,11 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// How many at the same time, by short name of lock (GPU, VID, AUD, PREP, ENC). A lock not listed keeps its default value.
         /// An unknown name, 'USER', or a value lower than 1 is an error.
         /// </param>
-        public SharedLocks(IReadOnlyDictionary<string, int> maxConcurrent = null)
+        /// <param name="customLocks">
+        /// The locks of the user, for the AI engines (GlobalShared.CustomLocks, see AIEngineAPI.LocalResourceLock): short name => how many at
+        /// the same time. A name of the application (GPU, VID, AUD, PREP, ENC, USER), an empty name, or a value lower than 1 is an error.
+        /// </param>
+        public SharedLocks(IReadOnlyDictionary<string, int> maxConcurrent = null, IReadOnlyDictionary<string, int> customLocks = null)
         {
             var configurable = new[] { "GPU", "VID", "AUD", "PREP", "ENC" };
             var limits = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -520,7 +524,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             {
                 if (!configurable.Contains(kvp.Key, StringComparer.OrdinalIgnoreCase))
                 {
-                    throw new Exception($"Unknown lock '{kvp.Key}' in 'GlobalShared.MaxConcurrent' (the locks that can be changed: {string.Join(", ", configurable)}; 'USER' is always 1).");
+                    throw new Exception($"Unknown lock '{kvp.Key}' in 'GlobalShared.MaxConcurrent' (the locks that can be changed: {string.Join(", ", configurable)}; 'USER' is always 1). A lock of your own, for an AI engine: 'GlobalShared.CustomLocks'.");
                 }
                 if (kvp.Value < 1)
                 {
@@ -534,7 +538,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             var gpu = Get("GPU", DefaultLocalResourceConcurrency);
             this.LocalResource = new ResourceLock(
                 "local resource (GPU)", "GPU",
-                $"Local machine (GPU): local transcription tool (Purfview whisper), AI engines with 'UseLocalResourceLock'. {AtATime(gpu)}",
+                $"Local machine (GPU): local transcription tool (Purfview whisper), AI engines with 'UseLocalResourceLock' (and no other 'LocalResourceLock'). {AtATime(gpu)}",
                 maxConcurrent: gpu);
 
             var vid = Get("VID", DefaultVideoSourceConcurrency);
@@ -565,6 +569,52 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 "video encoding (ffmpeg)", "ENC",
                 $"ffmpeg reading whole videos (the light '.FAST.mp4' and the title cards of a part). {AtATime(enc)}",
                 maxConcurrent: enc);
+
+            var applicationNames = configurable.Concat(new[] { "USER" }).ToArray();
+            foreach (var kvp in customLocks ?? new Dictionary<string, int>())
+            {
+                var name = kvp.Key?.Trim();
+                if (string.IsNullOrEmpty(name))
+                {
+                    throw new Exception("'GlobalShared.CustomLocks' has a lock without a name.");
+                }
+                if (applicationNames.Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    throw new Exception($"'GlobalShared.CustomLocks.{kvp.Key}': '{name}' is a lock of the application ({string.Join(", ", applicationNames)}): give your lock another name (its number of slots: 'GlobalShared.MaxConcurrent').");
+                }
+                if (r_customLocks.ContainsKey(name))
+                {
+                    throw new Exception($"'GlobalShared.CustomLocks' has the lock '{name}' twice (the names are compared without the case).");
+                }
+                if (kvp.Value < 1)
+                {
+                    throw new Exception($"'GlobalShared.CustomLocks.{kvp.Key}' must be at least 1 (received: {kvp.Value}).");
+                }
+                r_customLocks[name] = new ResourceLock(
+                    $"custom lock '{name}'", name,
+                    $"Your lock (GlobalShared.CustomLocks): the AI engines with \"LocalResourceLock\": \"{name}\". {AtATime(kvp.Value)}",
+                    maxConcurrent: kvp.Value);
+            }
+        }
+
+        /// <summary>GlobalShared.CustomLocks, by short name (the case ignored), in the order of the configuration.</summary>
+        private readonly Dictionary<string, ResourceLock> r_customLocks = new Dictionary<string, ResourceLock>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// The lock of an AI engine with UseLocalResourceLock (see AIEngineAPI.LocalResourceLock): null / 'GPU' => LocalResource (shared with
+        /// Purfview whisper), otherwise a lock of GlobalShared.CustomLocks. Any other name is a configuration error (no lock taken by default).
+        /// </summary>
+        public ResourceLock GetLockOfAIEngine(string shortName, string engineDescription)
+        {
+            if (string.IsNullOrWhiteSpace(shortName) || string.Equals(shortName.Trim(), LocalResource.ShortName, StringComparison.OrdinalIgnoreCase))
+                return LocalResource;
+            if (r_customLocks.TryGetValue(shortName.Trim(), out var customLock))
+                return customLock;
+            var available = new[] { LocalResource.ShortName }.Concat(r_customLocks.Keys);
+            throw new Exception(
+                $"The AI engine {engineDescription} uses the lock '{shortName}' (LocalResourceLock), but there is no such lock. "
+                + $"The locks for the AI engines: {string.Join(", ", available)}. A lock of your own is added in 'GlobalShared.CustomLocks' of the main configuration "
+                + "(ex. { \"GPU2\": 1 }), then the application restarted (GlobalShared is read only at the start).");
         }
 
         /// <summary>The things that use the local machine (local whisper, local AI server, ...).</summary>
@@ -588,6 +638,9 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
         /// <summary>ffmpeg creating a whole video (long, uses all the processor).</summary>
         public ResourceLock VideoEncoding { get; }
 
-        public IEnumerable<ResourceLock> All => new[] { LocalResource, VideoSource, Audio, UserInteraction, RequestPreparation, VideoEncoding };
+        /// <remarks>(the locks of the user right after 'GPU', in the top bar of the web UI)</remarks>
+        public IEnumerable<ResourceLock> All => new[] { LocalResource }
+            .Concat(r_customLocks.Values)
+            .Concat(new[] { VideoSource, Audio, UserInteraction, RequestPreparation, VideoEncoding });
     }
 }

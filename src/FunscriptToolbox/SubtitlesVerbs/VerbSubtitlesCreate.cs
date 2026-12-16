@@ -337,7 +337,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
 
             // What is shared by all the scenes (ex. how many ffmpeg at the same time): read once, from the main configuration only.
             var globalShared = SubtitleGeneratorConfigLoader.LoadGlobalShared(r_options.ConfigPath);
-            var locks = new SharedLocks(globalShared?.MaxConcurrent);
+            var locks = new SharedLocks(globalShared?.MaxConcurrent, globalShared?.CustomLocks);
             // (as a server: no 'Close' in the page, only 'Pause all')
             var setup = new Infra.SetupAssistant(r_options.ConfigPath, privateConfig);
             var webOutput = new WebUiOutput(locks)
@@ -904,10 +904,15 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 // 'Move to', on a scene whose thread has ended (see the main loop)
                 var pendingMoves = new List<(int SceneId, string Workflow)>();
 
-                // 'Redo this step', on a scene whose thread has ended (see the main loop)
-                var pendingRedos = new List<(int SceneId, string WorkerKey)>();
-                void RedoStep(WebUiScene scene, int sceneId, string workerKey)
+                // 'Redo this step' / 'Skip this step', on a scene whose thread has ended (see the main loop)
+                var pendingRedos = new List<(int SceneId, string WorkerKey, bool IsSkip)>();
+                void RedoStep(WebUiScene scene, int sceneId, string workerKey, bool isSkip)
                 {
+                    if (isSkip)
+                    {
+                        SkipStep(scene, sceneId, workerKey);
+                        return;
+                    }
                     try
                     {
                         var config = scene.Context.Config;
@@ -944,6 +949,41 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     catch (Exception ex)
                     {
                         output.WriteError($"Redo: can't do '{workerKey}' of '{GetDisplayName(scene.Sequence)}' again: {ex.Message}");
+                    }
+                }
+                // 'Skip this step' (a step stopped or failed, see SubtitleWorker.SkipByUser): done with what it already made, then the scene is
+                // started again (not on hold anymore)
+                void SkipStep(WebUiScene scene, int sceneId, string workerKey)
+                {
+                    try
+                    {
+                        var config = scene.Context.Config;
+                        var wip = scene.Context.WIP;
+                        var workers = config == null ? null : Infra.SceneFlowGraph.GetWorkers(config);
+                        var worker = workers != null && workerKey.StartsWith("w") && int.TryParse(workerKey.Substring(1), out var workerIndex) && workerIndex >= 0 && workerIndex < workers.Length
+                            ? workers[workerIndex]
+                            : null;
+                        if (worker == null || wip == null)
+                        {
+                            output.WriteError($"Skip: step '{workerKey}' of '{GetDisplayName(scene.Sequence)}' not found (its configuration or its .wipsubtitles is not loaded).");
+                            return;
+                        }
+                        if (worker.SkipByUserLabel == null)
+                        {
+                            output.WriteError($"Skip: '{worker.TypeAndId}' of '{GetDisplayName(scene.Sequence)}' can't be skipped.");
+                            return;
+                        }
+                        worker.SkipByUser(scene.Context);
+                        wip.IsOnHold = false;
+                        wip.HoldReason = null;
+                        wip.Save();
+                        webOutput.SetScenePaused(sceneId, false);
+                        output.WriteInfo($"Skip: '{worker.TypeAndId}' of '{GetDisplayName(scene.Sequence)}' is done with what it already made; the scene is started again.", null, false);
+                        webOutput.RequestRetry(sceneId);
+                    }
+                    catch (Exception ex)
+                    {
+                        output.WriteError($"Skip: can't skip '{workerKey}' of '{GetDisplayName(scene.Sequence)}': {ex.Message}");
                     }
                 }
 
@@ -1002,20 +1042,22 @@ namespace FunscriptToolbox.SubtitlesVerbs
                     // SubtitleGeneratorContext.PauseIfClosing: what was received is saved), then it's done; it's not on hold anymore after.
                     for (var redo = webOutput.ConsumeRedoStepRequest(); redo != null; redo = webOutput.ConsumeRedoStepRequest())
                     {
-                        var (redoSceneId, workerKey) = redo.Value;
+                        var (redoSceneId, workerKey, isSkip) = redo.Value;
                         var scene = scenes.FirstOrDefault(s => webOutput.GetNodeId(s.Node) == redoSceneId);
                         if (scene == null || webOutput.IsClosing)
                             continue;
                         if (scene.Thread?.IsAlive == true)
                         {
-                            output.WriteInfo($"Redo: '{GetDisplayName(scene.Sequence)}' ends at its next safe point (what was received is saved), then the step is done again.", null, false);
+                            output.WriteInfo(isSkip
+                                ? $"Skip: '{GetDisplayName(scene.Sequence)}' ends at its next safe point (what was received is saved), then the step is skipped."
+                                : $"Redo: '{GetDisplayName(scene.Sequence)}' ends at its next safe point (what was received is saved), then the step is done again.", null, false);
                             webOutput.SetSceneRestartRequested(redoSceneId, true);
                             pendingRedos.RemoveAll(r => r.SceneId == redoSceneId);
-                            pendingRedos.Add((redoSceneId, workerKey));
+                            pendingRedos.Add((redoSceneId, workerKey, isSkip));
                         }
                         else
                         {
-                            RedoStep(scene, redoSceneId, workerKey);
+                            RedoStep(scene, redoSceneId, workerKey, isSkip);
                         }
                     }
                     // (the scenes asked to end for a redo: done once their thread has ended)
@@ -1027,7 +1069,7 @@ namespace FunscriptToolbox.SubtitlesVerbs
                         pendingRedos.Remove(pending);
                         webOutput.SetSceneRestartRequested(pending.SceneId, false);
                         if (scene != null && !webOutput.IsClosing)
-                            RedoStep(scene, pending.SceneId, pending.WorkerKey);
+                            RedoStep(scene, pending.SceneId, pending.WorkerKey, pending.IsSkip);
                     }
 
                     // 'Move to' (see MoveScene). A scene that runs or is on hold first ends at its next safe point (what was received is
@@ -1362,6 +1404,13 @@ namespace FunscriptToolbox.SubtitlesVerbs
             var info = new RootNodeInfo { ShortName = fileName, Metadata = metadata };
 
             var global = config?.Global;
+            if (global != null)
+            {
+                if (global.UntouchedAfterDays < 0)
+                    info.ConfigError = $"'Global.UntouchedAfterDays' {PerSceneMarker} must be 0 or more (received: {global.UntouchedAfterDays}): never shown 'untouched'.";
+                else
+                    info.UntouchedAfterDays = global.UntouchedAfterDays;
+            }
             var anyPatternMatched = false;
             var foundByPattern = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var pattern in global?.SceneMetadata ?? Array.Empty<string>())

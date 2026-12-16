@@ -601,6 +601,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     var ok = int.TryParse(path.Substring("/api/redostep/".Length), out var nodeId) && r_output.RequestRedoStep(nodeId, context.Request.QueryString["key"]);
                     WriteResponse(context, ok ? 200 : 404, "text/plain", ok ? "OK" : "Unknown scene (or the application is closing).");
                 }
+                else if (method == "POST" && path.StartsWith("/api/skipstep/"))
+                {
+                    // 'Skip this step': /api/skipstep/<scene node id>?key=<key of the worker, ex. w3> (a step stopped or failed; done by the main loop)
+                    var ok = int.TryParse(path.Substring("/api/skipstep/".Length), out var nodeId) && r_output.RequestRedoStep(nodeId, context.Request.QueryString["key"], isSkip: true);
+                    WriteResponse(context, ok ? 200 : 404, "text/plain", ok ? "OK" : "Unknown scene (or the application is closing).");
+                }
                 else if (method == "POST" && path.StartsWith("/api/retry/"))
                 {
                     var ok = int.TryParse(path.Substring("/api/retry/".Length), out var nodeId) && r_output.RequestRetry(nodeId);

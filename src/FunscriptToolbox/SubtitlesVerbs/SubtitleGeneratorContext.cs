@@ -648,12 +648,6 @@ namespace FunscriptToolbox.SubtitlesVerbs
             return this.Locks.UserInteraction.Acquire(description, cancellable: true);
         }
 
-        /// <summary>Only one process using the local machine (local transcription tool, local AI server) at a time. (The ffmpeg work has its own, finer limits: see SharedLocks.)</summary>
-        internal IDisposable UseLocalResource(string description)
-        {
-            return this.Locks.LocalResource.Acquire(description);
-        }
-
         internal string GetPotentialVerboseFilePath(string suffixe, DateTime? processStartTime = null)
         {
             Directory.CreateDirectory(this.WIP.BackupFolder);

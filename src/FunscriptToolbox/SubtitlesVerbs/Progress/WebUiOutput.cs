@@ -607,9 +607,12 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
 
         // ---- 'Redo this step' (the Flow inspector, on a step): what it produced is kept under another id, then the scene is started again ----
 
-        private readonly System.Collections.Concurrent.ConcurrentQueue<(int SceneId, string WorkerKey)> r_redoStepRequests = new System.Collections.Concurrent.ConcurrentQueue<(int, string)>();
+        // ('Skip this step' (a step stopped or failed, see ITaskNode.SetSkippableStep): the same way, the step done without the rest, see
+        //  SubtitleWorker.SkipByUser)
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(int SceneId, string WorkerKey, bool IsSkip)> r_redoStepRequests = new System.Collections.Concurrent.ConcurrentQueue<(int, string, bool)>();
 
-        internal bool RequestRedoStep(int rootNodeId, string workerKey)
+        /// <param name="isSkip">'Skip this step' instead of 'Redo this step'.</param>
+        internal bool RequestRedoStep(int rootNodeId, string workerKey, bool isSkip = false)
         {
             lock (this.Gate)
             {
@@ -618,13 +621,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 if (!m_nodesById.TryGetValue(rootNodeId, out var node) || node.Parent != null || !m_roots.Contains(node))
                     return false;
             }
-            r_redoStepRequests.Enqueue((rootNodeId, workerKey));
+            r_redoStepRequests.Enqueue((rootNodeId, workerKey, isSkip));
             r_requestReceived.Set();
             return true;
         }
 
-        /// <summary>A step that the user asked to do again (the scene node, the key of the worker in its graph, ex. "w3"), or null.</summary>
-        public (int SceneId, string WorkerKey)? ConsumeRedoStepRequest() => r_redoStepRequests.TryDequeue(out var request) ? request : ((int, string)?)null;
+        /// <summary>A step that the user asked to do again or to skip (the scene node, the key of the worker in its graph, ex. "w3"), or null.</summary>
+        public (int SceneId, string WorkerKey, bool IsSkip)? ConsumeRedoStepRequest() => r_redoStepRequests.TryDequeue(out var request) ? request : ((int, string, bool)?)null;
 
         /// <summary>The id of a node in the page (null: not a node of the web UI).</summary>
         public int? GetNodeId(ITaskNode node) => (node as UiNode)?.Id;
@@ -1270,12 +1273,29 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 }
             }
 
+            /// <summary>See <see cref="ITaskNode.SetSkippableStep"/> (null: not offered).</summary>
+            private string m_skippableStepKey, m_skippableStepLabel, m_skippableStepHint;
+
+            public void SetSkippableStep(string workerKey, string label, string hint)
+            {
+                lock (r_owner.Gate)
+                {
+                    m_skippableStepKey = workerKey;
+                    m_skippableStepLabel = label;
+                    m_skippableStepHint = hint;
+                    r_owner.Touch();
+                }
+            }
+
             internal bool RequestSkipInternal()
             {
                 // Called with the gate held.
                 if (SkipLabel == null || IsTerminal || m_skipRequested)
                     return false;
                 m_skipRequested = true;
+                // (it stops what it's doing right away, like 'Stop now': the code sees IsSkipRequested and ends the step with what it has)
+                if (CancelRequests <= m_cancelConsumed)
+                    CancelRequests++;
                 AddLogLine($"'{SkipLabel}' requested by the user.");
                 return true;
             }
@@ -1525,6 +1545,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     skipLabel = IsTerminal ? null : SkipLabel,
                     skipHint = SkipHint,
                     skipRequested = m_skipRequested,
+                    // (a step that can be skipped once it's stopped or failed: the button on the scene, see SetSkippableStep)
+                    skippableStep = m_skippableStepKey == null ? null : new { key = m_skippableStepKey, label = m_skippableStepLabel, hint = m_skippableStepHint },
                     stopWarning = StopNowWarning,
                     engine = Engine,
                     background = IsBackground,
@@ -1542,6 +1564,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     inactive = Info?.IsInactive == true,
                     // (days since its .wipsubtitles was saved, before this run; null: none)
                     workAgeDays = Info?.WorkLastSavedUtc is DateTime saved ? (DateTime.UtcNow - saved).TotalDays : (double?)null,
+                    // (older than this, in days: 'untouched' when nothing was done in this run; null: never)
+                    untouchedAfterDays = Info?.UntouchedAfterDays,
                     // (the subtitles made for the user, their file names: 'Your subtitles')
                     results = Info?.Results?.Length > 0 ? Info.Results : null,
                     // (its workflow folder, ex. 'Staging': 'Next step' guides each workflow until its first subtitles)

@@ -673,6 +673,12 @@
   #te .te-train { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; font-size: 12.5px; line-height: 1.5;
     background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
   #te .te-train .trn { white-space: nowrap; }
+  #te .te-train .srow { flex-basis: 100%; display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+  #te .te-train .slbl { flex: none; width: 64px; color: var(--muted); }
+  /* (a wide screen: the context wrapped at a width easy to read, not one line across the screen) */
+  #te .te-train .sctx { min-width: 0; max-width: 110ch; }
+  #te .te-train .sctx.none { color: var(--warn); }
+  #te .te-passtabs .mini.todo:not(.on) { border-color: var(--warn); color: var(--warn); }
   /* the paragraphs of an advice (see adviceHtml): apart, a long one on 2 lines still seen as one */
   p.adv { margin: 0 0 6px; }
   p.adv:last-child { margin-bottom: 0; }
@@ -699,6 +705,9 @@
   #te .te-spkpop input[type=text] { flex: 1; }
   #te .te-text { white-space: pre-wrap; word-break: break-word; font: 13px/1.45 system-ui, sans-serif; margin: 4px 0; }
   #te .te-issrow { display: flex; gap: 6px; align-items: baseline; cursor: pointer; font-size: 12px; }
+  /* (its kind, ex. 'MaybePointless:Kimochii__きもちいい__it_feels_good_', on one line (cut with '…' when too long); its message: in the
+      tooltip of the row) */
+  #te .te-issrow .ik { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #te .te-issrow.chk { opacity: .5; }
   /* (the session panel: a warning of a kind hidden in the list, shown with '👁 Show the hidden kinds') */
   #te .te-issrow.hid { opacity: .4; font-style: italic; }
@@ -925,8 +934,6 @@
   var stickToBottom = true;
   var heldBy = {}, waitBy = {};         // nodeId -> [lock]: the locks held / waited by each task
 
-  // (a scene with nothing done in this run: 'untouched' when its .wipsubtitles was saved more than this ago, otherwise 'finished')
-  var UNTOUCHED_AFTER_DAYS = 7;
   // The states of a scene (in the order of the sections)
   var STATES =["needs", "running", "waiting", "onhold", "blocked", "stopped", "failed", "finished", "untouched", "inactive"];
   var LABELS = { needs: "needs you", running: "running", waiting: "waiting", onhold: "on hold", blocked: "blocked", stopped: "stopped", failed: "failed", finished: "finished", untouched: "untouched", inactive: "inactive" };
@@ -938,8 +945,8 @@
     blocked: "Done for now, but a worker can't run yet (something it needs is missing)",
     stopped: "Stopped by you",
     failed: "Ended with an error",
-    finished: "All the enabled workers ran or were already done: something was done in this run, or in the last " + UNTOUCHED_AFTER_DAYS + " days",
-    untouched: "Nothing done in this run nor in the last " + UNTOUCHED_AFTER_DAYS + " days: all the workers were already done",
+    finished: "All the enabled workers ran or were already done: something was done in this run, or recently (Global.UntouchedAfterDays of its configuration, 7 days by default)",
+    untouched: "Nothing done in this run nor recently (Global.UntouchedAfterDays of its configuration, 7 days by default): all the workers were already done",
     inactive: "No enabled worker in its configuration: nothing is done for it (enable workers in the configuration of its folder, then Continue or Rescan)"
   };
   var filters = {}; STATES.forEach(function (s) { filters[s] = true; });
@@ -1081,6 +1088,28 @@
     var h = (state.holdReasons || []).filter(function (x) { return x.name === r.name; })[0];
     return h ? h.reason : null;
   }
+  // 'Skip': a step of the scene stopped or failed that can be skipped (ex. the title cards, see ITaskNode.SetSkippableStep)
+  function skippableStepOf(r) {
+    if (!r || r.kind === "General" || state.closing) return null;
+    return kids(r).filter(function (k) { return k.kind === "Worker" && k.skippableStep && (k.state === "Cancelled" || k.state === "Failed"); })[0] || null;
+  }
+  function skipStepButton(r) {
+    var k = skippableStepOf(r);
+    if (!k) return "";
+    return '<button class="mini" data-skipstep="' + esc(k.skippableStep.key) + '" data-root="' + r.id + '" data-label="' + esc(k.skippableStep.label) + '" data-hint="' + esc(k.skippableStep.hint || "") + '" title="' + esc(k.skippableStep.hint || "") + '">&#9197; ' + esc(k.skippableStep.label) + '</button>';
+  }
+  // (a click on it: confirmed, then the scene continues without it)
+  function onSkipStepClick(e) {
+    var b = e.target.closest ? e.target.closest("[data-skipstep]") : null;
+    if (!b) return false;
+    e.stopPropagation();
+    var sr = state.byId[b.getAttribute("data-root")];
+    if (!sr) return true;
+    if (!window.confirm(b.getAttribute("data-label") + " of '" + sceneName(sr) + "'?\n\n" + b.getAttribute("data-hint"))) return true;
+    b.disabled = true;
+    fetch("/api/skipstep/" + sr.id + "?key=" + encodeURIComponent(b.getAttribute("data-skipstep")), { method: "POST" });
+    return true;
+  }
   // ('↻ Reload' asked while it runs: started again at its next safe point, ex. once the response of its AI request is saved)
   function isReloadPending(r) { return (state.reloadPending || []).indexOf(r.id) >= 0; }
   // (its configuration files changed since it was started: not a state, it stays in its section, with ⚙ and '↻ Reload')
@@ -1109,9 +1138,9 @@
     if (direct.some(function (k) { return k.state === "Blocked" && k.userAction; })) return "needs";
     if (direct.some(function (k) { return k.kind === "Worker" && k.state === "Blocked"; })) return "blocked";
     // Untouched: no worker really did something (all already done, or only refreshed because of 'CanBeUpdated'), and the scene was
-    // last saved more than UNTOUCHED_AFTER_DAYS ago (a scene worked on recently stays 'finished')
+    // last saved more than r.untouchedAfterDays ago (Global.UntouchedAfterDays of its configuration; a scene worked on recently stays 'finished')
     var workers = direct.filter(function (k) { return k.kind === "Worker"; });
-    if (r.workAgeDays != null && r.workAgeDays > UNTOUCHED_AFTER_DAYS &&
+    if (r.workAgeDays != null && r.untouchedAfterDays != null && r.workAgeDays > r.untouchedAfterDays &&
       workers.every(function (k) { return k.state === "Skipped" || (k.state === "Succeeded" && k.refreshOnly); })) return "untouched";
     return "finished";
   }
@@ -1173,6 +1202,12 @@
     for (var i = chain.length - 1; i >= 0; i--) {
       var n = chain[i];
       if (!n.cancelHint || terminal[n.state]) continue;
+      // (its skip button: of this task or of one above it, ex. 'Skip the title cards' of the step, beside the Stop of the part it's processing;
+      //  asked: it stops right away too, see ITaskNode.SetSkippable)
+      var sk = null;
+      for (var j = i; j >= 0 && !sk; j--) if (!terminal[chain[j].state] && (chain[j].skipLabel || chain[j].skipRequested)) sk = chain[j];
+      if (sk && sk.skipRequested)
+        return '<span class="tag stopping" title="' + esc(sk.skipHint || "") + '">' + esc(sk.skipLabel || "skipping") + '…</span>';
       if (n.stopNowRequested)
         return '<span class="tag stopping" title="\'Stop now\' was asked: it stops as soon as possible">stopping…</span>';
       // An AI request: 'Pause after this request' (it's 'Pause scene': the scene pauses once the response is saved, until 'Resume scene')
@@ -1193,10 +1228,8 @@
       else if (n.freeWork && root)
         after = '<button class="mini" data-scenepause="1" data-root="' + root.id + '" title="Pauses right away, nothing lost (it costs nothing): ffmpeg / Whisper suspended, the preparation of a request before its next screenshot / clip; its locks released meanwhile (another scene can use them). Same as \'Pause scene\' (saved in its .wipsubtitles).">&#9208; Pause</button>';
       // A choice of the user, besides 'Stop' (ex. 'No more title cards': the rest is skipped, the work continues without it)
-      if (n.skipRequested)
-        after += '<span class="tag stopping" title="' + esc(n.skipHint || "") + '">' + esc(n.skipLabel || "skipping") + '…</span>';
-      else if (n.skipLabel)
-        after += '<button class="mini" data-cancel="' + n.id + '" data-mode="skip" data-confirm="' + esc(n.skipHint || "") + '" title="' + esc(n.skipHint || "") + '">' + esc(n.skipLabel) + '</button>';
+      if (sk && sk.skipLabel)
+        after += '<button class="mini" data-cancel="' + sk.id + '" data-mode="skip" data-confirm="' + esc(sk.skipHint || "") + '" title="' + esc(sk.skipHint || "") + '">&#9197; ' + esc(sk.skipLabel) + '</button>';
       return after + '<button class="danger mini" data-cancel="' + n.id + '" data-mode="now"' +
         (n.stopWarning ? ' data-warning="' + esc(n.stopWarning) + '"' : "") +
         ' title="' + esc(n.cancelHint) + '">' + (n.canPauseAfter && !n.freeWork ? "Stop now!" : "Stop") + '</button>';
@@ -1472,12 +1505,17 @@
       if (why) extra = '<span class="tx" title="' + esc(why) + '">' + esc(why) + '</span>';
       if (!state.closing)
         extra += '<button class="mini primary" data-scenepause="0" data-root="' + r.id + '" title="Not on hold anymore: it continues (a scene that is not running anymore, ex. stopped: started again, from where it stopped).">&#9654; Resume scene</button>';
+      extra += skipStepButton(r);
+    } else if (x.st === "stopped") {
+      // (a step stopped that can be skipped, ex. the title cards: its button, beside the '▶ Continue' of its details)
+      extra += skipStepButton(r);
     } else if (x.st === "failed") {
       var failed = kids(r).filter(function (k) { return k.state === "Failed"; })[0];
       if (failed) extra = '<span class="tx" title="' + esc(failed.name + (failed.reason ? ": " + failed.reason : "")) + '">' + esc(failed.name) + '</span>';
       // (its 'Continue' on its line too (was only in its details): ex. a request refused by the AI, after its context was changed)
       if (!state.closing)
         extra += '<button class="mini primary" data-retry="' + r.id + '" title="Starts this scene again from where it stopped (its configuration and its files read again; what is done is kept).">&#9654; Continue</button>';
+      extra += skipStepButton(r);
     }
     // (done: the subtitles made for you (RootNodeInfo.Results) are not listed on the scene: 'Next step' says them, '📂 Open folder' is
     //  in the details of the scene)
@@ -4446,7 +4484,7 @@
     // (the step: by its DisplayName; its "Class 'id'" in the tooltip)
     var pathParts = detail.path.split(" > ").slice(1);
     if (r && pathParts.length) pathParts[0] = taskDisplayName(r, pathParts[0]);
-    var head = '<div class="hl"><div class="path" title="' + esc(detail.path) + '">' + esc(r && r !== n ? sceneName(r) + " > " + pathParts.join(" > ") : detail.path) + '</div>' + cost + openFolder + viewer + move + pause + retry + '</div><div class="sub">' + esc(n.state) +
+    var head = '<div class="hl"><div class="path" title="' + esc(detail.path) + '">' + esc(r && r !== n ? sceneName(r) + " > " + pathParts.join(" > ") : detail.path) + '</div>' + cost + openFolder + viewer + move + pause + retry + skipStepButton(r) + '</div><div class="sub">' + esc(n.state) +
       (n.startedMs ? ' &middot; started ' + fmtClock(n.startedMs) + ' &middot; ' + elapsedText(n) : '') + (n.reason ? ' &middot; ' + esc(n.reason) : '') + '</div>' + holdBar;
     if ($("detailHead")._html !== head) { $("detailHead").innerHTML = head; $("detailHead")._html = head; }
     // (a scene: also its 'Flow', the graph of its workers and of the data between them)
@@ -4782,6 +4820,7 @@
   });
   $("board").addEventListener("click", function (e) {
     if (onCancelClick(e)) return;
+    if (onSkipStepClick(e)) return;
     // ('▶ Continue' of a scene stopped on an error: started again from where it stopped)
     var retryBtn = e.target.closest ? e.target.closest("[data-retry]") : null;
     if (retryBtn) {
@@ -4892,6 +4931,7 @@
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeMoveMenu(); });
 
   $("detailHead").addEventListener("click", function (e) {
+    if (onSkipStepClick(e)) return;
     var moveId = e.target.getAttribute && e.target.getAttribute("data-moveto");
     if (moveId) { showMoveMenu(e.target, moveId); return; }
     var pauseValue = e.target.getAttribute && e.target.getAttribute("data-scenepause");
@@ -6678,9 +6718,17 @@
   //  LEFT_CACHE_MS, it's called at each refresh of the status)
   var LEFT_CACHE_MS = 700;
   function reviewLeft(fresh) {
-    if (!fresh && S.leftCache && performance.now() - S.leftCache.at < LEFT_CACHE_MS) return S.leftCache.v;
+    // (the lines not finalized: always counted (cheap), the cache could say 'all done': ex. computed while the review was still loading
+    //  (no line yet), or just before a line was finalized (not a change of the file, see updateUnsaved); the rest: cached, for the same list)
+    var notFinal = S.subs.filter(function (x) { return !isValidated(x); }).length;
+    if (!fresh && S.leftCache && S.leftCache.subs === S.subs && S.leftCache.n === S.subs.length && performance.now() - S.leftCache.at < LEFT_CACHE_MS) {
+      var cv = S.leftCache.v;
+      cv.notFinal = notFinal;
+      cv.goodEnough = cv.notFinal > 0 || cv.gapsLeft > 0;
+      return cv;
+    }
     var v = { notFinal: 0, gapsLeft: 0, gapsTotal: 0, openWarnings: 0, nAi: 0, nNobody: 0, nConfirm: 0, spkUnknown: 0, fileOverlaps: 0 };
-    v.notFinal = S.subs.filter(function (x) { return !isValidated(x); }).length;
+    v.notFinal = notFinal;
     if (S.gapRanges) { var gaps = computeGaps(); v.gapsTotal = gaps.length; v.gapsLeft = gaps.filter(function (g) { return !g.done; }).length; }
     // (the review warnings not checked, and the subtitles whose speaker will be decided by the AI)
     S.subs.forEach(function (x) { v.openWarnings += openIssues(x, true).length; });
@@ -6694,7 +6742,7 @@
     for (var wi = 1; wi < written.length; wi++) if (written[wi - 1][1] > written[wi][0]) v.fileOverlaps++;
     // ('it's good enough': timings or gaps left; the speakers alone don't count, the AI usually finds them)
     v.goodEnough = v.notFinal > 0 || v.gapsLeft > 0;
-    S.leftCache = { at: performance.now(), v: v };
+    S.leftCache = { at: performance.now(), v: v, subs: S.subs, n: S.subs.length };
     return v;
   }
   /// The items of what is left, in words (the confirmation; the tooltip of the button)
@@ -8171,7 +8219,8 @@
   // finalize in it), "speakers" (speaker not known), "visual" / "audio" (all the lines, without looking at who is present ({OngoingSpeakers})
   // nor at who speaks: the ones with a VisualTraining / AudioTraining first, then the others; sorted: the time / the longest first) ----
   // ("gaps": the list shows the gaps instead of the subtitles, see renderGapList; for the subtitles, like "all")
-  var LIST_FILTERS = ["all", "timing", "speakers", "visual", "audio", "gaps"];
+  // ("scene": the context of the scene and its speakers in the strip above the list (see renderTrainStrip); the list: like "all")
+  var LIST_FILTERS = ["scene", "all", "timing", "speakers", "visual", "audio", "gaps"];
   /// What the filter needs, computed once for the whole list
   function listCtx() { return { tr: trainingState(), states: S.spk ? speakerStates() : null }; }
   function filterMatch(i, filter, ctx) {
@@ -8188,7 +8237,7 @@
   /// For each subtitle: is it to do ("next to do": the filter of the list; "all": the timing; a kind of review warning chosen: its warnings not checked)
   function todoFlags() {
     if (currentPass() === "issues") return S.subs.map(function (x) { return openIssues(x).length > 0; });
-    var ctx = listCtx(), f = S.listFilter === "all" ? "timing" : S.listFilter;
+    var ctx = listCtx(), f = S.listFilter === "all" || S.listFilter === "scene" ? "timing" : S.listFilter;
     return S.subs.map(function (x, i) { return filterMatch(i, f, ctx); });
   }
   /// dir: 1 next, -1 previous (from the selected subtitle, in the order of the list; it doesn't go around)
@@ -8234,11 +8283,15 @@
     // The line above the list: the filters of the list (a block = a filter, with what is done)
     var nShown = S.subs.filter(function (x, i) { return inList(i, ctx); }).length;
     var gaps = S.gapRanges ? computeGaps() : null;
-    function block(id, label, title) {
-      return '<button class="mini' + (S.listFilter === id ? " on" : "") + '" data-listfilter="' + id + '" title="' + esc(title) + '">' + esc(label) + '</button>';
+    function block(id, label, title, cls) {
+      return '<button class="mini' + (S.listFilter === id ? " on" : "") + (cls ? " " + cls : "") + '" data-listfilter="' + id + '" title="' + esc(title) + '">' + esc(label) + '</button>';
     }
+    // (the scene, after All: what it's about and who speaks, the first thing of a review; orange while not given)
+    var sceneTodo = contextToFill() || speakersToFill();
     var html = '<div class="te-passtabs">' +
       block("all", "All", "The list: all the subtitles") +
+      block("scene", "📝 " + (sceneTodo ? 0 : 1) + "/1 scene description",
+        "What the scene is about" + (S.spk ? " and who speaks" : "") + " (for the AI), above the list.\nThe list: all the subtitles", sceneTodo ? "todo" : "") +
       // (in the order of the review, like the guide: who is who (by their look, then their voice), then the timings, the speakers, the gaps)
       // (to tell the speakers apart (by their look / their voice): only with 2 speakers or more; still shown when it's the filter of the list)
       (S.spk && (nSpk > 1 || S.listFilter === "visual") ? block("visual", "🖼 " + nVisual + "/" + nSpk + " visual trained", "Speakers with a description ({" + VISUAL_TRAINING + ":Name (description)}).\nThe list: all the subtitles, the ones with a description first, then the others, by time.\n" +
@@ -9375,8 +9428,10 @@
       (conf ? ' · <span' + (conf.value < LOW_CONFIDENCE ? ' style="color:var(--warn);font-weight:600"' : '') + ' title="' + esc(conf.msg || "") + '">timing confidence ' + conf.value.toFixed(2) + (conf.msg ? ": " + esc(conf.msg) : "") + '</span>' : '');
     if ($("teCurIssues")) $("teCurIssues").innerHTML = issues.length ? issues.map(function (x) {
         var c = issueColor(x.code);
-        return '<div class="te-issrow' + (x.checked ? " chk" : "") + '" data-issueli="' + x.li + '" title="Click: ' + (x.checked ? "not checked anymore" : "checked") + '">' +
-          '<span style="color:' + c + '">' + (x.checked ? "✓" : "⚑") + ' ' + esc(x.code + (x.detail ? ":" + x.detail : "")) + '</span><span>' + esc(x.msg) + '</span></div>';
+        // (its message: in the tooltip, with its whole kind)
+        return '<div class="te-issrow' + (x.checked ? " chk" : "") + '" data-issueli="' + x.li + '" title="' + esc(x.code + (x.detail ? ":" + x.detail : "")) +
+          (x.msg ? "\n" + esc(x.msg) : "") + "\n\nClick: " + (x.checked ? "not checked anymore" : "checked") + '">' +
+          '<span class="ik" style="color:' + c + '">' + (x.checked ? "✓" : "⚑") + ' ' + esc(x.code + (x.detail ? ":" + x.detail : "")) + '</span></div>';
       }).join("") : '<span class="hint">None.</span>';
   }
   /// The text of the subtitle i changed (the Subtitle tab): its other lines (properties, review warnings, confidence) are kept
@@ -9524,9 +9579,11 @@
         ? '<button class="mini" data-sesissshow="' + x.li + '" title="Show all the \'' + esc(issueKindLabel(hiddenBy)) + '\' in the list again">&#128065;</button>'
         : '<button class="mini" data-sesisshide="' + x.li + '" title="Resolve and hide all the \'' + label + '\' (' + countOpenIssues(kind).n +
           ' to check). Right click: the same for a bigger kind">&#128584;</button>';
-      return '<div class="te-issrow' + (x.checked ? " chk" : "") + (hiddenBy ? " hid" : "") + '" data-issueli="' + x.li + '" title="Click: ' + (x.checked ? "not checked anymore" : "checked") +
-        (hiddenBy ? " (its kind is hidden in the list)" : "") + '"><span style="color:' + c + ';white-space:nowrap">' + (x.checked ? "✓" : "⚑") + ' ' + label + '</span>' +
-        '<span style="flex:1">' + esc(x.msg) + '</span>' + btn + '</div>';
+      // (its message: in the tooltip, with its whole kind)
+      return '<div class="te-issrow' + (x.checked ? " chk" : "") + (hiddenBy ? " hid" : "") + '" data-issueli="' + x.li + '" title="' + label +
+        (x.msg ? "\n" + esc(x.msg) : "") + "\n\nClick: " + (x.checked ? "not checked anymore" : "checked") +
+        (hiddenBy ? " (its kind is hidden in the list)" : "") + '"><span class="ik" style="color:' + c + '">' + (x.checked ? "✓" : "⚑") + ' ' + label + '</span>' +
+        btn + '</div>';
     }).join("");
     if (!rows) rows = '<span class="hint">' + (nSkipped ? "No warning shown (" + nSkipped + " hidden)." : "No warning.") + '</span>';
     var toggle = hiddenKinds.length ? '<div class="te-sesrow"><button class="mini" data-sesisstoggle="1" title="' +
@@ -9895,10 +9952,24 @@
     var el = $("teTrain");
     var f = S && S.info && !S.viewer ? S.listFilter : null;
     var kind = S && S.session ? "timing" : S && S.gapSession ? "gaps"
-      : S && S.spk && (f === "visual" || f === "audio" || f === "speakers") || f === "timing" || f === "gaps" && S.gapRanges ? f : null;
-    if (kind && S.readOnly && kind !== "visual" && kind !== "audio") kind = null;
+      : S && S.spk && (f === "visual" || f === "audio" || f === "speakers") || f === "timing" || f === "scene" || f === "gaps" && S.gapRanges ? f : null;
+    if (kind && S.readOnly && kind !== "visual" && kind !== "audio" && kind !== "scene") kind = null;
     // (the 'Next step' too: it depends on the filter, and its button to highlight can be in the strip, drawn again)
     if (!kind) { if (el.style.display !== "none") { el.style.display = "none"; el.innerHTML = ""; } renderNextBar(); return; }
+    // 📝 Scene: its context and its speakers (one line each), and the popup to change them (also in a review done: metadata)
+    if (kind === "scene") {
+      var ctxText = sceneContextText(), who = sceneSpeakerNames(), todo = contextToFill() || speakersToFill();
+      // (one line each: the title and its button, the context (wrapped), the speakers)
+      el.innerHTML = '<div class="srow"><b>&#128221; About this scene</b>' +
+        '<button class="mini' + (todo ? " primary" : "") + '" data-sceneabout="1"' + (canEditMeta() ? "" : " disabled") + '>' +
+        (todo ? "&#65291; Describe the scene" : "&#9998; Change") + '</button></div>' +
+        '<div class="srow"><span class="slbl">Context</span><span class="sctx' + (ctxText ? "" : " none") + '">' + esc(ctxText || "Not given yet") + '</span></div>' +
+        (who ? '<div class="srow"><span class="slbl">Speakers</span><span class="sctx' + (who.length ? "" : " none") + '">' + esc(who.length ? who.join(", ") : "Nobody yet") + '</span></div>' : '');
+      el.title = "";
+      el.style.display = "";
+      renderNextBar();
+      return;
+    }
     if (kind === "timing" || kind === "speakers" || kind === "gaps") {
       var key = " (" + (keys.session || "-") + ")";
       el.innerHTML = kind === "timing"
@@ -9962,6 +10033,9 @@
   }
   $("teTrain").addEventListener("click", function (e) {
     if (!S || !e.target.closest) return;
+    // (📝 Scene: the popup of the scene, the same as the guide's)
+    var about = e.target.closest("[data-sceneabout]");
+    if (about) { about.blur(); if (!about.disabled) { delete contextLater[S.sceneName]; askSceneContext(); } return; }
     // (the session of the filter, see renderTrainStrip)
     var sact = e.target.closest("[data-act]");
     if (sact && S.info) { sact.blur(); run(sact.getAttribute("data-act")); return; }
@@ -12563,7 +12637,7 @@
     // then the timings, done (the gaps: optional, said there). A popup or a session open: what to do in it first.
     // filter: the filter of the list the step needs (its strip 'Who is who', with the button the step names): set once, see renderNextBar
     if ((contextToFill() || speakersToFill()) && !contextLater[S.sceneName])
-      return { html: guideHtml(["The AI needs a few words about the scene before it translates.",
+      return { filter: "scene", target: '#teTrain [data-sceneabout]', html: guideHtml(["The AI needs a few words about the scene before it translates.",
         '<button class="mini primary" data-tn="ctx">Describe the scene</button>']) };
     if (S.session) return sessionStepOfReview(b, space);
     if (S.gapSession)
@@ -12658,6 +12732,10 @@
   function speakersToFill() {
     return !!(S && S.spk && !S.speakers.some(function (sp) { return !toConfirm(sp.name); }));
   }
+  /// The context of the scene ({OngoingContext} of the first line) and its speakers, for the filter '📝 Scene' (see renderTrainStrip):
+  /// '' when not given
+  function sceneContextText() { return !S.subs[0] || contextToFill() ? "" : getMeta(S.subs[0], "OngoingContext") || ""; }
+  function sceneSpeakerNames() { return S.spk ? S.speakers.filter(function (sp) { return !toConfirm(sp.name); }).map(function (sp) { return sp.alias || sp.name; }) : null; }
   /// When the review is opened (see open), with the guide: the scene to describe (its context, who is there), the first time (without the
   /// guide: only from its properties)
   function startReviewGuide() {
@@ -12696,7 +12774,8 @@
     dlg.style.zIndex = "67";
     $("te").appendChild(dlg);
     if (S.spk) renderSpeakerBar();
-    var done = function () { dlg.remove(); teNextSig = null; if (S) refreshStatus(); if (then) then(); };
+    // (the filter '📝 Scene' and its strip drawn again: described or not)
+    var done = function () { dlg.remove(); teNextSig = null; if (S) { renderPass(); refreshStatus(); } if (then) then(); };
     var later = function () { contextLater[S.sceneName] = true; done(); };
     var save = function () {
       // (one line, no '{' '}': it's the value of a {Name:Value}; the speakers: already written by their checkboxes)

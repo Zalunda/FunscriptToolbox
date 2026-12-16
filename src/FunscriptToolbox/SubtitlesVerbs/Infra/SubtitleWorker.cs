@@ -99,6 +99,22 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
         /// </summary>
         internal virtual bool RunsInBackground => false;
 
+        /// <summary>
+        /// 'Skip this step' (the button of the page, on a scene where this step was stopped or failed): the text of the button. null: the step
+        /// can't be skipped (the steps after it need all of what it makes).
+        /// </summary>
+        internal virtual string SkipByUserLabel => null;
+
+        /// <summary>The tooltip of the button of <see cref="SkipByUserLabel"/> (also its confirmation).</summary>
+        internal virtual string SkipByUserHint => null;
+
+        /// <summary>
+        /// 'Skip this step' (see SkipByUserLabel), the scene not running: the step is marked as done with what it already made (saved in the
+        /// .wipsubtitles: not done again by a restart, a Rescan; 'Redo this step' does it again). The caller saves the .wipsubtitles.
+        /// </summary>
+        internal virtual void SkipByUser(SubtitleGeneratorContext context)
+            => throw new NotSupportedException($"'{TypeAndId}' can't be skipped.");
+
         /// <returns>true when the work was handed to the background (its node too).</returns>
         private bool ExecuteInNode(SubtitleGeneratorContext context, ITaskNode node, ITaskNode previousCurrent)
         {
@@ -182,6 +198,14 @@ namespace FunscriptToolbox.SubtitlesVerbs.Infra
                         NeedsUserException.ConfigActionPrefix + placeholderPath));
                     return false;
                 }
+            }
+
+            // (a step that the user can skip, once it's stopped or failed: the button on the scene, see SkipByUser)
+            if (needsToRun && this.SkipByUserLabel != null)
+            {
+                var workerIndex = Array.IndexOf(SceneFlowGraph.GetWorkers(context.Config), this);
+                if (workerIndex >= 0)
+                    node.SetSkippableStep($"w{workerIndex}", this.SkipByUserLabel, this.SkipByUserHint);
             }
 
             if (needsToRun)
