@@ -383,7 +383,9 @@ namespace FunscriptToolbox.SubtitlesVerbs
                 var path = this.IsCompressed ? plainPath + ".gz" : plainPath;
                 using (var file = new FileStream(path + ".temp", FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
                 using (var stream = this.IsCompressed ? new GZipStream(file, CompressionLevel.Fastest) : (Stream)file)
-                using (var writer = new StreamWriter(stream, Encoding.UTF8, 1 << 16))
+                // (16K characters: its buffers, ~32 KB + ~48 KB, stay under 85 KB, freed by the next small collect; with 64K, ~320 KB
+                //  by save went to the large objects, only freed by a full collect)
+                using (var writer = new StreamWriter(stream, Encoding.UTF8, 1 << 14))
                 {
                     rs_serializer.Serialize(writer, this);
                 }

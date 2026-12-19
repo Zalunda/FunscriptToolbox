@@ -312,7 +312,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                         // (so it's clear why there is no warning: ex. a tab of a previous run reconnected by itself)
                         Console.WriteLine($"The progress page is open in a browser ({Url}).");
                     }
-                    WriteJson(context, r_output.CreateSnapshot());
+                    // (?since=<version>: only the scenes changed since that version, see CreateSnapshot)
+                    WriteJson(context, r_output.CreateSnapshot(long.TryParse(context.Request.QueryString["since"], out var since) ? since : (long?)null));
                 }
                 else if (method == "GET" && path.StartsWith("/api/node/"))
                 {
@@ -934,9 +935,27 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             return reader.ReadToEnd();
         }
 
+        // (written as it's made, in pieces: the state of the page is ~2 MB, polled every 0.7 s; as a string, then as bytes, it was
+        //  ~6 MB of large objects by request, only freed by a full collect of .NET; the buffers here stay under 85 KB)
         private static void WriteJson(HttpListenerContext context, object value)
         {
-            WriteResponse(context, 200, "application/json; charset=utf-8", JsonConvert.SerializeObject(value, rs_jsonSettings));
+            var response = context.Response;
+            response.StatusCode = 200;
+            response.ContentType = "application/json; charset=utf-8";
+            response.Headers["Cache-Control"] = "no-store";
+            response.SendChunked = true;
+            try
+            {
+                using var writer = new StreamWriter(response.OutputStream, new UTF8Encoding(false), 16 * 1024);
+                using var jsonWriter = new JsonTextWriter(writer);
+                JsonSerializer.Create(rs_jsonSettings).Serialize(jsonWriter, value);
+            }
+            catch (Exception)
+            {
+                // (failed while writing: the page gets an incomplete answer, like a lost connection; not a 500 that comes after the start)
+                try { response.Abort(); } catch { }
+                throw;
+            }
         }
 
         private static void WriteBytes(HttpListenerContext context, int statusCode, string contentType, byte[] bytes)

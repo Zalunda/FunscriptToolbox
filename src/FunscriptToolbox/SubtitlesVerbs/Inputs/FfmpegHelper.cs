@@ -77,7 +77,22 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
                         InputDuration = mediaInfo.Duration,
                         OnProgress = p => { if (p.Percent != null) node.SetProgress(p.Percent.Value, 100, "%"); }
                     });
-                return new PcmAudio(samplingRate, File.ReadAllBytes(tempPcmFile));
+                var pcmAudio = new PcmAudio(samplingRate, File.ReadAllBytes(tempPcmFile));
+
+                // The audio must be as long as the file says: shorter, the file is incomplete (ex. still being copied: its size is reserved
+                // at the start of the copy, ffprobe already gives the full duration, ffmpeg stops where the data ends). Its audio would make
+                // the timeline of the scene wrong (the next parts placed too early) and everything made from it (ex. SIVR-201: a part of 26:06
+                // read as 0:18, found after the paid transcriptions).
+                var expectedDuration = audioStream.Duration ?? mediaInfo.Duration;
+                if (expectedDuration is TimeSpan expected)
+                {
+                    var tolerance = TimeSpan.FromSeconds(Math.Max(2, expected.TotalSeconds * 0.01));
+                    if (pcmAudio.Duration < expected - tolerance)
+                        throw new InvalidOperationException(
+                            $"The audio of '{Path.GetFileName(inputPath)}' is {pcmAudio.Duration:h\\:mm\\:ss} long, but the file says {expected:h\\:mm\\:ss}: " +
+                            "the file is incomplete or damaged (still being copied?). Once it's complete, run the scene again.");
+                }
+                return pcmAudio;
             }
             finally
             {

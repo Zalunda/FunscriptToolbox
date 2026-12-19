@@ -15,14 +15,26 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
 
         private Func<byte[]> r_loadPcmFunc;
         private byte[] r_data = null;
+        // (the samples are read when they're needed; the last time they were used: released after a while, see ReleaseIdleSamples)
+        private readonly object r_dataLock = new object();
+        private long m_lastAccessMs;
+        private bool m_isTracked;
 
         [JsonIgnore]
-        public byte[] Data 
-        { 
+        public byte[] Data
+        {
             get
             {
-                r_data ??= r_loadPcmFunc();
-                return r_data;
+                lock (r_dataLock)
+                {
+                    m_lastAccessMs = Environment.TickCount64;
+                    if (r_data == null)
+                    {
+                        r_data = r_loadPcmFunc();
+                        TrackIfFromFile();
+                    }
+                    return r_data;
+                }
             }
         }
         [JsonIgnore]
@@ -51,7 +63,63 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
 
         internal void RegisterLoadPcmFunc(Func<byte[]> loadPcmFunc)
         {
-            r_loadPcmFunc = loadPcmFunc;
+            lock (r_dataLock)
+            {
+                r_loadPcmFunc = loadPcmFunc;
+                // (ex. an audio just extracted, written in its .wav: can be released, see ReleaseIdleSamples)
+                if (r_data != null)
+                {
+                    m_lastAccessMs = Environment.TickCount64;
+                    TrackIfFromFile();
+                }
+            }
+        }
+
+        // ---- The samples in memory: each scene keeps its audio as long as the application runs. Read when a step (or the Review editor)
+        //      needs them, released when they're not used for a while (see ReleaseIdleSamples), read again from the .wav when needed ----
+
+        // (the audios of a scene, kept in its .wav, whose samples were read at least once; weak: a scene started again drops its old audio)
+        private static readonly List<WeakReference<PcmAudio>> rs_fromFile = new List<WeakReference<PcmAudio>>();
+
+        // (under r_dataLock; once by audio, it stays in the list while it exists, its samples in memory or not)
+        private void TrackIfFromFile()
+        {
+            if (m_isTracked || r_data == null || r_loadPcmFunc == null)
+                return;
+            m_isTracked = true;
+            lock (rs_fromFile)
+                rs_fromFile.Add(new WeakReference<PcmAudio>(this));
+        }
+
+        // (copied, then each audio locked alone: Data takes its r_dataLock, then rs_fromFile; the other way here would be a deadlock)
+        private static PcmAudio[] GetTracked()
+        {
+            lock (rs_fromFile)
+            {
+                rs_fromFile.RemoveAll(reference => !reference.TryGetTarget(out _));
+                return rs_fromFile.Select(reference => reference.TryGetTarget(out var audio) ? audio : null).Where(audio => audio != null).ToArray();
+            }
+        }
+
+        /// <summary>
+        /// Releases the samples of the audios of the scenes not used for 'idleFor'; read again from their .wav the next time they're needed
+        /// (a step that has them, its own reference, keeps them until it's done). Returns the number of bytes released.
+        /// </summary>
+        public static long ReleaseIdleSamples(TimeSpan idleFor)
+        {
+            var nowMs = Environment.TickCount64;
+            long released = 0;
+            foreach (var audio in GetTracked())
+            {
+                lock (audio.r_dataLock)
+                {
+                    if (audio.r_data == null || audio.r_loadPcmFunc == null || nowMs - audio.m_lastAccessMs < idleFor.TotalMilliseconds)
+                        continue;
+                    released += audio.r_data.LongLength;
+                    audio.r_data = null;
+                }
+            }
+            return released;
         }
 
         public PcmAudio(IEnumerable<PcmAudio> parts)
@@ -69,12 +137,13 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
 
         public PcmAudio ExtractSnippet(TimeSpan startTime, TimeSpan endTime)
         {
+            var data = this.Data;
             var startIndex = Math.Max(0, TimeSpanToIndex(startTime));
-            var endIndex = Math.Min(TimeSpanToIndex(endTime), Data.Length);
+            var endIndex = Math.Min(TimeSpanToIndex(endTime), data.Length);
             var durationLength = endIndex - startIndex;
 
             byte[] snippetData = new byte[durationLength];
-            Array.Copy(Data, startIndex, snippetData, 0, durationLength);
+            Array.Copy(data, startIndex, snippetData, 0, durationLength);
 
             return new PcmAudio(SamplingRate, snippetData, startTime);
         }
@@ -100,9 +169,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
             return samples;
         }
 
-        public float[] ToPeak(int frameSizeInMs)
+        /// <param name="samples">The samples of ToFloat if the caller has them already (null: made here; a copy of 2 times the size of the audio).</param>
+        public float[] ToPeak(int frameSizeInMs, float[] samples = null)
         {
-            var samples = this.ToFloat();
+            samples ??= this.ToFloat();
             int frameSize = (SamplingRate * frameSizeInMs) / 1000;
             int n = samples.Length / frameSize;
             float[] peaks = new float[n];

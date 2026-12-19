@@ -217,7 +217,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Processors.Refiner
             DetailedSegments = new List<SpeechSegment>();
 
             var samples = r_fullAudio.ToFloat();
-            float[] terrain = r_fullAudio.ToPeak(MsPerFrame);
+            // (from the same samples: ToPeak alone makes its own copy, 2 times the size of the audio, ex. 230 MB for an hour)
+            float[] terrain = r_fullAudio.ToPeak(MsPerFrame, samples);
             int n = terrain.Length;
             if (n == 0)
             {

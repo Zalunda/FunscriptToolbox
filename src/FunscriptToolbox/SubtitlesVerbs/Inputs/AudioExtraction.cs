@@ -29,7 +29,10 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
         public void SetPcmAudio(SubtitleGeneratorContext context, PcmAudio pcmAudio)
         {
             this.PcmAudio = pcmAudio;
-            pcmAudio.WriteWavFile(GetWavPath(context.WIP.BaseFilePath));
+            var wavPath = GetWavPath(context.WIP.BaseFilePath);
+            pcmAudio.WriteWavFile(wavPath);
+            // (its samples can be read again from the .wav, like an audio loaded with its scene: see PcmAudio.ReleaseIdleSamples)
+            pcmAudio.RegisterLoadPcmFunc(() => PcmAudio.ReadWavData(wavPath, pcmAudio.SamplingRate));
             // (the samples of before, if any: replaced by the .wav)
             var oldPcmPath = GetOldPcmPath(context.WIP.BaseFilePath);
             if (File.Exists(oldPcmPath))
@@ -55,6 +58,8 @@ namespace FunscriptToolbox.SubtitlesVerbs.Inputs
                     var data = File.ReadAllBytes(oldPcmPath);
                     new PcmAudio(audio.SamplingRate, data).WriteWavFile(wavPath);
                     File.Delete(oldPcmPath);
+                    // (read from the .wav from now on: the .pcm is gone)
+                    audio.RegisterLoadPcmFunc(() => PcmAudio.ReadWavData(wavPath, audio.SamplingRate));
                     return data;
                 });
             }

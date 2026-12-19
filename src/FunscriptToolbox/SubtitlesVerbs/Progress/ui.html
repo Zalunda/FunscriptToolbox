@@ -4565,8 +4565,20 @@
   // The page lost the application (it was closed, or it stopped): when an application answers again on this port
   // (ex. a new run), the page is reloaded (a fresh page for the new run, instead of an old one that shows nothing).
   var isDisconnected = false;
+  // Only the scenes changed since the last state ('?since=<version>': the tasks of the others are kept, see mergeNodes); all of them every
+  // FULL_STATE_EVERY_MS anyway, and after a problem (all the tasks of all the scenes were ~2 MB, every 0.7 s)
+  var FULL_STATE_EVERY_MS = 10000;
+  var stateVersion = null, lastFullStateMs = 0;
+  function mergeNodes(s) {
+    var changed = {}, alive = {};
+    (s.changedRoots || []).forEach(function (id) { changed[id] = true; });
+    (s.rootIds || []).forEach(function (id) { alive[id] = true; });
+    var kept = (state.nodes || []).filter(function (n) { var r = rootOf(n); return r && alive[r.id] && !changed[r.id]; });
+    return kept.concat(s.nodes).sort(function (a, b) { return a.id - b.id; });
+  }
   function poll() {
-    fetch("/api/state").then(function (r) { return r.json(); }).then(function (s) {
+    var askFull = stateVersion == null || Date.now() - lastFullStateMs >= FULL_STATE_EVERY_MS;
+    fetch("/api/state" + (askFull ? "" : "?since=" + stateVersion)).then(function (r) { return r.json(); }).then(function (s) {
       if (isDisconnected) { location.reload(); return; }
       clientOffset = s.nowMs - Date.now();
       state.prompts = s.prompts; state.locks = s.locks; state.finished = s.finished; state.closing = s.closing; state.pausedForClose = s.pausedForClose;
@@ -4579,7 +4591,11 @@
       state.pausedScenes = s.pausedScenes || []; state.holdReasons = s.holdReasons || []; state.newFolders = s.newFolders || [];
       state.reloadPending = s.reloadPending || [];
       try {
-        index(s.nodes, s.rootOrder);
+        // (a problem below: all of it at the next poll)
+        stateVersion = null;
+        index(s.partial ? mergeNodes(s) : s.nodes, s.rootOrder);
+        if (!s.partial) lastFullStateMs = Date.now();
+        stateVersion = s.version;
         // The selected scene was started again ('Rescan'): its tasks are new, the same scene is selected again
         if (selectedId != null && !state.byId[selectedId] && selectedRootName != null) {
           var again = state.roots.filter(function (r) { return r.name === selectedRootName; })[0];
@@ -12554,7 +12570,7 @@
     if (!mc) return;
     var alone = aloneMod === mc;
     aloneMod = null;
-    if (!alone || !S || cap) return;
+    if (!alone || !S) return;
     if (capturing) { e.preventDefault(); setCapturedKey(mc); return; }
     var tag = e.target && e.target.tagName;
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;

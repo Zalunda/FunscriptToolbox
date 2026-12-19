@@ -38,7 +38,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
 
 
         internal long Version => Interlocked.Read(ref m_version);
-        internal void Touch() => Interlocked.Increment(ref m_version);
+        internal long Touch() => Interlocked.Increment(ref m_version);
 
         /// <summary>True when all the scenes are done (false again when a 'Rescan' starts something).</summary>
         public void SetFinished(bool isFinished)
@@ -823,14 +823,37 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
             }
         }
 
-        internal object CreateSnapshot()
+        /// <param name="since">
+        /// The version of the last state the page has (null: all of it): only the tasks of the scenes changed since are sent ('partial'),
+        /// the page keeps the others. (all the tasks of all the scenes were ~2 MB, every 0.7 s; the page asks for all of it every 10 s anyway)
+        /// </param>
+        internal object CreateSnapshot(long? since = null)
         {
             var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             lock (this.Gate)
             {
+                // (the version first: a change made after it is sent at the next poll; a version the application never gave, ex. a page of
+                //  a previous run: all of it)
+                var version = Version;
+                var isPartial = since is long s && s >= 0 && s <= version;
+                var sentRoots = new HashSet<UiNode>();
+                var nodes = new List<object>();
+                foreach (var node in m_nodesById.Values.OrderBy(n => n.Id))
+                {
+                    var root = node.Root;
+                    if (isPartial && root.SceneChangedAt <= since.Value)
+                        continue;
+                    sentRoots.Add(root);
+                    nodes.Add(node.ToSnapshot());
+                }
                 return new
                 {
-                    version = Version,
+                    version,
+                    // (partial: 'nodes' has only the tasks of the scenes in 'changedRoots'; the page keeps the tasks it has of the other scenes
+                    //  still in 'rootIds', the first-level tasks there are)
+                    partial = isPartial,
+                    changedRoots = isPartial ? sentRoots.Select(r => r.Id).ToArray() : null,
+                    rootIds = isPartial ? m_nodesById.Values.Where(n => n.Parent == null).Select(n => n.Id).ToArray() : null,
                     nowMs,
                     finished = IsFinished,
                     closing = IsClosing,
@@ -860,7 +883,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     pausedForClose = NbPausedForClose,
                     // (the scenes in their order of the list: a scene started again keeps its place)
                     rootOrder = m_roots.Select(r => r.Id).ToArray(),
-                    nodes = m_nodesById.Values.OrderBy(n => n.Id).Select(n => n.ToSnapshot()).ToArray(),
+                    nodes,
                     prompts = m_prompts.Select(p => new
                     {
                         id = p.Id,
@@ -959,7 +982,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 if (sceneNode is UiNode node && node.ConfigChange != change)
                 {
                     node.ConfigChange = change;
-                    Touch();
+                    node.Changed();
                 }
             }
         }
@@ -1086,8 +1109,32 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     Id = ++owner.m_nextId;
                     owner.m_nodesById[Id] = this;
                     parent?.r_children.Add(this);
-                    owner.Touch();
+                    Changed();
                 }
+            }
+
+            /// <summary>
+            /// The version of the last change of a task of this scene (on its first-level node): the page asks only for the scenes
+            /// changed since its last poll (see CreateSnapshot).
+            /// </summary>
+            private long m_sceneChangedAt;
+            internal long SceneChangedAt => Interlocked.Read(ref m_sceneChangedAt);
+
+            internal UiNode Root
+            {
+                get
+                {
+                    var node = this;
+                    while (node.Parent != null)
+                        node = node.Parent;
+                    return node;
+                }
+            }
+
+            /// <summary>Something shown by the page changed: a new version, and its scene is sent again (see SceneChangedAt).</summary>
+            internal void Changed()
+            {
+                Interlocked.Exchange(ref Root.m_sceneChangedAt, r_owner.Touch());
             }
 
             private bool IsTerminal => State.IsTerminal();
@@ -1101,7 +1148,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 lock (r_owner.Gate)
                 {
                     IsBackground = true;
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1116,7 +1163,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                         State = TaskState.Running;
                         StartedAt = DateTime.UtcNow;
                     }
-                    r_owner.Touch();
+                    Changed();
                 }
                 if (setAsCurrent)
                 {
@@ -1140,7 +1187,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     State = state;
                     Reason = reason;
                     if (state == TaskState.Running && StartedAt == null) StartedAt = DateTime.UtcNow;
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1150,7 +1197,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 {
                     if (Status == text) return;
                     Status = text;
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1161,7 +1208,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     m_progressDone = done;
                     m_progressTotal = total;
                     if (unit != null) m_progressUnit = unit;
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1170,7 +1217,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 lock (r_owner.Gate)
                 {
                     m_progressDone += by;
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1196,7 +1243,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                         r_streamPartial.Append(content.Substring(lastNewLine + 1));
                         m_streamPartialTimeMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                     }
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1225,7 +1272,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     {
                         for (var n = this; n != null; n = n.Parent) n.ErrorCount++;
                     }
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1240,7 +1287,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                         // Not cancellable anymore: a click that was not consumed must not stop something else later.
                         m_cancelConsumed = CancelRequests;
                     }
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1259,7 +1306,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 {
                     m_stopAfterRequested = true;
                     AddLogLine($"'Stop now' changed to a stop after this request: {reason}");
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1269,7 +1316,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 {
                     SkipLabel = label;
                     SkipHint = label == null ? null : hint;
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1283,7 +1330,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                     m_skippableStepKey = workerKey;
                     m_skippableStepLabel = label;
                     m_skippableStepHint = hint;
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1305,7 +1352,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 lock (r_owner.Gate)
                 {
                     CanPauseAfter = true;
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1314,7 +1361,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 lock (r_owner.Gate)
                 {
                     IsFreeWork = true;
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1324,7 +1371,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 {
                     if (StopNowWarning == warning) return;
                     StopNowWarning = warning;
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1337,7 +1384,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 {
                     if (Engine == text) return;
                     Engine = text;
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1350,7 +1397,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                         if (n.CancelRequests > n.m_cancelConsumed)
                         {
                             n.m_cancelConsumed++;
-                            r_owner.Touch();
+                            Changed();
                             return true;
                         }
                     }
@@ -1368,7 +1415,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 lock (r_owner.Gate)
                 {
                     m_flowGraph = graph;
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1403,7 +1450,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 {
                     TimingEditor = editor;
                     // (the page shows the button of the Viewer)
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1460,7 +1507,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 {
                     IsRefreshOnly = true;
                     Reason ??= "refresh only (CanBeUpdated)";
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1473,7 +1520,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                 {
                     if (UserAction == action) return;
                     UserAction = action;
-                    r_owner.Touch();
+                    Changed();
                 }
             }
 
@@ -1503,7 +1550,7 @@ namespace FunscriptToolbox.SubtitlesVerbs.Progress
                         child.Reason = "not reached";
                     }
                 }
-                r_owner.Touch();
+                Changed();
             }
 
             public void Dispose()

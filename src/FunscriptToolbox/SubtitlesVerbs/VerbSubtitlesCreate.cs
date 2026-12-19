@@ -374,6 +374,8 @@ namespace FunscriptToolbox.SubtitlesVerbs
             }
             var webServer = new WebUiServer(webOutput, m_uiPort.Value, m_uiHost);
             webServer.Start();
+            // (the audio not used released, and the memory that .NET keeps after its collects given back to the system: see MemoryJanitor)
+            Infra.MemoryJanitor.StartBackgroundCollect();
             // (in Docker, the name of the machine is the one of the container: the page is on the port published by Docker)
             Console.WriteLine($"Progress UI available on {webServer.Url}"
                 + (!webServer.IsReachableFromNetwork ? string.Empty
